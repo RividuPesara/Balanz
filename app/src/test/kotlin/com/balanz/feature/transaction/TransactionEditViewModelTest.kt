@@ -72,6 +72,24 @@ class TransactionEditViewModelTest {
         assertEquals(749_50L, graph.accounts.get(cash)!!.balanceCents)
     }
 
+    @Test fun transferBetweenTwoAccountsRecordsBothSides() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
+        val wallet = graph.addAccount("Wallet", sender = null, balance = 0)
+        val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
+        v.ready()
+        v.onFlow(MoneyFlow.TRANSFER)
+        v.onAmount("400")
+        v.onToAccount(wallet)
+        v.save()
+        v.finished()
+
+        val both = graph.transactions.observeRecent(5).first()
+        assertEquals(setOf(TxnType.TRANSFER_OUT, TxnType.TRANSFER_IN), both.map { it.type }.toSet())
+        assertEquals(1, both.map { it.transferGroupId }.distinct().size)
+        assertEquals(600_00L, graph.accounts.get(cash)!!.balanceCents)
+        assertEquals(400_00L, graph.accounts.get(wallet)!!.balanceCents)
+    }
+
     @Test fun badAmountShowsAnErrorAndSavesNothing() = runBlocking<Unit> {
         val v = vm()
         v.ready()

@@ -37,6 +37,7 @@ data class TxnDraft(
     val amount: String = "",
     val flow: MoneyFlow = MoneyFlow.OUT,
     val accountId: Long? = null,
+    val toAccountId: Long? = null,
     val categoryId: Long? = null,
     val date: LocalDate = LocalDate.now(),
     val note: String = "",
@@ -125,7 +126,9 @@ class TransactionEditViewModel @Inject constructor(
     // a category only fits one side so switching sides drops it
     fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null) }
 
-    fun onAccount(id: Long?) = edit { it.copy(accountId = id) }
+    fun onAccount(id: Long?) = edit { it.copy(accountId = id, toAccountId = it.toAccountId.takeIf { to -> to != id }) }
+
+    fun onToAccount(id: Long?) = edit { it.copy(toAccountId = id) }
 
     fun onCategory(id: Long?) = edit { it.copy(categoryId = if (it.categoryId == id) null else id) }
 
@@ -141,7 +144,9 @@ class TransactionEditViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            ledger.save(build(s, cents))
+            val txn = build(s, cents)
+            val to = s.draft.toAccountId
+            if (s.isNew && s.draft.flow == MoneyFlow.TRANSFER && to != null && to != s.draft.accountId) ledger.saveTransfer(txn, to) else ledger.save(txn)
             _state.update { it.copy(done = true) }
         }
     }

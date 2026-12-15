@@ -167,6 +167,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET categoryId = :to WHERE categoryId = :from")
     suspend fun moveCategory(from: Long, to: Long)
 
+    @Query("UPDATE transactions SET status = 'CONFIRMED' WHERE status = 'PENDING' AND occurredAt < :before")
+    suspend fun confirmPendingBefore(before: Long): Int
+
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
     suspend fun setAccount(id: Long, accountId: Long)
 

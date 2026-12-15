@@ -4,13 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.Clock
+import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
+import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
-import com.balanz.core.model.CategoryRule
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.CategoryRule
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.sms.AutoFiler
@@ -21,9 +24,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 enum class InboxTab { PENDING, UNMATCHED }
@@ -42,7 +49,13 @@ data class InboxState(
     val expense: List<Category> = emptyList(),
     val income: List<Category> = emptyList(),
     val accounts: List<Account> = emptyList(),
-)
+    val cycleStart: LocalDate? = null,
+    val cycleStartMillis: Long = 0,
+) {
+    val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis }
+}
+
+private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate)
 
 @HiltViewModel
 class InboxViewModel @Inject constructor(
@@ -52,7 +65,11 @@ class InboxViewModel @Inject constructor(
     private val autoFiler: AutoFiler,
     private val accounts: AccountRepo,
     private val categories: CategoryRepo,
+    settings: SettingsRepo,
+    clock: Clock,
 ) : ViewModel() {
+
+    private val zone = ZoneId.systemDefault()
 
     private val tab = MutableStateFlow(InboxTab.PENDING)
 
@@ -63,7 +80,8 @@ class InboxViewModel @Inject constructor(
         categories.observeActive(CategoryKind.EXPENSE),
         categories.observeActive(CategoryKind.INCOME),
         accounts.observeActive(),
-    ) { expense, income, accountList -> Triple(expense, income, accountList) }
+        settings.settings.map { CycleCalculator(it.cycleStartDay, zone).cycleAt(clock.now()).start }.distinctUntilChanged(),
+    ) { expense, income, accountList, start -> Lists(expense, income, accountList, start) }
 
     val state: StateFlow<InboxState> = combine(
         tab,
@@ -71,7 +89,7 @@ class InboxViewModel @Inject constructor(
         transactions.observeRecent(RECENT_FOR_TRANSFERS),
         unmatchedRepo.observeAll(),
         lists,
-    ) { t, pending, recent, unmatched, (expense, income, accountList) ->
+    ) { t, pending, recent, unmatched, (expense, income, accountList, start) ->
         val byId = accountList.associateBy { it.id }
         val categoryById = (expense + income).associateBy { it.id }
         // a pending payment may pair with money that already arrived and was confirmed
@@ -91,6 +109,8 @@ class InboxViewModel @Inject constructor(
             expense = expense,
             income = income,
             accounts = accountList,
+            cycleStart = start,
+            cycleStartMillis = start.atStartOfDay(zone).toInstant().toEpochMilli(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 
@@ -110,6 +130,12 @@ class InboxViewModel @Inject constructor(
         val s = _suggestion.value ?: return
         _suggestion.value = null
         viewModelScope.launch { autoFiler.addRule(s.rule) }
+    }
+
+    // years of imported sms cannot all be filed by hand so older ones are kept as plain spending
+    fun keepOlderUncategorised() {
+        val before = state.value.cycleStartMillis
+        if (before > 0) viewModelScope.launch { transactions.confirmPendingBefore(before) }
     }
 
     fun dismissSuggestion() {

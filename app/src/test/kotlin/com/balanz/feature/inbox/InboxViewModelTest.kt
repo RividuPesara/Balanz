@@ -31,7 +31,7 @@ class InboxViewModelTest {
     private val graph by lazy { TestGraph(tmp.root) }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db)) }
-    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories) }
+    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, graph.clock) }
 
     @After fun tearDown() = graph.close()
 
@@ -87,5 +87,22 @@ class InboxViewModelTest {
         withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
         assertEquals(rent.id, graph.transactions.get(third)!!.categoryId)
         assertNotNull(graph.categoryRules.all().singleOrNull())
+    }
+
+    @Test fun olderPaymentsCanBeClearedInOneGo() = runBlocking<Unit> {
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(d: java.time.LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(java.time.LocalDate.of(2026, 3, 10))
+        graph.settings.setCycleStartDay(1)
+        val a = graph.addAccount("Bank A", "BANKA")
+        val old = add(a, TxnType.EXPENSE, at(java.time.LocalDate.of(2026, 2, 20)))
+        val recent = add(a, TxnType.EXPENSE, at(java.time.LocalDate.of(2026, 3, 2)))
+
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 && it.cycleStartMillis > 0 } }
+        assertEquals(1, s.olderCount)
+        vm.keepOlderUncategorised()
+        withTimeout(5_000) { vm.state.first { it.pending.size == 1 } }
+        assertEquals(TxnStatus.CONFIRMED, graph.transactions.get(old)!!.status)
+        assertEquals(TxnStatus.PENDING, graph.transactions.get(recent)!!.status)
     }
 }

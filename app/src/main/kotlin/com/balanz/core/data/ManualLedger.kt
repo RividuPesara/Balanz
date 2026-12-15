@@ -1,6 +1,8 @@
 package com.balanz.core.data
 
 import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnType
+import java.util.UUID
 import javax.inject.Inject
 
 class ManualLedger @Inject constructor(
@@ -14,6 +16,14 @@ class ManualLedger @Inject constructor(
         old?.let { adjust(it, -1) }
         val id = if (txn.id == 0L) transactions.insert(txn) else txn.id.also { transactions.update(txn) }
         adjust(txn, 1)
+        id
+    }
+
+    // both sides of a transfer between two of the user's accounts share one group id
+    suspend fun saveTransfer(out: Transaction, toAccountId: Long): Long = tx {
+        val group = UUID.randomUUID().toString()
+        val id = save(out.copy(type = TxnType.TRANSFER_OUT, transferGroupId = group))
+        save(out.copy(id = 0, accountId = toAccountId, type = TxnType.TRANSFER_IN, transferGroupId = group))
         id
     }
 

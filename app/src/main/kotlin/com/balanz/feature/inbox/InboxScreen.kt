@@ -31,6 +31,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -61,6 +64,7 @@ import com.balanz.core.ui.signedCents
 import com.balanz.core.ui.title
 import com.balanz.core.ui.txnIcon
 import com.balanz.core.ui.windowText
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun InboxRoute(
@@ -91,6 +95,7 @@ fun InboxRoute(
             dismiss = viewModel::dismissUnmatched,
             open = onOpen,
             back = onBack,
+            keepOlder = viewModel::keepOlderUncategorised,
         ),
     )
     suggestion?.let { sug ->
@@ -117,6 +122,7 @@ class InboxActions(
     val dismiss: (Long) -> Unit = {},
     val open: (Long) -> Unit = {},
     val back: (() -> Unit)? = null,
+    val keepOlder: () -> Unit = {},
 )
 
 @Composable
@@ -132,6 +138,7 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
                 { actions.tab(InboxTab.entries[it]) },
                 Modifier.padding(horizontal = 12.dp),
             )
+            if (state.tab == InboxTab.PENDING && state.olderCount > 0) OlderNotice(state, actions.keepOlder)
             LazyColumn(
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = bottomPadding),
@@ -218,8 +225,8 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             item.category?.let { suggested ->
                 item(key = "confirm") { SoftChip("Confirm ${suggested.name}", { actions.category(txn.id, suggested) }, icon = Icons.Rounded.Check, selected = true) }
             }
+            item(key = "transfer") { SoftChip("Between my accounts", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
             items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
-            item(key = "transfer") { SoftChip("Transfer", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
         }
     }
 }
@@ -253,3 +260,35 @@ private fun Hint(icon: ImageVector, text: String) {
         Text(text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Balanz.colors.muted)
     }
 }
+
+private val noticeDate = DateTimeFormatter.ofPattern("d MMM")
+
+@Composable
+private fun OlderNotice(state: InboxState, onKeep: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    val since = state.cycleStart?.format(noticeDate).orEmpty()
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).fillMaxWidth()
+            .background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${state.olderCount} are from before this cycle",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.ink,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton({ asking = true }) { Text("Clear them", style = MaterialTheme.typography.labelLarge) }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            containerColor = Color.White,
+            title = { Text("Clear older payments?") },
+            text = { Text("${state.olderCount} payments from before $since leave the inbox without a category. They stay in History and you can still file any of them later.") },
+            confirmButton = { TextButton({ asking = false; onKeep() }) { Text("Clear") } },
+            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
+        )
+    }
+}
+

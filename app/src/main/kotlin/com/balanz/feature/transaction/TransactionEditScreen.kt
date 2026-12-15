@@ -72,6 +72,7 @@ fun TransactionEditRoute(onDone: () -> Unit, viewModel: TransactionEditViewModel
             amount = viewModel::onAmount,
             flow = viewModel::onFlow,
             account = viewModel::onAccount,
+            toAccount = viewModel::onToAccount,
             category = viewModel::onCategory,
             date = viewModel::onDate,
             note = viewModel::onNote,
@@ -96,6 +97,7 @@ class TxnActions(
     val amount: (String) -> Unit = {},
     val flow: (MoneyFlow) -> Unit = {},
     val account: (Long?) -> Unit = {},
+    val toAccount: (Long?) -> Unit = {},
     val category: (Long?) -> Unit = {},
     val date: (LocalDate) -> Unit = {},
     val note: (String) -> Unit = {},
@@ -134,11 +136,21 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                 Text("Date", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                 SoftChip(d.date.format(dateFormat), { pickDate = true }, icon = Icons.Outlined.CalendarMonth, accent = Balanz.colors.ink)
 
-                SectionTitle("Account")
+                val pickBoth = state.isNew && d.flow == MoneyFlow.TRANSFER
+                SectionTitle(if (pickBoth) "From account" else "Account")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SoftChip("None", { actions.account(null) }, selected = d.accountId == null, accent = Balanz.colors.inkSecondary)
                     state.accounts.forEach { a ->
                         SoftChip(a.name, { actions.account(a.id) }, icon = BalanzIcons.account(a.iconKey), selected = a.id == d.accountId)
+                    }
+                }
+                if (pickBoth) {
+                    SectionTitle("To account")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SoftChip("Not tracked", { actions.toAccount(null) }, selected = d.toAccountId == null, accent = Balanz.colors.inkSecondary)
+                        state.accounts.filter { it.id != d.accountId }.forEach { a ->
+                            SoftChip(a.name, { actions.toAccount(a.id) }, icon = BalanzIcons.account(a.iconKey), selected = a.id == d.toAccountId)
+                        }
                     }
                 }
 
