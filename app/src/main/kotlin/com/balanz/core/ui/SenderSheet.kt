@@ -40,7 +40,7 @@ fun SenderSheet(scan: SenderScan, onPick: (String) -> Unit) {
             is SenderScan.Found -> if (scan.senders.isEmpty()) {
                 Text("No messages found.", color = Balanz.colors.muted)
             } else {
-                BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+                BalanzCard(contentPadding = PaddingValues(0.dp)) {
                     LazyColumn(Modifier.height(420.dp)) {
                         items(scan.senders, key = { it.sender }) { s ->
                             ListRow(

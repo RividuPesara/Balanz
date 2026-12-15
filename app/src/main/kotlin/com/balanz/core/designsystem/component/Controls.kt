@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,12 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.balanz.core.designsystem.theme.Balanz
 
 @Composable
 fun SegmentedToggle(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(4.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEachIndexed { index, label ->
@@ -42,12 +44,12 @@ fun SegmentedToggle(options: List<String>, selected: Int, onSelect: (Int) -> Uni
             val bg by animateColorAsState(if (active) Balanz.colors.ink else Color.Transparent, label = "segment")
             Surface(
                 onClick = { onSelect(index) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = bg,
-                modifier = Modifier.weight(1f).height(40.dp),
+                modifier = Modifier.weight(1f).height(38.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) Color.White else Balanz.colors.ink)
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = if (active) Color.White else Balanz.colors.ink)
                 }
             }
         }
@@ -69,13 +71,13 @@ fun SoftChip(
         color = if (selected) accent else Balanz.colors.primaryContainer,
         modifier = modifier,
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val content = if (selected) Color.White else accent
             if (icon != null) {
-                Icon(icon, null, tint = content, modifier = Modifier.size(16.dp))
+                Icon(icon, null, tint = content, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, style = MaterialTheme.typography.labelLarge, color = content)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = content)
         }
     }
 }
@@ -94,24 +96,40 @@ fun BalanzTextField(
     minLines: Int = 1,
     prefix: String? = null,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
-        supportingText = supporting?.let { { Text(it) } },
-        prefix = prefix?.let { { Text(it) } },
-        isError = isError,
-        singleLine = singleLine,
-        minLines = minLines,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        shape = RoundedCornerShape(16.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Color.White,
-            unfocusedContainerColor = Color.White,
-            unfocusedBorderColor = Balanz.colors.divider,
-            focusedBorderColor = Balanz.colors.primary,
-        ),
-        modifier = modifier.fillMaxWidth(),
-    )
+    val text = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp)
+    Column(modifier.fillMaxWidth()) {
+        if (label.isNotEmpty()) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder?.let { { Text(it, style = text) } },
+            prefix = prefix?.let { { Text(it, style = text, color = Balanz.colors.muted) } },
+            isError = isError,
+            singleLine = singleLine,
+            minLines = minLines,
+            textStyle = text,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = Color.White,
+                errorContainerColor = Color.White,
+                unfocusedBorderColor = Balanz.colors.outline,
+                focusedBorderColor = Balanz.colors.ink,
+                unfocusedPlaceholderColor = Balanz.colors.muted,
+                focusedPlaceholderColor = Balanz.colors.muted,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (supporting != null) {
+            Text(
+                supporting,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = if (isError) Balanz.colors.expense else Balanz.colors.muted,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+            )
+        }
+    }
 }

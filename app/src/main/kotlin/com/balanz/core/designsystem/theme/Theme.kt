@@ -9,11 +9,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.balanz.R
 
 private val colors = BalanzColors()
 
@@ -37,39 +43,51 @@ private val scheme = lightColorScheme(
     surfaceContainer = colors.surface,
     surfaceContainerHigh = colors.surface,
     surfaceContainerHighest = colors.surfaceMuted,
-    outline = colors.divider,
+    outline = colors.outline,
     outlineVariant = colors.divider,
     error = colors.expense,
     onError = Color.White,
 )
 
-private val tight = (-0.02).em
+@OptIn(ExperimentalTextApi::class)
+private fun interTight(weight: Int) =
+    Font(R.font.inter_tight, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
-private val typography = Typography().run {
-    copy(
-        displayMedium = displayMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = tight),
-        displaySmall = displaySmall.copy(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Normal, letterSpacing = tight),
-        headlineLarge = headlineLarge.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal, letterSpacing = tight),
-        headlineMedium = headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Normal, letterSpacing = tight),
-        headlineSmall = headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = tight),
-        titleLarge = titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium),
-        titleMedium = titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
-        titleSmall = titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-        bodyLarge = bodyLarge.copy(fontSize = 15.sp),
-        bodyMedium = bodyMedium.copy(fontSize = 13.sp),
-        bodySmall = bodySmall.copy(fontSize = 12.sp),
-        labelLarge = labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-        labelMedium = labelMedium.copy(fontSize = 12.sp),
-        labelSmall = labelSmall.copy(fontSize = 11.sp),
-    )
-}
+val InterTight = FontFamily(interTight(400), interTight(500), interTight(600))
+
+private fun style(size: Int, line: Int, weight: Int = 400, tracking: TextUnit = (-0.01).em) = TextStyle(
+    fontFamily = InterTight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    fontWeight = FontWeight(weight),
+    letterSpacing = tracking,
+)
+
+// the mockups set every size tight and never go bolder than medium
+private val typography = Typography(
+    displayLarge = style(48, 52, tracking = (-0.04).em),
+    displayMedium = style(42, 46, tracking = (-0.04).em),
+    displaySmall = style(34, 40, tracking = (-0.03).em),
+    headlineLarge = style(32, 38, tracking = (-0.03).em),
+    headlineMedium = style(26, 32, tracking = (-0.03).em),
+    headlineSmall = style(22, 28, tracking = (-0.02).em),
+    titleLarge = style(20, 26, 500, (-0.02).em),
+    titleMedium = style(17, 22, 500),
+    titleSmall = style(16, 21, 500),
+    bodyLarge = style(17, 24),
+    bodyMedium = style(15, 21),
+    bodySmall = style(13, 18, tracking = 0.em),
+    labelLarge = style(16, 20, 500),
+    labelMedium = style(13, 17, 500, 0.em),
+    labelSmall = style(12, 15, 500, 0.em),
+)
 
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 // dynamic colour stays off so the mockup palette is used on every phone
@@ -83,7 +101,4 @@ fun BalanzTheme(content: @Composable () -> Unit) {
 object Balanz {
     val colors: BalanzColors
         @Composable @ReadOnlyComposable get() = LocalBalanzColors.current
-
-    val moneyLarge: TextStyle
-        @Composable @ReadOnlyComposable get() = MaterialTheme.typography.displaySmall
 }

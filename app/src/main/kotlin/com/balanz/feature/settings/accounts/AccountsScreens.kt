@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -37,7 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.EmptyState
-import com.balanz.core.designsystem.component.GlowBackground
+import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
@@ -62,9 +61,8 @@ fun AccountsRoute(onBack: () -> Unit, onOpen: (Long?) -> Unit, viewModel: Accoun
 
 @Composable
 fun AccountsScreen(accounts: List<Account>?, onBack: () -> Unit, onOpen: (Long?) -> Unit) {
-    GlowBackground {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            BalanzTopBar("Accounts", onBack = onBack)
+    SheetScaffold(header = { BalanzTopBar("Accounts", onBack = onBack) }) {
+        Column(Modifier.fillMaxSize()) {
             LazyColumn(
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(16.dp),
@@ -92,7 +90,7 @@ fun AccountsScreen(accounts: List<Account>?, onBack: () -> Unit, onOpen: (Long?)
 
 @Composable
 private fun AccountGroup(accounts: List<Account>, onOpen: (Long?) -> Unit) {
-    BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+    BalanzCard(contentPadding = PaddingValues(0.dp)) {
         accounts.forEachIndexed { index, a ->
             if (index > 0) RowDivider()
             ListRow(
@@ -138,9 +136,8 @@ fun AccountEditScreen(
     onAcceptPack: () -> Unit,
     onDeclinePack: () -> Unit,
 ) {
-    GlowBackground {
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            BalanzTopBar(if (state.id == null) "New account" else "Edit account", onBack = onBack)
+    SheetScaffold(header = { BalanzTopBar(if (state.id == null) "New account" else "Edit account", onBack = onBack) }) {
+        Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 BalanzCard {
                     AccountForm(
@@ -162,7 +159,7 @@ fun AccountEditScreen(
 
     when (val scan = state.scan) {
         SenderScan.Idle -> Unit
-        else -> ModalBottomSheet(onDismissRequest = onDismissScan, containerColor = Balanz.colors.background) {
+        else -> ModalBottomSheet(onDismissRequest = onDismissScan, containerColor = Balanz.colors.sheet) {
             SenderSheet(scan, onPickSender)
         }
     }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,10 +28,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.balanz.core.designsystem.theme.Balanz
+
+val CardShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun BalanzCard(
@@ -39,23 +44,22 @@ fun BalanzCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
     val body: @Composable () -> Unit = { Column(Modifier.padding(contentPadding), content = content) }
     if (onClick != null) {
-        Surface(onClick = onClick, shape = shape, color = Balanz.colors.surface, modifier = modifier.fillMaxWidth(), content = body)
+        Surface(onClick = onClick, shape = CardShape, color = Balanz.colors.surface, modifier = modifier.fillMaxWidth(), content = body)
     } else {
-        Surface(shape = shape, color = Balanz.colors.surface, modifier = modifier.fillMaxWidth(), content = body)
+        Surface(shape = CardShape, color = Balanz.colors.surface, modifier = modifier.fillMaxWidth(), content = body)
     }
 }
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium, color = Balanz.colors.ink)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink)
         trailing?.invoke()
     }
 }
@@ -66,7 +70,7 @@ fun IconBadge(
     modifier: Modifier = Modifier,
     tint: Color = Balanz.colors.ink,
     container: Color = Balanz.colors.surfaceMuted,
-    size: Dp = 40.dp,
+    size: Dp = 36.dp,
 ) {
     Box(modifier.size(size).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.5f))
@@ -85,8 +89,9 @@ fun ListRow(
     Row(
         modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -94,10 +99,10 @@ fun ListRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Balanz.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = Balanz.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Balanz.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (trailing != null) {
@@ -109,18 +114,18 @@ fun ListRow(
 
 @Composable
 fun RowDivider(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier.padding(start = 16.dp), color = Balanz.colors.divider)
+    HorizontalDivider(modifier.padding(horizontal = 14.dp), color = Balanz.colors.divider)
 }
 
 @Composable
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
-    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (icon != null) {
-            IconBadge(icon, size = 56.dp, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer)
+            IconBadge(icon, size = 52.dp, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer)
             Spacer(Modifier.height(16.dp))
         }
         Text(title, style = MaterialTheme.typography.titleMedium, color = Balanz.colors.ink)
         Spacer(Modifier.height(6.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted, textAlign = TextAlign.Center)
     }
 }

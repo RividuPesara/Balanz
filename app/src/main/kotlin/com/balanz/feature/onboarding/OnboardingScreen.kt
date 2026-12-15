@@ -5,7 +5,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +27,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +35,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
@@ -50,11 +62,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -128,33 +139,58 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
 @Composable
 private fun WelcomeStep(onNext: () -> Unit) {
     AuroraBackground {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.padding(top = 48.dp)) {
-                listOf("Track.", "Budget.", "Balance.").forEach {
-                    Text(it, fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Medium, color = Balanz.colors.ink, letterSpacing = (-1.5).sp)
-                }
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    "Your bank already texts you every payment. Balanz turns those messages into a budget, right on this phone.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Balanz.colors.ink.copy(alpha = 0.7f),
-                    modifier = Modifier.widthIn(max = 340.dp),
-                )
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(28.dp))
+            WordCarousel()
+            Spacer(Modifier.weight(1f))
+            Text("Turn bank SMS\ninto a budget", style = MaterialTheme.typography.headlineLarge, color = Balanz.colors.ink)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Balanz reads the alerts your bank already sends and keeps every payment on track, right on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Balanz.colors.inkSecondary,
+                modifier = Modifier.widthIn(max = 290.dp),
+            )
+            Spacer(Modifier.height(28.dp))
+            SecondaryButton("Get started", onNext, modifier = Modifier.padding(bottom = 16.dp))
+        }
+    }
+}
+
+private val carouselWords = listOf(
+    "Track" to Icons.AutoMirrored.Rounded.ReceiptLong,
+    "Budget" to Icons.Rounded.PieChart,
+    "Balance" to Icons.Rounded.AccountBalanceWallet,
+)
+
+// rolls through the words like the pay track control wheel in the mockups
+@Composable
+private fun WordCarousel() {
+    var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2_200)
+            index = (index + 1) % carouselWords.size
+        }
+    }
+    AnimatedContent(
+        index,
+        transitionSpec = {
+            (slideInVertically { it / 3 } + fadeIn()) togetherWith (slideOutVertically { -it / 3 } + fadeOut())
+        },
+        label = "words",
+    ) { i ->
+        val faded = MaterialTheme.typography.displayMedium.copy(fontSize = 36.sp, color = Balanz.colors.ink.copy(alpha = 0.12f))
+        Column {
+            Text(carouselWords[(i + carouselWords.size - 1) % carouselWords.size].first, style = faded)
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(carouselWords[i].second, null, tint = Balanz.colors.primaryLight, modifier = Modifier.size(38.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(carouselWords[i].first, style = MaterialTheme.typography.displayMedium, color = Balanz.colors.ink)
             }
-            Column {
-                PrimaryButton("Get started", onNext)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "No account, no sign in, no internet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Balanz.colors.ink.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Spacer(Modifier.height(14.dp))
+            Text(carouselWords[(i + 1) % carouselWords.size].first, style = faded)
         }
     }
 }
@@ -171,11 +207,11 @@ private fun StepScaffold(
 ) {
     GlowBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 20.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineLarge, color = Balanz.colors.ink)
                 Spacer(Modifier.height(10.dp))
-                Text(body, style = MaterialTheme.typography.bodyLarge, color = Balanz.colors.muted)
-                Spacer(Modifier.height(24.dp))
+                Text(body, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp), color = Balanz.colors.inkSecondary)
+                Spacer(Modifier.height(20.dp))
                 content()
             }
             Column(Modifier.padding(16.dp)) {
@@ -191,7 +227,7 @@ private fun StepScaffold(
 
 @Composable
 private fun Point(icon: ImageVector, title: String, body: String) {
-    ListRow(title, subtitle = body, leading = { IconBadge(icon, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer) })
+    ListRow(title, subtitle = body, leading = { IconBadge(icon) })
 }
 
 @Composable
@@ -202,7 +238,9 @@ private fun WhySmsStep(onNext: () -> Unit) {
         "Continue",
         onNext,
     ) {
-        BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+        SmsPreview()
+        Spacer(Modifier.height(12.dp))
+        BalanzCard(contentPadding = PaddingValues(0.dp)) {
             Point(Icons.Rounded.Sms, "Only senders you add", "Messages from anyone else are never read or stored.")
             RowDivider()
             Point(Icons.Rounded.Lock, "OTPs are dropped", "Codes and PINs are blocked before anything is saved.")
@@ -231,7 +269,7 @@ private fun PermissionsStep(onNext: () -> Unit) {
         { if (smsGranted) onNext() else launcher.launch(BalanzPermissions.all.toTypedArray()) },
         secondary = if (smsGranted) null else "Skip, I'll add transactions by hand" to onNext,
     ) {
-        BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+        BalanzCard(contentPadding = PaddingValues(0.dp)) {
             PermissionRow(Icons.Rounded.Sms, "Read and receive SMS", "Needed to record payments automatically", smsGranted)
             if (BalanzPermissions.all.size > BalanzPermissions.sms.size) {
                 RowDivider()
@@ -246,7 +284,7 @@ private fun PermissionsStep(onNext: () -> Unit) {
 private fun PermissionRow(icon: ImageVector, title: String, body: String, granted: Boolean) {
     ListRow(
         title, subtitle = body,
-        leading = { IconBadge(icon, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer) },
+        leading = { IconBadge(icon) },
         trailing = { if (granted) Icon(Icons.Rounded.CheckCircle, "Allowed", tint = Balanz.colors.income) },
     )
 }
@@ -282,7 +320,7 @@ private fun AccountsStep(accounts: List<Account>, onAdd: () -> Unit, onNext: () 
         primaryEnabled = accounts.isNotEmpty(),
     ) {
         if (accounts.isNotEmpty()) {
-            BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+            BalanzCard(contentPadding = PaddingValues(0.dp)) {
                 accounts.forEachIndexed { i, a ->
                     if (i > 0) RowDivider()
                     ListRow(a.name, subtitle = accountSubtitle(a), leading = { IconBadge(BalanzIcons.account(a.iconKey)) })
@@ -311,7 +349,7 @@ private fun BudgetsStep(
         primaryEnabled = budgets.values.none(isError),
         secondary = "Skip for now" to onSkip,
     ) {
-        BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+        BalanzCard(contentPadding = PaddingValues(0.dp)) {
             categories.forEachIndexed { i, c ->
                 if (i > 0) RowDivider()
                 val text = budgets[c.id].orEmpty()
@@ -395,7 +433,7 @@ private fun AccountSheetView(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = Balanz.colors.background) {
+    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = Balanz.colors.sheet) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding()) {
             Text("New account", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(16.dp))
@@ -414,7 +452,42 @@ private fun AccountSheetView(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SenderPicker(scan: SenderScan, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss, containerColor = Balanz.colors.background) {
+    ModalBottomSheet(onDismiss, containerColor = Balanz.colors.sheet) {
         SenderSheet(scan, onPick)
+    }
+}
+
+@Composable
+private fun SmsPreview() {
+    BalanzCard(contentPadding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Sms, null, tint = Balanz.colors.muted, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("YOURBANK", style = MaterialTheme.typography.labelMedium, color = Balanz.colors.muted)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Your a/c ****4821 is debited LKR 2,450.00 at KEELLS SUPER on 12/03",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.inkSecondary,
+            modifier = Modifier.background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(12.dp),
+        )
+        Icon(
+            Icons.Rounded.ArrowDownward, null,
+            tint = Balanz.colors.primary,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).size(18.dp),
+        )
+        Row(
+            Modifier.fillMaxWidth().background(Balanz.colors.primaryContainer, RoundedCornerShape(14.dp)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(Icons.Rounded.ShoppingCart, tint = Balanz.colors.primary, container = Color.White)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Keells Super", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                Text("Groceries", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+            }
+            Text("-2,450.00", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+        }
     }
 }

@@ -8,7 +8,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PieChart
@@ -26,6 +31,8 @@ import androidx.navigation.compose.rememberNavController
 import com.balanz.core.designsystem.component.FloatingNavBar
 import com.balanz.core.designsystem.component.NavItem
 import com.balanz.core.ui.TabPlaceholder
+import com.balanz.feature.home.HomeRoute
+import com.balanz.feature.settings.navigation.ACCOUNTS_ROUTE
 import com.balanz.feature.settings.navigation.SETTINGS_ROUTE
 import com.balanz.feature.settings.navigation.settingsScreens
 
@@ -35,11 +42,11 @@ private const val BUDGET = "budget"
 private const val HISTORY = "history"
 
 private val tabs = listOf(
-    NavItem(HOME, "Home", Icons.Rounded.Home),
-    NavItem(INBOX, "Inbox", Icons.Rounded.Inbox),
-    NavItem(BUDGET, "Budget", Icons.Rounded.PieChart),
-    NavItem(HISTORY, "History", Icons.AutoMirrored.Rounded.ReceiptLong),
-    NavItem(SETTINGS_ROUTE, "Settings", Icons.Rounded.Settings),
+    NavItem(HOME, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    NavItem(INBOX, "Inbox", Icons.Outlined.Inbox, Icons.Rounded.Inbox),
+    NavItem(BUDGET, "Budget", Icons.Outlined.PieChart, Icons.Rounded.PieChart),
+    NavItem(HISTORY, "History", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Rounded.ReceiptLong),
+    NavItem(SETTINGS_ROUTE, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
 
 @Composable
@@ -53,10 +60,17 @@ fun BalanzMain() {
 
     Box(Modifier.fillMaxSize()) {
         NavHost(navController, startDestination = HOME, modifier = Modifier.fillMaxSize()) {
-            composable(HOME) { TabPlaceholder("Home", "Your balance and this cycle's spending show up here.", Icons.Rounded.Home, bottomPadding) }
-            composable(INBOX) { TabPlaceholder("Inbox", "New transactions wait here for a category.", Icons.Rounded.Inbox, bottomPadding) }
-            composable(BUDGET) { TabPlaceholder("Budget", "Spending against each budget shows up here.", Icons.Rounded.PieChart, bottomPadding) }
-            composable(HISTORY) { TabPlaceholder("History", "Every confirmed transaction is listed here.", Icons.AutoMirrored.Rounded.ReceiptLong, bottomPadding) }
+            composable(HOME) {
+                HomeRoute(
+                    bottomPadding,
+                    onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
+                    onBudget = { navController.navigate(BUDGET) { launchSingleTop = true } },
+                    onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
+                )
+            }
+            composable(INBOX) { TabPlaceholder("Inbox", "You're all caught up", "New payments from your bank SMS wait here until you pick a category.", Icons.Rounded.Inbox, bottomPadding) }
+            composable(BUDGET) { TabPlaceholder("Budget", "No budgets to show yet", "Set a limit on a category and its spending shows up here every cycle.", Icons.Rounded.PieChart, bottomPadding) }
+            composable(HISTORY) { TabPlaceholder("History", "Nothing confirmed yet", "Every payment you confirm is listed here, newest first.", Icons.AutoMirrored.Rounded.ReceiptLong, bottomPadding) }
             settingsScreens(navController, bottomPadding)
         }
         if (showBar) {

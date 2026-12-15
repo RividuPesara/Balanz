@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,7 +35,7 @@ import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.CircleIconButton
-import com.balanz.core.designsystem.component.GlowBackground
+import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.QuietButton
 import com.balanz.core.designsystem.component.RowDivider
@@ -85,9 +84,8 @@ fun BlockListScreen(
     onRestoreDefaults: () -> Unit,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
-    GlowBackground {
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            BalanzTopBar("Block list", onBack = onBack)
+    SheetScaffold(header = { BalanzTopBar("Block list", onBack = onBack) }) {
+        Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text(
                     "Messages containing any of these words are dropped before any rule runs and are never stored. Words match whole, so PIN does not block SHOPPING.",
@@ -112,7 +110,7 @@ fun BlockListScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+                BalanzCard(contentPadding = PaddingValues(0.dp)) {
                     keywords.forEachIndexed { i, k ->
                         if (i > 0) RowDivider()
                         ListRow(k, trailing = {

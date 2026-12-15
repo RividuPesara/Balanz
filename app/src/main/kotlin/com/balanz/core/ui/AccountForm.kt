@@ -57,7 +57,7 @@ fun AccountForm(
                         icon,
                         size = 48.dp,
                         tint = if (active) Color.White else Balanz.colors.ink,
-                        container = if (active) Balanz.colors.primary else Color.White,
+                        container = if (active) Balanz.colors.primary else Balanz.colors.surfaceMuted,
                     )
                 }
             }

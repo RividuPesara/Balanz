@@ -1,0 +1,94 @@
+package com.balanz.feature.home
+
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.core.sms.TestGraph
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+class HomeViewModelTest {
+
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val zone = ZoneId.systemDefault()
+    private fun millis(date: LocalDate, hour: Int = 12) = date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = millis(LocalDate.of(2026, 3, 10)) } }
+    private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
+    private val vm by lazy { HomeViewModel(graph.accounts, categories, graph.transactions, graph.settings, graph.clock) }
+
+    @After fun tearDown() = graph.close()
+
+    private suspend fun add(type: TxnType, cents: Long, date: LocalDate, status: TxnStatus = TxnStatus.CONFIRMED, categoryId: Long? = null) {
+        graph.transactions.insert(
+            Transaction(
+                accountId = null, type = type, amountCents = cents, categoryId = categoryId,
+                status = status, source = TxnSource.MANUAL, occurredAt = millis(date), merchant = "Shop",
+            ),
+        )
+    }
+
+    @Test fun totalsCoverOnlyTheCurrentCycle() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        add(TxnType.EXPENSE, 500_00, LocalDate.of(2026, 3, 9))
+        add(TxnType.INCOME, 80_000_00, LocalDate.of(2026, 3, 1))
+        add(TxnType.EXPENSE, 9_999_00, LocalDate.of(2026, 2, 27))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 1_500_00L } }
+        assertEquals(80_000_00L, s.inCents)
+        assertEquals(LocalDate.of(2026, 3, 1), s.cycle!!.start)
+        assertEquals(22, s.daysLeft)
+        assertEquals(9, s.todayIndex)
+        assertEquals(31, s.dailySpend.size)
+        assertEquals(1_000_00f, s.dailySpend[1])
+        assertEquals(500_00f, s.dailySpend[8])
+    }
+
+    @Test fun cycleFollowsTheChosenStartDay() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(25)
+        val s = withTimeout(5_000) { vm.state.first { it.cycle?.start == LocalDate.of(2026, 2, 25) } }
+        assertEquals(15, s.daysLeft)
+        assertEquals(28, s.dailySpend.size)
+    }
+
+    @Test fun pendingCountAndBudgetLeftAreShown() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first()
+        categories.setBudget(food.id, 10_000_00)
+        add(TxnType.EXPENSE, 2_500_00, LocalDate.of(2026, 3, 5), TxnStatus.PENDING, food.id)
+
+        val s = withTimeout(5_000) { vm.state.first { it.pendingCount == 1 && it.budget?.leftThisCycleCents == 7_500_00L } }
+        assertEquals(10_000_00L, s.budget!!.totalBudgetCents)
+    }
+
+    @Test fun balanceIsUnknownUntilAnAccountReportsOne() = runBlocking<Unit> {
+        graph.addAccount("Cash", sender = null)
+        val before = withTimeout(5_000) { vm.state.first { it.accounts.size == 1 } }
+        assertEquals(false, before.hasBalances)
+        assertNull(before.accounts.single().balanceCents)
+
+        graph.addAccount("Bank", sender = "BANK", balance = 12_345_00)
+        val after = withTimeout(5_000) { vm.state.first { it.accounts.size == 2 } }
+        assertEquals(true, after.hasBalances)
+        assertEquals(12_345_00L, after.totalBalanceCents)
+    }
+}

@@ -16,9 +16,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -56,7 +56,9 @@ import com.balanz.core.common.formatLkr
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BalanzTopBar
-import com.balanz.core.designsystem.component.GlowBackground
+import com.balanz.core.designsystem.component.CardShape
+import com.balanz.core.designsystem.component.RowDivider
+import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
@@ -114,9 +116,8 @@ fun CategoriesScreen(
         if (fromIndex >= 0 && toIndex >= 0) rows = rows.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
     }
 
-    GlowBackground {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            BalanzTopBar("Categories", onBack = onBack)
+    SheetScaffold(header = { BalanzTopBar("Categories", onBack = onBack) }) {
+        Column(Modifier.fillMaxSize()) {
             SegmentedToggle(
                 listOf("Expense", "Income"),
                 if (state.kind == CategoryKind.EXPENSE) 0 else 1,
@@ -133,15 +134,24 @@ fun CategoriesScreen(
                 state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(rows, key = { it.id }) { category ->
+                itemsIndexed(rows, key = { _, c -> c.id }) { index, category ->
                     ReorderableItem(reorderState, key = category.id) { dragging ->
+                        // rows join into one card and only a dragged row lifts out as its own card
+                        val shape = when {
+                            dragging -> CardShape
+                            rows.size == 1 -> CardShape
+                            index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                            index == rows.lastIndex -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                            else -> RectangleShape
+                        }
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = shape,
                             color = Color.White,
-                            modifier = Modifier.shadow(if (dragging) 8.dp else 0.dp, RoundedCornerShape(20.dp)),
+                            modifier = Modifier.shadow(if (dragging) 10.dp else 0.dp, shape),
                         ) {
+                          Column {
+                            if (index > 0 && !dragging) RowDivider()
                             ListRow(
                                 title = category.name,
                                 subtitle = budgetLine(category),
@@ -156,14 +166,18 @@ fun CategoriesScreen(
                                 },
                                 onClick = { onEdit(category) },
                             )
+                          }
                         }
                     }
                 }
                 if (state.archived.isNotEmpty()) {
                     item(key = "archived-title") { SectionTitle("Archived") }
-                    items(state.archived, key = { "archived-${it.id}" }) { category ->
+                    item(key = "archived") {
                         BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                            ListRow(category.name, subtitle = "Hidden from the inbox", leading = { CategoryBadge(category) }, onClick = { onEdit(category) })
+                            state.archived.forEachIndexed { i, category ->
+                                if (i > 0) RowDivider()
+                                ListRow(category.name, subtitle = "Hidden from the inbox", leading = { CategoryBadge(category) }, onClick = { onEdit(category) })
+                            }
                         }
                     }
                 }
@@ -195,7 +209,7 @@ private fun CategorySheet(
     onArchive: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = Balanz.colors.background) {
+    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = Balanz.colors.sheet) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding()) {
             Text(if (draft.id == 0L) "New category" else "Edit category", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(16.dp))

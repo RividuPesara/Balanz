@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,7 +37,6 @@ import com.balanz.core.data.BackupRepo
 import com.balanz.core.database.DbBackup
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.GlowBackground
-import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.QuietButton
 import com.balanz.core.designsystem.component.RowDivider
@@ -109,8 +107,6 @@ fun RecoveryRoute(error: Throwable, viewModel: RecoveryViewModel = hiltViewModel
 
     GlowBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
-            IconBadge(Icons.Rounded.ErrorOutline, size = 56.dp, tint = Balanz.colors.expense, container = Balanz.colors.expense.copy(alpha = 0.12f))
-            Spacer(Modifier.height(16.dp))
             Text("Balanz could not open your data", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             Text(
@@ -122,7 +118,7 @@ fun RecoveryRoute(error: Throwable, viewModel: RecoveryViewModel = hiltViewModel
             if (state.backups.isEmpty()) {
                 BalanzCard { Text("No backups were found on this phone.", color = Balanz.colors.muted) }
             } else {
-                BalanzCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+                BalanzCard(contentPadding = PaddingValues(0.dp)) {
                     state.backups.forEachIndexed { i, b ->
                         if (i > 0) RowDivider()
                         ListRow(
