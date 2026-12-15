@@ -1,0 +1,108 @@
+package com.balanz.core.sms
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.balanz.core.domain.TransferSuggestion
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.core.notifications.AlertChannel
+import com.balanz.core.notifications.TxnNotifier
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(RobolectricTestRunner::class)
+class SmsAlertsTest {
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val graph by lazy { TestGraph(tmp.root) }
+    private val notifier = TxnNotifier(app)
+    private val alerts by lazy { SmsAlerts(graph.accounts, notifier) }
+
+    @Before fun setUp() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        notifier.createChannels()
+    }
+
+    @After fun tearDown() = graph.close()
+
+    private fun posted(): List<Notification> = shadowOf(manager).allNotifications
+    private fun Notification.text() = extras.getString(Notification.EXTRA_TEXT)
+
+    private fun txn(id: Long, type: TxnType, account: Long?, amount: Long = 21648, status: TxnStatus = TxnStatus.PENDING, source: TxnSource = TxnSource.SMS) =
+        Transaction(id = id, accountId = account, type = type, amountCents = amount, status = status, source = source, occurredAt = 1)
+
+    @Test fun channelsAreCreated() {
+        assertEquals(AlertChannel.entries.map { it.id }.toSet(), manager.notificationChannels.map { it.id }.toSet())
+    }
+
+    @Test fun pendingExpenseAndInferredGapBothNotify() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        alerts.announce(
+            ProcessResult.Recorded(
+                transaction = txn(1, TxnType.EXPENSE, boc, amount = 50000),
+                inferred = txn(2, TxnType.UNKNOWN_IN, boc, amount = 13_000_000, source = TxnSource.INFERRED),
+                transfer = null,
+            ),
+        )
+        val texts = posted().map { it.text() }.toSet()
+        assertEquals(setOf("LKR 500 at BOC Main. Tap to categorise", "LKR 130,000 arrived in BOC Main. What was it?"), texts)
+        assertEquals(setOf("expenses", "balance_changes"), posted().map { it.channelId }.toSet())
+    }
+
+    @Test fun autoConfirmedStaysQuiet() = runBlocking<Unit> {
+        val df = graph.addAccount("Dialog", "DF-Alert", "132")
+        alerts.announce(ProcessResult.Recorded(txn(1, TxnType.INCOME, df, status = TxnStatus.CONFIRMED), null, null))
+        assertTrue(posted().isEmpty())
+    }
+
+    @Test fun transferReplacesSeparatePrompts() = runBlocking<Unit> {
+        val df = graph.addAccount("Dialog", "DF-Alert", "132")
+        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val out = txn(1, TxnType.EXPENSE, df, amount = 650000)
+        val inflow = txn(2, TxnType.INCOME, boc, amount = 650000)
+        alerts.announce(ProcessResult.Recorded(inflow, null, TransferSuggestion(out, inflow)))
+        assertEquals(listOf("LKR 6,500 moved from Dialog to BOC Main. Tap to confirm"), posted().map { it.text() })
+    }
+
+    @Test fun unmatchedAsksToTeach() = runBlocking<Unit> {
+        alerts.announce(ProcessResult.Unmatched(7, "Sampath"))
+        assertEquals("New message from Sampath. Teach Balanz to read it?", posted().single().text())
+        assertEquals("unmatched", posted().single().channelId)
+    }
+
+    @Test fun nothingWithoutPermission() = runBlocking<Unit> {
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        alerts.announce(ProcessResult.Unmatched(7, "Sampath"))
+        assertTrue(posted().isEmpty())
+    }
+
+    @Test fun skippedResultsStayQuiet() = runBlocking<Unit> {
+        listOf(ProcessResult.Duplicate, ProcessResult.Blocked, ProcessResult.Ignored, ProcessResult.UnknownSender).forEach { alerts.announce(it) }
+        assertTrue(posted().isEmpty())
+    }
+
+    @Test fun tapOpensTheApp() = runBlocking<Unit> {
+        alerts.announce(ProcessResult.Unmatched(7, "Sampath"))
+        val intent = shadowOf(posted().single().contentIntent).savedIntent
+        assertEquals("UNMATCHED", intent.getStringExtra(TxnNotifier.EXTRA_OPEN))
+        assertEquals(7L, intent.getLongExtra(TxnNotifier.EXTRA_ID, -1))
+    }
+}

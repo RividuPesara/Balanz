@@ -1,0 +1,59 @@
+package com.balanz.core.sms
+
+import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.Clock
+import com.balanz.core.data.SettingsRepo
+import javax.inject.Inject
+
+sealed interface ImportResult {
+    data object NoPermission : ImportResult
+    data class Done(
+        val read: Int,
+        val recorded: Int,
+        val unmatched: Int,
+        val skipped: Int,
+        val failed: Int,
+    ) : ImportResult
+}
+
+class SmsImporter @Inject constructor(
+    private val inbox: SmsInbox,
+    private val accounts: AccountRepo,
+    private val pipeline: SmsPipeline,
+    private val settings: SettingsRepo,
+    private val clock: Clock,
+) {
+    // silent on purpose so an import of years of sms never floods the shade
+    suspend fun import(onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
+        val senders = accounts.activeSenders()
+        val messages = try {
+            inbox.messagesFrom(senders)
+        } catch (_: SecurityException) {
+            return ImportResult.NoPermission
+        }
+
+        // oldest first so balances move forward and gaps reconcile in order
+        val sorted = messages.sortedBy { it.sentAt }
+        val engine = pipeline.buildEngine()
+        var recorded = 0
+        var unmatched = 0
+        var skipped = 0
+        var failed = 0
+
+        sorted.forEachIndexed { index, sms ->
+            val result = runCatching {
+                pipeline.process(IncomingSms(sms.address, sms.body, sentAt = sms.sentAt, receivedAt = sms.date), engine)
+            }
+            when (result.getOrNull()) {
+                is ProcessResult.Recorded -> recorded++
+                is ProcessResult.Unmatched -> unmatched++
+                null -> failed++
+                else -> skipped++
+            }
+            onProgress(index + 1, sorted.size)
+        }
+
+        settings.setLastImportAt(clock.now())
+        return ImportResult.Done(sorted.size, recorded, unmatched, skipped, failed)
+    }
+}

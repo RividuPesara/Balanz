@@ -1,0 +1,112 @@
+package com.balanz.core.sms
+
+import com.balanz.core.model.Direction
+import com.balanz.core.model.SmsRule
+import com.balanz.core.model.TxnType
+import com.balanz.core.rules.RulePacks
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class SmsImporterTest {
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private class FakeInbox(var messages: List<InboxSms>, var denied: Boolean = false) : SmsInbox {
+        var askedFor: Collection<String> = emptyList()
+        override suspend fun senderCounts() = emptyList<SenderCount>()
+        override suspend fun messagesFrom(senders: Collection<String>): List<InboxSms> {
+            if (denied) throw SecurityException("no READ_SMS")
+            askedFor = senders
+            return messages.filter { m -> senders.any { it.equals(m.address, ignoreCase = true) } }
+        }
+    }
+
+    private val graph by lazy { TestGraph(tmp.root) }
+    private val inbox = FakeInbox(emptyList())
+    private val importer by lazy { SmsImporter(inbox, graph.accounts, graph.pipeline, graph.settings, graph.clock) }
+
+    @After fun tearDown() = graph.close()
+
+    private fun card(amount: String, balance: String) =
+        "POS/ATM Transaction Rs $amount From A/C No XXXXXXXXXX487. Balance available Rs $balance - Thank you for banking with BOC"
+
+    @Test fun importsOldestFirstSoBalancesEndCurrent() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(RulePacks.boc())
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "1,900.00"), date = 30_000, dateSent = 29_000),
+            InboxSms("BOC", card("100.00", "2,000.00"), date = 20_000, dateSent = 19_000),
+            InboxSms("BOC", card("100.00", "2,100.00"), date = 10_000, dateSent = 0),
+        )
+
+        val r = importer.import() as ImportResult.Done
+
+        assertEquals(ImportResult.Done(read = 3, recorded = 3, unmatched = 0, skipped = 0, failed = 0), r)
+        assertEquals(1_900_00L, graph.accounts.get(boc)!!.balanceCents)
+        assertEquals(29_000L, graph.accounts.get(boc)!!.balanceUpdatedAt)
+        assertTrue(graph.transactions.observeRecent(10).first().none { it.type == TxnType.UNKNOWN_IN || it.type == TxnType.UNKNOWN_OUT })
+    }
+
+    @Test fun rerunSkipsEverythingAlreadyStored() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(RulePacks.boc())
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "2,000.00"), date = 20_000, dateSent = 19_000),
+            InboxSms("BOC", "Your e-statement is ready", date = 25_000, dateSent = 24_000),
+        )
+        importer.import()
+
+        assertEquals(ImportResult.Done(read = 2, recorded = 0, unmatched = 0, skipped = 2, failed = 0), importer.import())
+        assertEquals(1, graph.transactions.observeRecent(10).first().size)
+        assertEquals(1, graph.unmatched.observeAll().first().size)
+    }
+
+    @Test fun onlyAccountSendersAreRead() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("Cash", null)
+        inbox.messages = listOf(InboxSms("Mom", "call me", date = 1, dateSent = 1))
+        importer.import()
+        assertEquals(listOf("BOC"), inbox.askedFor.toList())
+        assertTrue(graph.unmatched.observeAll().first().isEmpty())
+    }
+
+    @Test fun missingPermissionIsReported() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        inbox.denied = true
+        assertEquals(ImportResult.NoPermission, importer.import())
+        assertNull(graph.settings.current().lastImportAt)
+    }
+
+    @Test fun progressAndLastImportTime() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        inbox.messages = listOf(InboxSms("BOC", "a statement", 1, 1), InboxSms("BOC", "another statement", 2, 2))
+        graph.clock.time = 77_000
+        val seen = mutableListOf<Pair<Int, Int>>()
+        importer.import { done, total -> seen += done to total }
+        assertEquals(listOf(1 to 2, 2 to 2), seen)
+        assertEquals(77_000L, graph.settings.current().lastImportAt)
+    }
+
+    // a rule that throws on one message must not stop the rest of the import
+    @Test fun badMessageCountsAsFailedAndImportContinues() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.save(SmsRule(name = "huge", sender = "BOC", template = "Debit of Rs {amount} from your account", direction = Direction.OUT))
+        inbox.messages = listOf(
+            InboxSms("BOC", "Debit of Rs 99999999999999999999.00 from your account", 1, 1),
+            InboxSms("BOC", "Debit of Rs 10.00 from your account", 2, 2),
+        )
+        val r = importer.import() as ImportResult.Done
+        assertEquals(1, r.failed)
+        assertEquals(1, r.recorded)
+    }
+}
