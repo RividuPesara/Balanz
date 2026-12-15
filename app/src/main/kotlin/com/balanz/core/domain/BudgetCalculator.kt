@@ -5,7 +5,17 @@ import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 
-enum class BudgetLevel { UNDER, NEAR, OVER }
+enum class BudgetLevel {
+    UNDER, NEAR, OVER;
+
+    companion object {
+        fun of(ratio: Double): BudgetLevel = when {
+            ratio > 1.0 -> OVER
+            ratio >= 0.8 -> NEAR
+            else -> UNDER
+        }
+    }
+}
 
 data class CategorySpend(
     val category: Category,
@@ -14,14 +24,7 @@ data class CategorySpend(
 ) {
     val ratio: Double? get() = budgetCents?.let { spentCents.toDouble() / it }
 
-    val level: BudgetLevel?
-        get() = ratio?.let {
-            when {
-                it > 1.0 -> BudgetLevel.OVER
-                it >= 0.8 -> BudgetLevel.NEAR
-                else -> BudgetLevel.UNDER
-            }
-        }
+    val level: BudgetLevel? get() = ratio?.let(BudgetLevel::of)
 }
 
 data class BudgetSummary(
@@ -30,6 +33,7 @@ data class BudgetSummary(
 ) {
     val totalBudgetCents: Long = budgeted.sumOf { it.budgetCents ?: 0 }
     val spentInBudgetedCents: Long = budgeted.sumOf { it.spentCents }
+    val ratio: Double = if (totalBudgetCents > 0) spentInBudgetedCents.toDouble() / totalBudgetCents else 0.0
 
     // null hides the card on home when no budget is set at all
     val leftThisCycleCents: Long? = if (budgeted.isEmpty()) null else totalBudgetCents - spentInBudgetedCents

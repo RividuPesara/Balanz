@@ -35,10 +35,10 @@ import androidx.navigation.compose.rememberNavController
 import com.balanz.core.designsystem.component.FloatingNavBar
 import com.balanz.core.designsystem.component.NavItem
 import com.balanz.core.notifications.OpenTarget
-import com.balanz.core.ui.TabPlaceholder
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.balanz.feature.account.AccountDetailRoute
+import com.balanz.feature.budget.BudgetRoute
 import com.balanz.feature.history.HistoryRoute
 import com.balanz.feature.home.HomeRoute
 import com.balanz.feature.inbox.InboxRoute
@@ -114,7 +114,18 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
                     onOpen = { navController.navigate("$TXN?txnId=$it") },
                 )
             }
-            composable(BUDGET) { TabPlaceholder("Budget", "No budgets to show yet", "Set a limit on a category and its spending shows up here every cycle.", Icons.Rounded.PieChart, bottomPadding) }
+            composable(BUDGET) {
+                BudgetRoute(
+                    bottomPadding,
+                    onInbox = {
+                        navController.navigate(INBOX) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            }
             composable(HISTORY) {
                 HistoryRoute(bottomPadding, onOpen = { navController.navigate("$TXN?txnId=$it") }, onAdd = { navController.navigate(TXN) })
             }
