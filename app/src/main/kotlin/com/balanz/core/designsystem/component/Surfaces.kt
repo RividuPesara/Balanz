@@ -59,7 +59,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composa
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink)
+        Text(text, style = MaterialTheme.typography.titleMedium, color = Balanz.colors.ink)
         trailing?.invoke()
     }
 }

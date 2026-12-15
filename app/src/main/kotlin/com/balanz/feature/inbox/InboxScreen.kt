@@ -69,6 +69,7 @@ fun InboxRoute(
     onTabConsumed: () -> Unit,
     onTeach: (Long) -> Unit,
     onOpen: (Long) -> Unit,
+    onBack: () -> Unit = {},
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -89,6 +90,7 @@ fun InboxRoute(
             teach = onTeach,
             dismiss = viewModel::dismissUnmatched,
             open = onOpen,
+            back = onBack,
         ),
     )
     suggestion?.let { sug ->
@@ -114,11 +116,12 @@ class InboxActions(
     val teach: (Long) -> Unit = {},
     val dismiss: (Long) -> Unit = {},
     val open: (Long) -> Unit = {},
+    val back: (() -> Unit)? = null,
 )
 
 @Composable
 fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
-    SheetScaffold(header = { BalanzTopBar("Inbox") }) {
+    SheetScaffold(header = { BalanzTopBar("Inbox", onBack = actions.back) }) {
         Column(Modifier.fillMaxSize()) {
             SegmentedToggle(
                 listOf(

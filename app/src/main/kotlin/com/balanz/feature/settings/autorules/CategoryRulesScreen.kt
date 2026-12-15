@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class RuleDraft(
-    val type: CategoryRuleType = CategoryRuleType.MERCHANT,
+    val type: CategoryRuleType = CategoryRuleType.AMOUNT,
     val direction: Direction = Direction.OUT,
     val text: String = "",
     val amount: String = "",
@@ -220,7 +220,7 @@ private fun AddRuleDialog(
         title = { Text("New category rule") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                SegmentedToggle(listOf("Shop name", "Exact amount"), d.type.ordinal, { i -> edit { it.copy(type = CategoryRuleType.entries[i]) } })
+                SegmentedToggle(listOf("Exact amount", "Shop name"), d.type.ordinal, { i -> edit { it.copy(type = CategoryRuleType.entries[i]) } })
                 Spacer(Modifier.height(10.dp))
                 // a category only fits one side so switching sides drops it
                 SegmentedToggle(listOf("Money out", "Money in"), if (d.direction == Direction.OUT) 0 else 1, { i ->

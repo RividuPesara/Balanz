@@ -32,6 +32,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.common.formatMoney
 import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.BellButton
 import com.balanz.core.designsystem.component.BarSpark
 import com.balanz.core.designsystem.component.GlowBackground
 import com.balanz.core.designsystem.component.IconBadge
@@ -70,9 +71,12 @@ fun HomeScreen(state: HomeState, bottomPadding: Dp, onInbox: () -> Unit, onBudge
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
                 .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = bottomPadding),
         ) {
-            Column(Modifier.padding(horizontal = 6.dp)) {
-                Text(greeting(), style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
-                Text("Your money", style = MaterialTheme.typography.headlineSmall, color = Balanz.colors.ink)
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(greeting(), style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
+                    Text("Your money", style = MaterialTheme.typography.headlineSmall, color = Balanz.colors.ink)
+                }
+                BellButton(state.pendingCount, onInbox)
             }
             Spacer(Modifier.height(14.dp))
 
