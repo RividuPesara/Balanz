@@ -45,6 +45,7 @@ import com.balanz.core.designsystem.component.ChartSlice
 import com.balanz.core.designsystem.component.CircleIconButton
 import com.balanz.core.designsystem.component.ColumnChart
 import com.balanz.core.designsystem.component.DonutChart
+import com.balanz.core.designsystem.component.LevelBar
 import com.balanz.core.designsystem.component.EmptyState
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
@@ -255,14 +256,6 @@ private fun BudgetRow(s: CategorySpend, actions: BudgetActions) {
             onClick = { actions.edit(s) },
         )
         LevelBar(s.ratio ?: 0.0, color, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).height(6.dp))
-    }
-}
-
-@Composable
-private fun LevelBar(ratio: Double, color: Color, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(50)
-    Box(modifier.fillMaxWidth().clip(shape).background(Balanz.colors.surfaceMuted)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(ratio.coerceIn(0.0, 1.0).toFloat()).clip(shape).background(color))
     }
 }
 
