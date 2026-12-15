@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +41,10 @@ import com.balanz.core.common.formatMoney
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.ChartSlice
 import com.balanz.core.designsystem.component.CircleIconButton
+import com.balanz.core.designsystem.component.ColumnChart
+import com.balanz.core.designsystem.component.DonutChart
 import com.balanz.core.designsystem.component.EmptyState
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
@@ -118,6 +122,16 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions) 
                         )
                     }
                 }
+            }
+
+            val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
+            if (spends.isNotEmpty()) {
+                item(key = "where-title") { SectionTitle("Where it went") }
+                item(key = "where") { WhereItWent(spends) }
+            }
+            if (state.trend.any { it.spentCents > 0 }) {
+                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} cycles") }
+                item(key = "trend") { TrendCard(state.trend) }
             }
 
             if (summary.budgeted.isNotEmpty()) {
@@ -258,3 +272,71 @@ private fun levelColor(level: BudgetLevel?): Color = when (level) {
     BudgetLevel.NEAR -> Balanz.colors.warning
     else -> Balanz.colors.primary
 }
+
+private const val TOP_SLICES = 5
+
+@Composable
+private fun WhereItWent(spends: List<CategorySpend>) {
+    val sorted = spends.sortedByDescending { it.spentCents }
+    val top = sorted.take(TOP_SLICES)
+    val rest = sorted.drop(TOP_SLICES).sumOf { it.spentCents }
+    val total = sorted.sumOf { it.spentCents }
+    val rows = top.map { Triple(it.category.name, parseHex(it.category.colorHex), it.spentCents) } +
+        listOfNotNull(Triple("Other", Balanz.colors.muted, rest).takeIf { rest > 0 })
+    BalanzCard(contentPadding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+                DonutChart(
+                    rows.map { ChartSlice(it.second, it.third.toFloat()) },
+                    Modifier.fillMaxSize(),
+                    description = rows.joinToString { "${it.first} ${formatMoney(it.third)}" },
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(formatMoney(total), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                    Text("spent", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { (name, color, cents) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink, maxLines = 1, modifier = Modifier.weight(1f))
+                        Text("${(cents * 100 / total).coerceAtLeast(if (cents > 0) 1 else 0)}%", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val trendMonth = DateTimeFormatter.ofPattern("MMM")
+
+@Composable
+private fun TrendCard(trend: List<CycleSpend>) {
+    val viewed = trend.lastOrNull() ?: return
+    val before = trend.dropLast(1).filter { it.spentCents > 0 }
+    val average = if (before.isEmpty()) null else before.sumOf { it.spentCents } / before.size
+    BalanzCard(contentPadding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("This cycle", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                MoneyText(viewed.spentCents, MaterialTheme.typography.titleLarge)
+            }
+            average?.let {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Average before", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                    Text(formatMoney(it), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.inkSecondary)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        ColumnChart(
+            trend.map { it.spentCents.toFloat() },
+            trend.map { it.start.format(trendMonth) },
+            description = trend.joinToString { "${it.start.format(trendMonth)} ${formatMoney(it.spentCents)}" },
+        )
+    }
+}
+

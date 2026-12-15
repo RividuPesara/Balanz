@@ -1,10 +1,11 @@
 package com.balanz.core.database
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 
-const val DB_VERSION = 1
+const val DB_VERSION = 2
 
 @Database(
     entities = [
@@ -13,10 +14,11 @@ const val DB_VERSION = 1
         SmsRuleEntity::class,
         TransactionEntity::class,
         UnmatchedSmsEntity::class,
+        CategoryRuleEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
-    autoMigrations = [],
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
@@ -24,6 +26,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
     abstract fun transactionDao(): TransactionDao
     abstract fun unmatchedSmsDao(): UnmatchedSmsDao
+    abstract fun categoryRuleDao(): CategoryRuleDao
 
     companion object {
         const val NAME = "balanz.db"

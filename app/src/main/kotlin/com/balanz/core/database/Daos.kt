@@ -158,6 +158,9 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE categoryId = :categoryId")
     suspend fun countForCategory(categoryId: Long): Int
 
+    @Query("SELECT COUNT(*) FROM transactions WHERE categoryId = :categoryId AND accountId IS :accountId AND type = :type AND amountCents = :amountCents AND status = 'CONFIRMED'")
+    suspend fun countSame(categoryId: Long, accountId: Long?, type: TxnType, amountCents: Long): Int
+
     @Query("SELECT categoryId FROM transactions WHERE categoryId IS NOT NULL AND type IN (:types) AND occurredAt >= :since GROUP BY categoryId ORDER BY COUNT(*) DESC")
     suspend fun mostUsedCategoryIds(types: List<TxnType>, since: Long): List<Long>
 
@@ -193,4 +196,25 @@ interface UnmatchedSmsDao {
 
     @Query("DELETE FROM unmatched_sms WHERE id = :id")
     suspend fun delete(id: Long)
+}
+
+@Dao
+interface CategoryRuleDao {
+    @Insert
+    suspend fun insert(rule: CategoryRuleEntity): Long
+
+    @Query("SELECT * FROM category_rules ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<CategoryRuleEntity>>
+
+    @Query("SELECT * FROM category_rules")
+    suspend fun getAll(): List<CategoryRuleEntity>
+
+    @Query("DELETE FROM category_rules WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE category_rules SET categoryId = :to WHERE categoryId = :from")
+    suspend fun moveCategory(from: Long, to: Long)
+
+    @Query("DELETE FROM category_rules WHERE categoryId = :categoryId")
+    suspend fun deleteForCategory(categoryId: Long)
 }

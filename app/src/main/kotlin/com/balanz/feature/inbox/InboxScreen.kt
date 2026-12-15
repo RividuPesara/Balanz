@@ -20,23 +20,27 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.common.formatLkr
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.EmptyState
@@ -68,6 +72,7 @@ fun InboxRoute(
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val suggestion by viewModel.suggestion.collectAsStateWithLifecycle()
     // a notification can ask for a tab before the screen exists so the request is applied once on arrival
     LaunchedEffect(requestedTab) {
         requestedTab?.let { viewModel.setTab(it); onTabConsumed() }
@@ -86,6 +91,18 @@ fun InboxRoute(
             open = onOpen,
         ),
     )
+    suggestion?.let { sug ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissSuggestion,
+            containerColor = Color.White,
+            title = { Text("File this automatically?") },
+            text = {
+                Text("You've filed ${formatLkr(sug.rule.amountCents ?: 0)} from ${sug.accountName} as ${sug.categoryName} before. Always do this for that exact amount?")
+            },
+            confirmButton = { TextButton(viewModel::acceptSuggestion) { Text("Always") } },
+            dismissButton = { TextButton(viewModel::dismissSuggestion) { Text("Not now") } },
+        )
+    }
 }
 
 class InboxActions(

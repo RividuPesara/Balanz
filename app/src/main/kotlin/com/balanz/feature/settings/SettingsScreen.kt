@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
@@ -66,6 +67,7 @@ fun SettingsRoute(
     onBlockList: () -> Unit,
     onRules: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    onCategoryRules: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.current.collectAsStateWithLifecycle()
@@ -88,6 +90,7 @@ fun SettingsRoute(
             if (BalanzPermissions.canReadSms(context)) viewModel.runImport() else launcher.launch(BalanzPermissions.sms.toTypedArray())
         },
         onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
+        onCategoryRules = onCategoryRules,
     )
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
@@ -114,6 +117,7 @@ fun SettingsScreen(
     onImport: () -> Unit,
     onRules: () -> Unit = {},
     onExport: () -> Unit = {},
+    onCategoryRules: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -145,6 +149,8 @@ fun SettingsScreen(
                 NavRow("Accounts", "Banks, wallets and their SMS senders", Icons.Outlined.AccountBalance, onAccounts)
                 RowDivider()
                 NavRow("Categories and budgets", "Names, icons, order and monthly limits", Icons.Outlined.Category, onCategories)
+                RowDivider()
+                NavRow("Category rules", "File payments by shop name or exact amount", Icons.Outlined.AutoAwesome, onCategoryRules)
                 RowDivider()
                 NavRow("Budget cycle", cycleDayHint(settings.cycleStartDay), Icons.Outlined.CalendarMonth, onCycle)
             }

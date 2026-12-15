@@ -2,6 +2,7 @@ package com.balanz.core.sms
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.SettingsRepo
@@ -26,7 +27,8 @@ class TestGraph(dir: File) {
     val transactions = TransactionRepo(db.transactionDao(), DbTransaction(db))
     val unmatched = UnmatchedSmsRepo(db.unmatchedSmsDao())
     val settings = SettingsRepo(SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "s.preferences_pb") }))
-    val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db))
+    val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
+    val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db), categoryRules)
 
     suspend fun addAccount(name: String, sender: String?, suffix: String? = null, balance: Long? = null): Long =
         accounts.add(Account(name = name, iconKey = null, sender = sender, accountSuffix = suffix, balanceCents = balance, balanceUpdatedAt = null))

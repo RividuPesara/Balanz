@@ -10,6 +10,7 @@ import com.balanz.feature.settings.SettingsRoute
 import com.balanz.feature.settings.accounts.AccountEditRoute
 import com.balanz.feature.settings.accounts.AccountEditViewModel
 import com.balanz.feature.settings.accounts.AccountsRoute
+import com.balanz.feature.settings.autorules.CategoryRulesRoute
 import com.balanz.feature.settings.blocklist.BlockListRoute
 import com.balanz.feature.settings.categories.CategoriesRoute
 
@@ -17,6 +18,7 @@ const val SETTINGS_ROUTE = "settings"
 const val ACCOUNTS_ROUTE = "settings/accounts"
 const val CATEGORIES_ROUTE = "settings/categories"
 const val BLOCK_LIST_ROUTE = "settings/blocklist"
+const val CATEGORY_RULES_ROUTE = "settings/category-rules"
 private const val ACCOUNT_EDIT_ROUTE = "settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}={${AccountEditViewModel.ACCOUNT_ID_ARG}}"
 
 fun NavController.navigateToAccountEdit(id: Long?) =
@@ -28,6 +30,7 @@ fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding:
             onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
             onCategories = { navController.navigate(CATEGORIES_ROUTE) },
             onBlockList = { navController.navigate(BLOCK_LIST_ROUTE) },
+            onCategoryRules = { navController.navigate(CATEGORY_RULES_ROUTE) },
             onRules = onRules,
             bottomPadding = bottomPadding,
         )
@@ -43,4 +46,5 @@ fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding:
     }
     composable(CATEGORIES_ROUTE) { CategoriesRoute(onBack = navController::popBackStack) }
     composable(BLOCK_LIST_ROUTE) { BlockListRoute(onBack = navController::popBackStack) }
+    composable(CATEGORY_RULES_ROUTE) { CategoryRulesRoute(onBack = navController::popBackStack) }
 }

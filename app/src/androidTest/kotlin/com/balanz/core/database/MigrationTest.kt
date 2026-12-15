@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,24 @@ class MigrationTest {
             .addMigrations(*AppDatabase.MANUAL_MIGRATIONS)
             .build()
             .apply { openHelper.writableDatabase.close() }
+    }
+
+    @Test
+    fun migrate1To2_keepsDataAndAddsCategoryRules() {
+        helper.createDatabase(TEST_DB, 1).use { db ->
+            db.execSQL("INSERT INTO accounts (id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived) VALUES (1, 'Cash', NULL, NULL, NULL, 50000, NULL, 0)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 2, true).use { db ->
+            db.query("SELECT name, balanceCents FROM accounts").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Cash", c.getString(0))
+                assertEquals(50000L, c.getLong(1))
+            }
+            db.query("SELECT COUNT(*) FROM category_rules").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(0, c.getInt(0))
+            }
+        }
     }
 
     companion object {

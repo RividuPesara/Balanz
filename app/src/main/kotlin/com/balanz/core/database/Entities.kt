@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.CategoryRuleType
 import com.balanz.core.model.Direction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -88,4 +89,16 @@ data class UnmatchedSmsEntity(
     // kept so reprocessing can rebuild the same hash
     val sentAt: Long,
     val smsHash: String,
+)
+
+@Entity(tableName = "category_rules", indices = [Index("categoryId")])
+data class CategoryRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: CategoryRuleType,
+    val direction: Direction,
+    val categoryId: Long,
+    val accountId: Long?,
+    val amountCents: Long?,
+    val merchantText: String?,
+    val createdAt: Long,
 )

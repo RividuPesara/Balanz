@@ -1,10 +1,12 @@
 package com.balanz.feature.inbox
 
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.DbTransaction
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
+import com.balanz.core.sms.AutoFiler
 import com.balanz.core.sms.TestGraph
 import com.balanz.feature.MainDispatcherRule
 import kotlinx.coroutines.flow.first
@@ -12,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +29,9 @@ class InboxViewModelTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val graph by lazy { TestGraph(tmp.root) }
-    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, graph.accounts, CategoryRepo(graph.db, graph.clock)) }
+    private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
+    private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db)) }
+    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories) }
 
     @After fun tearDown() = graph.close()
 
@@ -61,5 +66,26 @@ class InboxViewModelTest {
         vm.pickCategory(id, s.expense.first())
         withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
         assertEquals(TxnStatus.CONFIRMED, graph.transactions.get(id)!!.status)
+    }
+
+    @Test fun secondSameAmountOffersARuleThatFilesWaitingPayments() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val first = add(a, TxnType.EXPENSE, 10_000)
+        val rent = withTimeout(5_000) { vm.state.first { it.pending.isNotEmpty() } }.expense.first()
+        vm.pickCategory(first, rent)
+        withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
+        assertNull(vm.suggestion.value)
+
+        val second = add(a, TxnType.EXPENSE, 20_000)
+        val third = add(a, TxnType.EXPENSE, 30_000)
+        vm.pickCategory(second, rent)
+        val sug = withTimeout(5_000) { vm.suggestion.first { it != null } }!!
+        assertEquals("Bank A", sug.accountName)
+        assertEquals(5_000_00L, sug.rule.amountCents)
+
+        vm.acceptSuggestion()
+        withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
+        assertEquals(rent.id, graph.transactions.get(third)!!.categoryId)
+        assertNotNull(graph.categoryRules.all().singleOrNull())
     }
 }

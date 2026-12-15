@@ -64,6 +64,9 @@ class TransactionRepo @Inject constructor(
 
     suspend fun mostUsedCategoryIds(types: List<TxnType>, since: Long): List<Long> = dao.mostUsedCategoryIds(types, since)
 
+    suspend fun countSame(categoryId: Long, accountId: Long?, type: TxnType, amountCents: Long): Int =
+        dao.countSame(categoryId, accountId, type, amountCents)
+
     suspend fun setAccount(id: Long, accountId: Long) = dao.setAccount(id, accountId)
 
     // both sides share a group id and drop out of spending and income totals

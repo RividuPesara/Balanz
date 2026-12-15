@@ -9,14 +9,17 @@ import com.balanz.core.data.UnmatchedSmsRepo
 import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryRule
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
+import com.balanz.core.sms.AutoFiler
 import com.balanz.core.sms.SmsPipeline
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -28,6 +31,8 @@ enum class InboxTab { PENDING, UNMATCHED }
 data class TransferHint(val other: Transaction, val otherAccount: String, val outflowId: Long, val inflowId: Long)
 
 data class PendingItem(val txn: Transaction, val account: Account?, val category: Category?, val transfer: TransferHint?)
+
+data class RuleSuggestion(val rule: CategoryRule, val categoryName: String, val accountName: String)
 
 data class InboxState(
     val loading: Boolean = true,
@@ -44,11 +49,15 @@ class InboxViewModel @Inject constructor(
     private val transactions: TransactionRepo,
     private val unmatchedRepo: UnmatchedSmsRepo,
     private val pipeline: SmsPipeline,
-    accounts: AccountRepo,
-    categories: CategoryRepo,
+    private val autoFiler: AutoFiler,
+    private val accounts: AccountRepo,
+    private val categories: CategoryRepo,
 ) : ViewModel() {
 
     private val tab = MutableStateFlow(InboxTab.PENDING)
+
+    private val _suggestion = MutableStateFlow<RuleSuggestion?>(null)
+    val suggestion: StateFlow<RuleSuggestion?> = _suggestion.asStateFlow()
 
     private val lists = combine(
         categories.observeActive(CategoryKind.EXPENSE),
@@ -88,7 +97,23 @@ class InboxViewModel @Inject constructor(
     fun setTab(t: InboxTab) = tab.update { t }
 
     fun pickCategory(txnId: Long, category: Category) {
-        viewModelScope.launch { transactions.confirmCategory(txnId, category) }
+        viewModelScope.launch {
+            transactions.confirmCategory(txnId, category)
+            val txn = transactions.get(txnId) ?: return@launch
+            val rule = autoFiler.suggestion(txn, category.id) ?: return@launch
+            val account = rule.accountId?.let { accounts.get(it) } ?: return@launch
+            _suggestion.value = RuleSuggestion(rule, category.name, account.name)
+        }
+    }
+
+    fun acceptSuggestion() {
+        val s = _suggestion.value ?: return
+        _suggestion.value = null
+        viewModelScope.launch { autoFiler.addRule(s.rule) }
+    }
+
+    fun dismissSuggestion() {
+        _suggestion.value = null
     }
 
     fun markTransfer(txnId: Long) {

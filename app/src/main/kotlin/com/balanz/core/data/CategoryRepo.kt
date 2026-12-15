@@ -49,6 +49,9 @@ class CategoryRepo @Inject constructor(
         require(used == 0 || moveTransactionsTo != null) { "category has $used transactions, pick where to move them" }
         require(moveTransactionsTo != id) { "cannot move transactions into the category being deleted" }
         if (used > 0) db.transactionDao().moveCategory(from = id, to = moveTransactionsTo!!)
+        // auto rules follow their transactions so a merge keeps filing the same payments
+        if (moveTransactionsTo != null) db.categoryRuleDao().moveCategory(from = id, to = moveTransactionsTo)
+        else db.categoryRuleDao().deleteForCategory(id)
         db.ruleDao().clearCategory(id, clock.now())
         dao.delete(id)
     }

@@ -38,6 +38,11 @@ class RuleRepo @Inject constructor(
         orderedIds.forEachIndexed { index, id -> dao.setPriority(id, (index + 1) * 10, at) }
     }
 
+    suspend fun addAll(rules: List<SmsRule>): List<Long> = db.withTransaction {
+        val at = clock.now()
+        rules.map { dao.insert(it.toEntity(updatedAt = at)) }
+    }
+
     // returns the new rule ids, empty when this pack was already added for the sender
     suspend fun addPack(pack: List<SmsRule>): List<Long> = db.withTransaction {
         val first = pack.firstOrNull() ?: return@withTransaction emptyList()

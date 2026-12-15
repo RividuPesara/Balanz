@@ -13,6 +13,7 @@ import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.model.Category
+import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -34,6 +36,10 @@ import javax.inject.Inject
 data class BudgetEdit(val category: Category, val text: String, val showError: Boolean = false) {
     val cents: Long? get() = text.toCentsOrNull()?.takeIf { it > 0 }
 }
+
+data class CycleSpend(val start: LocalDate, val spentCents: Long)
+
+private data class CycleWindow(val cycle: Cycle, val current: Boolean, val trend: List<Cycle>, val txns: List<Transaction>)
 
 data class BudgetState(
     val loading: Boolean = true,
@@ -44,6 +50,7 @@ data class BudgetState(
     val uncategorisedCount: Int = 0,
     val uncategorisedCents: Long = 0,
     val edit: BudgetEdit? = null,
+    val trend: List<CycleSpend> = emptyList(),
 ) {
     val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents }
 
@@ -71,26 +78,34 @@ class BudgetViewModel @Inject constructor(
         val calc = CycleCalculator(day, zone)
         var c = calc.cycleAt(clock.now())
         repeat(-back) { c = calc.previous(c) }
-        c to (back == 0)
+        val trend = generateSequence(c) { calc.previous(it) }.take(TREND_CYCLES).toList().reversed()
+        Triple(c, back == 0, trend)
     }
 
     // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
-    private val cycleTxns = cycle.flatMapLatest { (c, current) ->
-        transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
+    private val window = cycle.flatMapLatest { (c, current, trend) ->
+        transactions.observeBetween(trend.first().startMillis(zone), c.endMillis(zone)).map { CycleWindow(c, current, trend, it) }
     }
 
-    val state: StateFlow<BudgetState> = combine(cycleTxns, categories.observeAll(), edit) { (c, current, txns), cats, e ->
+    val state: StateFlow<BudgetState> = combine(window, categories.observeAll(), edit) { w, cats, e ->
+        val c = w.cycle
+        val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val loose = txns.filter { it.type == TxnType.EXPENSE && it.categoryId == null }
         BudgetState(
             loading = false,
             cycle = c,
-            isCurrent = current,
+            isCurrent = w.current,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
             summary = BudgetCalculator.summarise(cats, txns),
             uncategorisedCount = loose.size,
             uncategorisedCents = loose.sumOf { it.amountCents },
             edit = e,
+            trend = w.trend.map { t ->
+                val from = t.startMillis(zone)
+                val to = t.endMillis(zone)
+                CycleSpend(t.start, w.txns.filter { it.type == TxnType.EXPENSE && it.occurredAt >= from && it.occurredAt < to }.sumOf { it.amountCents })
+            },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetState())
 
@@ -125,5 +140,9 @@ class BudgetViewModel @Inject constructor(
             categories.setBudget(e.category.id, null)
             edit.update { null }
         }
+    }
+
+    private companion object {
+        const val TREND_CYCLES = 6
     }
 }

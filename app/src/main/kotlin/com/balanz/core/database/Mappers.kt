@@ -2,6 +2,7 @@ package com.balanz.core.database
 
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryRule
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
@@ -35,3 +36,7 @@ fun Transaction.toEntity() = TransactionEntity(
 fun UnmatchedSmsEntity.toModel() = UnmatchedSms(id, sender, body, receivedAt, sentAt, smsHash)
 
 fun UnmatchedSms.toEntity() = UnmatchedSmsEntity(id, sender, body, receivedAt, sentAt, smsHash)
+
+fun CategoryRuleEntity.toModel() = CategoryRule(id, type, direction, categoryId, accountId, amountCents, merchantText)
+
+fun CategoryRule.toEntity(createdAt: Long) = CategoryRuleEntity(id, type, direction, categoryId, accountId, amountCents, merchantText, createdAt)

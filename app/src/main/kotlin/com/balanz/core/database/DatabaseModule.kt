@@ -31,4 +31,5 @@ object DatabaseModule {
     @Provides fun ruleDao(db: AppDatabase) = db.ruleDao()
     @Provides fun transactionDao(db: AppDatabase) = db.transactionDao()
     @Provides fun unmatchedSmsDao(db: AppDatabase) = db.unmatchedSmsDao()
+    @Provides fun categoryRuleDao(db: AppDatabase) = db.categoryRuleDao()
 }

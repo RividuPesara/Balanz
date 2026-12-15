@@ -1,5 +1,9 @@
 package com.balanz.feature.rules
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,16 +18,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +67,24 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Composable
 fun RulesRoute(onBack: () -> Unit, onOpen: (Long?) -> Unit, onTester: () -> Unit, viewModel: RulesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    RulesScreen(state, onBack, onOpen, onTester, viewModel::setEnabled, viewModel::reorder)
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(viewModel::export) }
+    // shared files often arrive without a json mime type so any file can be picked and the content decides
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::import) }
+    RulesScreen(
+        state, onBack, onOpen, onTester, viewModel::setEnabled, viewModel::reorder,
+        onExport = { saver.launch("balanz-rules.json") },
+        onImport = { opener.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
+    )
+    message?.let { msg ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissMessage,
+            containerColor = Color.White,
+            title = { Text("Rules file") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(viewModel::dismissMessage) { Text("OK") } },
+        )
+    }
 }
 
 private sealed interface RulesRow {
@@ -77,6 +105,8 @@ fun RulesScreen(
     onTester: () -> Unit,
     onEnabled: (Long, Boolean) -> Unit,
     onReorder: (List<Long>) -> Unit,
+    onExport: () -> Unit = {},
+    onImport: () -> Unit = {},
 ) {
     // local copy so rows move while dragging and priorities are written once on drop
     var groups by remember { mutableStateOf(state.groups) }
@@ -95,7 +125,19 @@ fun RulesScreen(
 
     SheetScaffold(
         header = {
-            BalanzTopBar("SMS rules", onBack = onBack, actions = { CircleIconButton(Icons.Outlined.Science, "Rule tester", onTester) })
+            BalanzTopBar("SMS rules", onBack = onBack, actions = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircleIconButton(Icons.Outlined.Science, "Rule tester", onTester)
+                    Box {
+                        var menu by remember { mutableStateOf(false) }
+                        CircleIconButton(Icons.Outlined.MoreVert, "More", { menu = true })
+                        DropdownMenu(menu, { menu = false }, containerColor = Color.White) {
+                            DropdownMenuItem({ Text("Export rules") }, { menu = false; onExport() }, leadingIcon = { Icon(Icons.Outlined.FileUpload, null) })
+                            DropdownMenuItem({ Text("Import rules") }, { menu = false; onImport() }, leadingIcon = { Icon(Icons.Outlined.FileDownload, null) })
+                        }
+                    }
+                }
+            })
         },
     ) {
         Column(Modifier.fillMaxSize()) {

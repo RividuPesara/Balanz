@@ -3,6 +3,7 @@ package com.balanz.core.sms
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.SettingsRepo
@@ -13,6 +14,8 @@ import com.balanz.core.database.inMemoryDb
 import com.balanz.core.datastore.SettingsDataStore
 import com.balanz.core.model.Account
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.CategoryRule
+import com.balanz.core.model.CategoryRuleType
 import com.balanz.core.model.Direction
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.TxnSource
@@ -53,7 +56,8 @@ class SmsPipelineTest {
     private val settings by lazy {
         SettingsRepo(SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "s.preferences_pb") }))
     }
-    private val pipeline by lazy { SmsPipeline(accounts, txns, unmatched, rules, settings, DbTransaction(db)) }
+    private val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
+    private val pipeline by lazy { SmsPipeline(accounts, txns, unmatched, rules, settings, DbTransaction(db), categoryRules) }
 
     @After fun tearDown() {
         db.close()
@@ -285,5 +289,30 @@ class SmsPipelineTest {
         assertNull(SmsPipeline.resolveAccount(listOf(a(1, "999")), "001132"))
         assertEquals(2L, SmsPipeline.resolveAccount(listOf(a(1, "111"), a(2, "132")), "001132")!!.id)
         assertNull(SmsPipeline.resolveAccount(listOf(a(1, "111"), a(2, "132")), null))
+    }
+
+    @Test fun amountRuleFilesAndConfirmsTheExpense() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first().id
+        categoryRules.add(CategoryRule(type = CategoryRuleType.AMOUNT, direction = Direction.OUT, categoryId = rent, accountId = boc, amountCents = 21648))
+
+        val hit = sms("BOC", card("216.48", "2,457.24"), 10_000) as ProcessResult.Recorded
+        assertEquals(rent, hit.transaction.categoryId)
+        assertEquals(TxnStatus.CONFIRMED, hit.transaction.status)
+
+        val miss = sms("BOC", card("100.00", "2,357.24"), 20_000) as ProcessResult.Recorded
+        assertEquals(null, miss.transaction.categoryId)
+        assertEquals(TxnStatus.PENDING, miss.transaction.status)
+    }
+
+    @Test fun autoRulesNeverOverrideATransferPrompt() = runBlocking<Unit> {
+        addAccount("DF", "DF-Alert")
+        rules.addPack(RulePacks.dialogFinance())
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first().id
+        categoryRules.add(CategoryRule(type = CategoryRuleType.AMOUNT, direction = Direction.OUT, categoryId = food, amountCents = 5_000_00))
+        val r = sms("DF-Alert", dfOut("5,000.00", "10,000.00"), 10_000) as ProcessResult.Recorded
+        assertEquals(null, r.transaction.categoryId)
+        assertEquals(TxnStatus.PENDING, r.transaction.status)
     }
 }

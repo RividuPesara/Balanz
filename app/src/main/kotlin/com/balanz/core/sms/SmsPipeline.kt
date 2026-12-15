@@ -2,12 +2,14 @@ package com.balanz.core.sms
 
 import com.balanz.core.common.smsHash
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
 import com.balanz.core.domain.BalanceReconciler
+import com.balanz.core.domain.CategoryRuleMatcher
 import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.model.Account
@@ -46,6 +48,7 @@ class SmsPipeline @Inject constructor(
     private val rules: RuleRepo,
     private val settings: SettingsRepo,
     private val tx: DbTransaction,
+    private val categoryRules: CategoryRuleRepo,
 ) {
     suspend fun buildEngine(): RuleEngine = RuleEngine(rules.enabled(), settings.current().blockKeywords)
 
@@ -124,7 +127,10 @@ class SmsPipeline @Inject constructor(
             rawSms = sms.body,
             smsHash = hash,
         )
-        val saved = draft.copy(id = transactions.insert(draft))
+        // a bank rule's own category wins and transfer prompts must stay pending for the user
+        val auto = if (rule.defaultCategoryId == null && !rule.askTransfer) CategoryRuleMatcher.match(categoryRules.all(), draft) else null
+        val filed = auto?.let { draft.copy(categoryId = it.categoryId, status = TxnStatus.CONFIRMED) } ?: draft
+        val saved = filed.copy(id = transactions.insert(filed))
 
         if (canReconcile) accounts.updateBalance(account.id, balance, sms.sentAt)
 

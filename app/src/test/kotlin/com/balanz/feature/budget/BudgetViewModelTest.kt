@@ -89,4 +89,18 @@ class BudgetViewModelTest {
         withTimeout(5_000) { vm.state.first { it.edit == null && it.summary.budgeted.isEmpty() } }
         assertNull(categories.observeAll().first().first { it.id == food.id }.monthlyBudgetCents)
     }
+
+    @Test fun trendTotalsTheLastSixCycles() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first()[2]
+        spend(1_000_00, LocalDate.of(2026, 3, 2), food.id)
+        spend(500_00, LocalDate.of(2026, 3, 3), null)
+        spend(2_000_00, LocalDate.of(2026, 1, 15), food.id)
+        spend(9_000_00, LocalDate.of(2025, 9, 15), food.id)
+
+        val s = withTimeout(5_000) { vm.state.first { it.trend.lastOrNull()?.spentCents == 1_500_00L } }
+        assertEquals((5L downTo 0L).map { LocalDate.of(2026, 3, 1).minusMonths(it) }, s.trend.map { it.start })
+        assertEquals(listOf(0L, 0L, 0L, 2_000_00L, 0L, 1_500_00L), s.trend.map { it.spentCents })
+        assertEquals(1_000_00L, s.summary.budgeted.sumOf { it.spentCents } + s.noBudgetSpentCents)
+    }
 }
