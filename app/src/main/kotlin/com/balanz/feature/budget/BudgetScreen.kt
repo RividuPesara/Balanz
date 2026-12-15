@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +58,7 @@ import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.SegmentedToggle
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatusPill
 import com.balanz.core.designsystem.icon.BalanzIcons
@@ -62,11 +66,15 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.domain.CategorySpend
+import com.balanz.core.domain.SpendGroup
+import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
 import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
 import com.balanz.core.ui.MoneyText
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 
 @Composable
 fun BudgetRoute(
@@ -211,7 +219,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
             val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
             if (spends.isNotEmpty()) {
                 item(key = "where-title") { SectionTitle("Where it went") }
-                item(key = "where") { WhereItWent(spends) }
+                item(key = "where") { WhereItWent(spends, state.insights) }
             }
             if (state.trend.any { it.spentCents > 0 }) {
                 item(key = "trend-title") { SectionTitle("Last ${state.trend.size} cycles") }
@@ -453,41 +461,99 @@ private fun levelColor(level: BudgetLevel?): Color = when (level) {
 
 private const val TOP_SLICES = 5
 
+private val groupings = listOf("Category", "Day", "Account", "Shop")
+
 @Composable
-private fun WhereItWent(spends: List<CategorySpend>) {
+private fun WhereItWent(spends: List<CategorySpend>, insights: SpendingInsights) {
+    var by by rememberSaveable { mutableIntStateOf(0) }
+    BalanzCard(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+        SegmentedToggle(groupings, by, { by = it })
+        Spacer(Modifier.height(14.dp))
+        when (by) {
+            0 -> CategoryDonut(spends)
+            1 -> WeekdayBars(insights)
+            2 -> Ranked(insights.byAccount)
+            else -> Ranked(insights.byShop)
+        }
+    }
+}
+
+@Composable
+private fun CategoryDonut(spends: List<CategorySpend>) {
     val sorted = spends.sortedByDescending { it.spentCents }
     val top = sorted.take(TOP_SLICES)
     val rest = sorted.drop(TOP_SLICES).sumOf { it.spentCents }
     val total = sorted.sumOf { it.spentCents }
     val rows = top.map { Triple(it.category.name, parseHex(it.category.colorHex), it.spentCents) } +
         listOfNotNull(Triple("Other", Balanz.colors.muted, rest).takeIf { rest > 0 })
-    BalanzCard(contentPadding = PaddingValues(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
-                DonutChart(
-                    rows.map { ChartSlice(it.second, it.third.toFloat()) },
-                    Modifier.fillMaxSize(),
-                    description = rows.joinToString { "${it.first} ${formatMoney(it.third)}" },
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(formatMoney(total), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
-                    Text("spent", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
-                }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+            DonutChart(
+                rows.map { ChartSlice(it.second, it.third.toFloat()) },
+                Modifier.fillMaxSize(),
+                description = rows.joinToString { "${it.first} ${formatMoney(it.third)}" },
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(formatMoney(total), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                Text("spent", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
             }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEach { (name, color, cents) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
-                        Spacer(Modifier.width(8.dp))
-                        Text(name, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink, maxLines = 1, modifier = Modifier.weight(1f))
-                        Text("${(cents * 100 / total).coerceAtLeast(if (cents > 0) 1 else 0)}%", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
-                    }
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { (name, color, cents) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
+                    Spacer(Modifier.width(8.dp))
+                    Text(name, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text("${(cents * 100 / total).coerceAtLeast(if (cents > 0) 1 else 0)}%", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
                 }
             }
         }
     }
 }
+
+private val weekdayLabels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+@Composable
+private fun WeekdayBars(insights: SpendingInsights) {
+    insights.busiestDay?.let { day ->
+        Text(
+            "You spend most on ${day.getDisplayName(TextStyle.FULL, Locale.getDefault())}s",
+            style = MaterialTheme.typography.titleSmall,
+            color = Balanz.colors.ink,
+        )
+        Spacer(Modifier.height(10.dp))
+    }
+    ColumnChart(
+        insights.byWeekday.map { it.toFloat() },
+        weekdayLabels,
+        highlight = insights.busiestDay?.let { it.value - 1 } ?: -1,
+        description = weekdayLabels.zip(insights.byWeekday).joinToString { (d, c) -> "$d ${formatMoney(c)}" },
+    )
+}
+
+@Composable
+private fun Ranked(groups: List<SpendGroup>) {
+    if (groups.isEmpty()) {
+        Text("Nothing spent yet this cycle.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
+        return
+    }
+    val max = groups.first().cents.coerceAtLeast(1)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        groups.take(RANKED_ROWS).forEach { g ->
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(g.label, style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text(formatMoney(g.cents), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                }
+                Spacer(Modifier.height(6.dp))
+                LevelBar(g.cents.toDouble() / max, Balanz.colors.primary, Modifier.height(6.dp))
+            }
+        }
+    }
+}
+
+private const val RANKED_ROWS = 6
 
 private val trendMonth = DateTimeFormatter.ofPattern("MMM")
 

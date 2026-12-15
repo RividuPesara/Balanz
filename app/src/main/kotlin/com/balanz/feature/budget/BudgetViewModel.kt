@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.common.formatMoney
 import com.balanz.core.common.toCentsOrNull
+import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
@@ -13,6 +14,7 @@ import com.balanz.core.domain.BudgetPlanner
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
@@ -59,6 +61,7 @@ data class BudgetState(
     val suggestions: List<Category> = emptyList(),
     val incomeCents: Long? = null,
     val noHistory: Boolean = false,
+    val insights: SpendingInsights = SpendingInsights(),
 ) {
     val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
     val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents }
@@ -75,6 +78,7 @@ data class BudgetState(
 class BudgetViewModel @Inject constructor(
     private val transactions: TransactionRepo,
     private val categories: CategoryRepo,
+    accounts: AccountRepo,
     private val settings: SettingsRepo,
     private val clock: Clock,
 ) : ViewModel() {
@@ -97,7 +101,13 @@ class BudgetViewModel @Inject constructor(
         transactions.observeBetween(trend.first().startMillis(zone), c.endMillis(zone)).map { CycleWindow(c, current, trend, it) }
     }
 
-    val state: StateFlow<BudgetState> = combine(window, categories.observeAll(), edit, noHistory, settings.settings.map { it.rollover }.distinctUntilChanged()) { w, cats, e, empty, rollover ->
+    val state: StateFlow<BudgetState> = combine(
+        window,
+        combine(categories.observeAll(), accounts.observeAll()) { c, a -> c to a.associate { it.id to it.name } },
+        edit,
+        noHistory,
+        settings.settings.map { it.rollover }.distinctUntilChanged(),
+    ) { w, (cats, accountNames), e, empty, rollover ->
         val c = w.cycle
         val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
@@ -121,6 +131,7 @@ class BudgetViewModel @Inject constructor(
             suggestions = cats.filter { it.suggestedBudgetCents != null && !it.isArchived && it.kind == CategoryKind.EXPENSE }.sortedBy { it.sortOrder },
             incomeCents = BudgetPlanner.income(trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES).map { it.inCents }),
             noHistory = empty,
+            insights = SpendingInsights.of(txns, accountNames, zone),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetState())
 
