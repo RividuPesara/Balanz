@@ -1,0 +1,68 @@
+package com.balanz.core.datastore
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.balanz.core.model.Settings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SettingsDataStore @Inject constructor(
+    private val store: DataStore<Preferences>,
+) {
+    private object Keys {
+        val cycleStartDay = intPreferencesKey("cycleStartDay")
+        val blockKeywords = stringPreferencesKey("blockKeywords")
+        val onboardingDone = booleanPreferencesKey("onboardingDone")
+        val lastImportAt = longPreferencesKey("lastImportAt")
+        val lastDbVersion = intPreferencesKey("lastDbVersion")
+    }
+
+    val settings: Flow<Settings> = store.data.map { p ->
+        Settings(
+            cycleStartDay = p[Keys.cycleStartDay] ?: 1,
+            blockKeywords = p[Keys.blockKeywords]?.let(::decode) ?: Settings.DEFAULT_BLOCK_KEYWORDS,
+            onboardingDone = p[Keys.onboardingDone] ?: false,
+            lastImportAt = p[Keys.lastImportAt],
+        )
+    }
+
+    suspend fun current(): Settings = settings.first()
+
+    suspend fun setCycleStartDay(day: Int) {
+        require(day in 1..31) { "cycle start day must be 1 to 31" }
+        store.edit { it[Keys.cycleStartDay] = day }
+    }
+
+    suspend fun setBlockKeywords(keywords: List<String>) {
+        store.edit { it[Keys.blockKeywords] = encode(keywords) }
+    }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        store.edit { it[Keys.onboardingDone] = done }
+    }
+
+    suspend fun setLastImportAt(at: Long) {
+        store.edit { it[Keys.lastImportAt] = at }
+    }
+
+    suspend fun lastDbVersion(): Int? = store.data.first()[Keys.lastDbVersion]
+
+    suspend fun setLastDbVersion(version: Int) {
+        store.edit { it[Keys.lastDbVersion] = version }
+    }
+
+    // a string set would lose the order the user sees in settings
+    private fun encode(keywords: List<String>): String =
+        keywords.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.joinToString("\n")
+
+    private fun decode(raw: String): List<String> = if (raw.isEmpty()) emptyList() else raw.split("\n")
+}

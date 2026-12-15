@@ -1,0 +1,179 @@
+package com.balanz.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.TxnStatus
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM accounts WHERE isArchived = 0 ORDER BY name COLLATE NOCASE")
+    fun observeActive(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts ORDER BY isArchived, name COLLATE NOCASE")
+    fun observeAll(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun getById(id: Long): AccountEntity?
+
+    // sender names differ in case between phones
+    @Query("SELECT * FROM accounts WHERE sender = :sender COLLATE NOCASE AND isArchived = 0")
+    suspend fun getBySender(sender: String): List<AccountEntity>
+
+    @Query("SELECT DISTINCT sender FROM accounts WHERE sender IS NOT NULL AND isArchived = 0")
+    suspend fun activeSenders(): List<String>
+
+    @Insert
+    suspend fun insert(account: AccountEntity): Long
+
+    @Update
+    suspend fun update(account: AccountEntity)
+
+    @Query("UPDATE accounts SET isArchived = :archived WHERE id = :id")
+    suspend fun setArchived(id: Long, archived: Boolean)
+
+    @Query("UPDATE accounts SET balanceCents = :cents, balanceUpdatedAt = :at WHERE id = :id")
+    suspend fun updateBalance(id: Long, cents: Long, at: Long)
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories WHERE kind = :kind AND isArchived = 0 ORDER BY sortOrder")
+    fun observeActive(kind: CategoryKind): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY kind, sortOrder")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    suspend fun getById(id: Long): CategoryEntity?
+
+    @Query("SELECT * FROM categories WHERE name = :name COLLATE NOCASE AND kind = :kind AND isArchived = 0 LIMIT 1")
+    suspend fun findActive(name: String, kind: CategoryKind): CategoryEntity?
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM categories WHERE kind = :kind")
+    suspend fun nextSortOrder(kind: CategoryKind): Int
+
+    @Insert
+    suspend fun insert(category: CategoryEntity): Long
+
+    @Update
+    suspend fun update(category: CategoryEntity)
+
+    @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE categories SET monthlyBudgetCents = :cents WHERE id = :id")
+    suspend fun setBudget(id: Long, cents: Long?)
+
+    @Query("UPDATE categories SET isArchived = :archived WHERE id = :id")
+    suspend fun setArchived(id: Long, archived: Boolean)
+
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface RuleDao {
+    @Query("SELECT * FROM sms_rules ORDER BY sender COLLATE NOCASE, priority")
+    fun observeAll(): Flow<List<SmsRuleEntity>>
+
+    @Query("SELECT * FROM sms_rules WHERE isEnabled = 1 ORDER BY priority")
+    suspend fun getEnabled(): List<SmsRuleEntity>
+
+    @Query("SELECT * FROM sms_rules WHERE sender = :sender COLLATE NOCASE ORDER BY priority")
+    suspend fun getBySender(sender: String): List<SmsRuleEntity>
+
+    @Query("SELECT * FROM sms_rules WHERE id = :id")
+    suspend fun getById(id: Long): SmsRuleEntity?
+
+    @Query("SELECT COUNT(*) FROM sms_rules WHERE sender = :sender COLLATE NOCASE AND packId = :packId")
+    suspend fun countPack(sender: String, packId: String): Int
+
+    @Insert
+    suspend fun insert(rule: SmsRuleEntity): Long
+
+    @Update
+    suspend fun update(rule: SmsRuleEntity)
+
+    @Query("UPDATE sms_rules SET isEnabled = :enabled, updatedAt = :at WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean, at: Long)
+
+    @Query("UPDATE sms_rules SET priority = :priority, updatedAt = :at WHERE id = :id")
+    suspend fun setPriority(id: Long, priority: Int, at: Long)
+
+    // a rule that loses its category can no longer auto confirm
+    @Query("UPDATE sms_rules SET defaultCategoryId = NULL, autoConfirm = 0, updatedAt = :at WHERE defaultCategoryId = :categoryId")
+    suspend fun clearCategory(categoryId: Long, at: Long)
+
+    @Query("DELETE FROM sms_rules WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface TransactionDao {
+    @Insert
+    suspend fun insert(txn: TransactionEntity): Long
+
+    @Update
+    suspend fun update(txn: TransactionEntity)
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun getById(id: Long): TransactionEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE smsHash = :hash)")
+    suspend fun hashExists(hash: String): Boolean
+
+    @Query("SELECT * FROM transactions ORDER BY occurredAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE status = :status ORDER BY occurredAt DESC")
+    fun observeByStatus(status: TxnStatus): Flow<List<TransactionEntity>>
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE status = :status")
+    fun observeCount(status: TxnStatus): Flow<Int>
+
+    @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt < :end ORDER BY occurredAt DESC")
+    fun observeBetween(start: Long, end: Long): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY occurredAt DESC")
+    fun observeForAccount(accountId: Long): Flow<List<TransactionEntity>>
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE categoryId = :categoryId")
+    suspend fun countForCategory(categoryId: Long): Int
+
+    @Query("UPDATE transactions SET categoryId = :to WHERE categoryId = :from")
+    suspend fun moveCategory(from: Long, to: Long)
+
+    @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
+    suspend fun setAccount(id: Long, accountId: Long)
+
+    @Query("UPDATE transactions SET categoryId = :categoryId, status = :status WHERE id = :id")
+    suspend fun setCategory(id: Long, categoryId: Long?, status: TxnStatus)
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface UnmatchedSmsDao {
+    @Insert
+    suspend fun insert(sms: UnmatchedSmsEntity): Long
+
+    @Query("SELECT * FROM unmatched_sms ORDER BY sentAt DESC")
+    fun observeAll(): Flow<List<UnmatchedSmsEntity>>
+
+    @Query("SELECT * FROM unmatched_sms WHERE id = :id")
+    suspend fun getById(id: Long): UnmatchedSmsEntity?
+
+    @Query("SELECT * FROM unmatched_sms WHERE sender = :sender COLLATE NOCASE ORDER BY sentAt")
+    suspend fun getBySenderOldestFirst(sender: String): List<UnmatchedSmsEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM unmatched_sms WHERE smsHash = :hash)")
+    suspend fun hashExists(hash: String): Boolean
+
+    @Query("DELETE FROM unmatched_sms WHERE id = :id")
+    suspend fun delete(id: Long)
+}

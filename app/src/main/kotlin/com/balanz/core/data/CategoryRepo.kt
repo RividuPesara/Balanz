@@ -1,0 +1,55 @@
+package com.balanz.core.data
+
+import androidx.room.withTransaction
+import com.balanz.core.database.AppDatabase
+import com.balanz.core.database.toEntity
+import com.balanz.core.database.toModel
+import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryKind
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+
+class CategoryRepo @Inject constructor(
+    private val db: AppDatabase,
+    private val clock: Clock,
+) {
+    private val dao = db.categoryDao()
+
+    fun observeActive(kind: CategoryKind): Flow<List<Category>> =
+        dao.observeActive(kind).map { list -> list.map { it.toModel() } }
+
+    fun observeAll(): Flow<List<Category>> = dao.observeAll().map { list -> list.map { it.toModel() } }
+
+    suspend fun get(id: Long): Category? = dao.getById(id)?.toModel()
+
+    suspend fun findActive(name: String, kind: CategoryKind): Category? = dao.findActive(name, kind)?.toModel()
+
+    suspend fun add(category: Category): Long = db.withTransaction {
+        dao.insert(category.copy(id = 0, sortOrder = dao.nextSortOrder(category.kind)).toEntity())
+    }
+
+    suspend fun update(category: Category) = dao.update(category.toEntity())
+
+    suspend fun setBudget(id: Long, cents: Long?) {
+        require(cents == null || cents > 0) { "budget must be positive" }
+        dao.setBudget(id, cents)
+    }
+
+    suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
+
+    suspend fun reorder(orderedIds: List<Long>) = db.withTransaction {
+        orderedIds.forEachIndexed { index, id -> dao.setSortOrder(id, index) }
+    }
+
+    suspend fun transactionCount(id: Long): Int = db.transactionDao().countForCategory(id)
+
+    suspend fun delete(id: Long, moveTransactionsTo: Long?) = db.withTransaction {
+        val used = db.transactionDao().countForCategory(id)
+        require(used == 0 || moveTransactionsTo != null) { "category has $used transactions, pick where to move them" }
+        require(moveTransactionsTo != id) { "cannot move transactions into the category being deleted" }
+        if (used > 0) db.transactionDao().moveCategory(from = id, to = moveTransactionsTo!!)
+        db.ruleDao().clearCategory(id, clock.now())
+        dao.delete(id)
+    }
+}
