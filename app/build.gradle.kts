@@ -24,6 +24,8 @@ android {
 
     buildTypes {
         release {
+            // the debug key makes the release apk installable without managing a keystore
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
