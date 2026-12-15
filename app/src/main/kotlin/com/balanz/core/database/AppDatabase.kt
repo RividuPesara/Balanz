@@ -5,7 +5,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 
-const val DB_VERSION = 3
+const val DB_VERSION = 4
 
 @Database(
     entities = [
@@ -15,10 +15,13 @@ const val DB_VERSION = 3
         TransactionEntity::class,
         UnmatchedSmsEntity::class,
         CategoryRuleEntity::class,
+        GoalEntity::class,
+        TagEntity::class,
+        TransactionTagEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 3, to = 4)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
@@ -27,6 +30,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun unmatchedSmsDao(): UnmatchedSmsDao
     abstract fun categoryRuleDao(): CategoryRuleDao
+    abstract fun goalDao(): GoalDao
+    abstract fun tagDao(): TagDao
 
     companion object {
         const val NAME = "balanz.db"

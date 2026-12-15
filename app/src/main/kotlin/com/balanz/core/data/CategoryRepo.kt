@@ -36,6 +36,20 @@ class CategoryRepo @Inject constructor(
         dao.setBudget(id, cents)
     }
 
+    // a new round of suggestions replaces the old drafts
+    suspend fun setSuggestions(cents: Map<Long, Long>) = db.withTransaction {
+        dao.clearSuggestions()
+        cents.forEach { (id, c) -> if (c > 0) dao.setSuggestion(id, c) }
+    }
+
+    suspend fun clearSuggestion(id: Long) = dao.setSuggestion(id, null)
+
+    suspend fun clearSuggestions() = dao.clearSuggestions()
+
+    suspend fun acceptSuggestion(id: Long) = dao.acceptSuggestions(id)
+
+    suspend fun acceptAllSuggestions() = dao.acceptSuggestions(null)
+
     suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
 
     suspend fun reorder(orderedIds: List<Long>) = db.withTransaction {

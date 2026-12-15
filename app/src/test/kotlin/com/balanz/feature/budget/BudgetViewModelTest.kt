@@ -108,9 +108,11 @@ class BudgetViewModelTest {
         assertEquals(1_000_00L, s.summary.budgeted.sumOf { it.spentCents } + s.noBudgetSpentCents)
     }
 
-    @Test fun suggestedBudgetsCanBeEditedAndApplied() = runBlocking<Unit> {
+    @Test fun suggestionsAreDraftsUntilAccepted() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
-        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
+        val rent = expense.first { it.iconKey == "rent" }
+        val food = expense.first { it.iconKey == "food" }
         listOf(1L, 2L, 3L).forEach { back ->
             val month = LocalDate.of(2026, 3, 1).minusMonths(back)
             income(150_000_00, month.plusDays(1))
@@ -118,13 +120,37 @@ class BudgetViewModelTest {
         }
         withTimeout(5_000) { vm.state.first { !it.loading } }
         vm.suggest()
-        val plan = withTimeout(5_000) { vm.state.first { it.plan != null } }.plan!!
-        assertEquals(150_000_00L, plan.plan.incomeCents)
-        assertEquals("40,000", plan.amounts[rent.id])
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
+        assertEquals(150_000_00L, s.incomeCents)
+        assertEquals(40_000_00L, s.suggestions.first { it.id == rent.id }.suggestedBudgetCents)
+        assertTrue(s.summary.budgeted.isEmpty())
 
-        vm.onPlanAmount(rent.id, "42000")
-        vm.applyPlan()
-        val done = withTimeout(5_000) { vm.state.first { s -> s.summary.budgeted.size == plan.included.size } }
-        assertEquals(42_000_00L, done.summary.budgeted.first { it.category.id == rent.id }.budgetCents)
+        vm.acceptSuggestion(s.suggestions.first { it.id == rent.id })
+        withTimeout(5_000) { vm.state.first { st -> st.summary.budgeted.any { it.category.id == rent.id && it.budgetCents == 40_000_00L } } }
+
+        vm.startEdit(s.suggestions.first { it.id == food.id })
+        vm.onEditText("9000")
+        vm.saveEdit()
+        withTimeout(5_000) { vm.state.first { st -> st.summary.budgeted.any { it.category.id == food.id && it.budgetCents == 9_000_00L } && st.suggestions.none { it.id == food.id } } }
+
+        val left = vm.state.value.suggestions
+        vm.removeSuggestion(left.first())
+        withTimeout(5_000) { vm.state.first { it.suggestions.size == left.size - 1 } }
+        vm.dismissAllSuggestions()
+        val end = withTimeout(5_000) { vm.state.first { it.suggestions.isEmpty() } }
+        assertEquals(setOf(rent.id, food.id), end.summary.budgeted.map { it.category.id }.toSet())
+    }
+
+    @Test fun acceptAllTurnsEveryDraftIntoABudget() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        income(150_000_00, LocalDate.of(2026, 2, 2))
+        spend(40_000_00, LocalDate.of(2026, 2, 3), rent.id)
+        withTimeout(5_000) { vm.state.first { !it.loading } }
+        vm.suggest()
+        val drafts = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }.suggestions
+        vm.acceptAllSuggestions()
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isEmpty() && it.summary.budgeted.size == drafts.size } }
+        assertEquals(drafts.map { it.suggestedBudgetCents }.toSet(), s.summary.budgeted.map { it.budgetCents }.toSet())
     }
 }

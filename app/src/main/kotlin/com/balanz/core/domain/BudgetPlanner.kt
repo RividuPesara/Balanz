@@ -30,8 +30,11 @@ object BudgetPlanner {
     const val SAVINGS_SHARE = 0.2
     private const val STEP = 500_00L
 
+    // the median keeps one bonus month from inflating every budget
+    fun income(incomes: List<Long>): Long? = incomes.filter { it > 0 }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
+
     fun plan(categories: List<Category>, incomes: List<Long>, spends: List<Map<Long, Long>>): BudgetPlan {
-        val income = incomes.filter { it > 0 }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
+        val income = income(incomes)
         val raw = categories.filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }.sortedBy { it.sortOrder }.mapNotNull { c ->
             val average = if (spends.isEmpty()) 0L else spends.sumOf { it[c.id] ?: 0L } / spends.size
             val benchmark = benchmarks[c.iconKey]

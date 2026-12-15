@@ -45,6 +45,8 @@ class TransactionRepo @Inject constructor(
 
     suspend fun delete(id: Long) = dao.delete(id)
 
+    suspend fun setGoal(id: Long, goalId: Long?) = dao.setGoal(id, goalId)
+
     // the category decides the type so an unknown gap becomes a plain expense or income once it is explained
     suspend fun confirmCategory(id: Long, category: Category) = tx {
         val txn = dao.getById(id)?.toModel() ?: return@tx
