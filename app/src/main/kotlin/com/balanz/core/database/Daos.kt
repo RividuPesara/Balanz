@@ -124,6 +124,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
 
+    @Query("SELECT * FROM transactions ORDER BY occurredAt ASC")
+    suspend fun getAll(): List<TransactionEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE smsHash = :hash)")
     suspend fun hashExists(hash: String): Boolean
 
@@ -154,6 +157,9 @@ interface TransactionDao {
 
     @Query("SELECT COUNT(*) FROM transactions WHERE categoryId = :categoryId")
     suspend fun countForCategory(categoryId: Long): Int
+
+    @Query("SELECT categoryId FROM transactions WHERE categoryId IS NOT NULL AND type IN (:types) AND occurredAt >= :since GROUP BY categoryId ORDER BY COUNT(*) DESC")
+    suspend fun mostUsedCategoryIds(types: List<TxnType>, since: Long): List<Long>
 
     @Query("UPDATE transactions SET categoryId = :to WHERE categoryId = :from")
     suspend fun moveCategory(from: Long, to: Long)

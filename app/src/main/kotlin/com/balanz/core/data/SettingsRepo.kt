@@ -17,4 +17,8 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
     suspend fun setOnboardingDone(done: Boolean) = store.setOnboardingDone(done)
 
     suspend fun setLastImportAt(at: Long) = store.setLastImportAt(at)
+
+    suspend fun budgetAlertsSent(): Set<String> = store.budgetAlertsSent()
+
+    suspend fun setBudgetAlertsSent(keys: Set<String>) = store.setBudgetAlertsSent(keys)
 }

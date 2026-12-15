@@ -6,13 +6,16 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.balanz.core.data.CategoryRepo
 import com.balanz.core.domain.TransferSuggestion
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.notifications.AlertChannel
 import com.balanz.core.notifications.TxnNotifier
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,7 +37,8 @@ class SmsAlertsTest {
     private val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val graph by lazy { TestGraph(tmp.root) }
     private val notifier = TxnNotifier(app)
-    private val alerts by lazy { SmsAlerts(graph.accounts, notifier) }
+    private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
+    private val alerts by lazy { SmsAlerts(graph.accounts, notifier, categories, graph.transactions, graph.clock) }
 
     @Before fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -104,5 +108,26 @@ class SmsAlertsTest {
         val intent = shadowOf(posted().single().contentIntent).savedIntent
         assertEquals("UNMATCHED", intent.getStringExtra(TxnNotifier.EXTRA_OPEN))
         assertEquals(7L, intent.getLongExtra(TxnNotifier.EXTRA_ID, -1))
+    }
+
+    @Test fun expenseNotificationOffersThreeCategories() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
+        val food = expense.first { it.name == "Food" }
+        repeat(2) {
+            graph.transactions.insert(txn(0, TxnType.EXPENSE, boc, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL).copy(categoryId = food.id, occurredAt = graph.clock.now()))
+        }
+        val suggested = expense.first { it.name == "Health" }
+        alerts.announce(ProcessResult.Recorded(transaction = txn(7, TxnType.EXPENSE, boc).copy(categoryId = suggested.id), inferred = null, transfer = null))
+
+        val labels = posted().single().actions.map { it.title.toString() }
+        assertEquals(listOf("Health", "Food", "Rent"), labels)
+    }
+
+    @Test fun quickPicksSkipArchivedAndDuplicates() {
+        val base = com.balanz.core.model.Category(id = 1, name = "A", kind = CategoryKind.EXPENSE, iconKey = "misc", colorHex = "#000000", sortOrder = 0)
+        val active = listOf(base, base.copy(id = 2, name = "B", sortOrder = 1), base.copy(id = 3, name = "C", sortOrder = 2), base.copy(id = 4, name = "D", sortOrder = 3))
+        assertEquals(listOf(3L, 4L, 1L), SmsAlerts.pickQuick(active, listOf(4, 3, 99), 3).map { it.id })
+        assertEquals(listOf(1L, 2L), SmsAlerts.pickQuick(active.take(2), emptyList(), null).map { it.id })
     }
 }

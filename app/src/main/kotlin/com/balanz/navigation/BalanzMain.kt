@@ -73,8 +73,9 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
     var inboxTab by remember { mutableStateOf<InboxTab?>(null) }
     LaunchedEffect(openTarget) {
         val target = openTarget ?: return@LaunchedEffect
-        inboxTab = if (target == OpenTarget.UNMATCHED) InboxTab.UNMATCHED else InboxTab.PENDING
-        navController.navigate(INBOX) {
+        val route = if (target == OpenTarget.BUDGET) BUDGET else INBOX
+        if (route == INBOX) inboxTab = if (target == OpenTarget.UNMATCHED) InboxTab.UNMATCHED else InboxTab.PENDING
+        navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
         }

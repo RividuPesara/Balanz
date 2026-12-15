@@ -1,6 +1,7 @@
 package com.balanz.core.notifications
 
 import com.balanz.core.common.formatLkr
+import com.balanz.core.common.formatMoney
 
 // one channel per kind so each can be muted on its own in system settings
 enum class AlertChannel(val id: String, val title: String, val description: String) {
@@ -9,6 +10,7 @@ enum class AlertChannel(val id: String, val title: String, val description: Stri
     UNKNOWN("balance_changes", "Unexplained balance changes", "Money that moved without an SMS"),
     TRANSFER("transfers", "Possible transfers", "Money that looks like it moved between your accounts"),
     UNMATCHED("unmatched", "Messages to teach", "Bank messages Balanz cannot read yet"),
+    BUDGET("budget", "Budget alerts", "When a category reaches 80% or 100% of its budget"),
 }
 
 data class Alert(val channel: AlertChannel, val title: String, val text: String)
@@ -50,5 +52,11 @@ object NotificationText {
         AlertChannel.UNMATCHED,
         "New message to teach",
         "New message from $sender. Teach Balanz to read it?",
+    )
+
+    fun budget(categoryName: String, spentCents: Long, budgetCents: Long) = Alert(
+        AlertChannel.BUDGET,
+        if (spentCents >= budgetCents) "$categoryName budget used up" else "$categoryName budget almost used",
+        "$categoryName is at ${spentCents * 100 / budgetCents}% (${formatMoney(spentCents)} / ${formatMoney(budgetCents)})",
     )
 }

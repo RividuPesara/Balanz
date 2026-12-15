@@ -29,6 +29,8 @@ class TransactionRepo @Inject constructor(
 
     suspend fun get(id: Long): Transaction? = dao.getById(id)?.toModel()
 
+    suspend fun all(): List<Transaction> = models(dao.getAll())
+
     suspend fun hashExists(hash: String): Boolean = dao.hashExists(hash)
 
     suspend fun insert(txn: Transaction): Long {
@@ -59,6 +61,8 @@ class TransactionRepo @Inject constructor(
     suspend fun between(start: Long, end: Long): List<Transaction> = models(dao.getBetween(start, end))
 
     suspend fun inferredCovering(at: Long): List<Transaction> = models(dao.getInferredCovering(at))
+
+    suspend fun mostUsedCategoryIds(types: List<TxnType>, since: Long): List<Long> = dao.mostUsedCategoryIds(types, since)
 
     suspend fun setAccount(id: Long, accountId: Long) = dao.setAccount(id, accountId)
 

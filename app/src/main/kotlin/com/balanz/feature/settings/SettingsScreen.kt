@@ -1,10 +1,12 @@
 package com.balanz.feature.settings
 
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
@@ -40,11 +43,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTopBar
-import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatTile
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.model.Settings
@@ -54,6 +57,7 @@ import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
+import java.time.LocalDate
 
 @Composable
 fun SettingsRoute(
@@ -69,6 +73,8 @@ fun SettingsRoute(
     val context = LocalContext.current
     var askCycle by remember { mutableStateOf(false) }
     val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport() }
+    val exportMessage by viewModel.exportMessage.collectAsStateWithLifecycle()
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(viewModel::exportCsv) }
 
     SettingsScreen(
         settings = settings,
@@ -81,10 +87,20 @@ fun SettingsRoute(
         onImport = {
             if (BalanzPermissions.canReadSms(context)) viewModel.runImport() else launcher.launch(BalanzPermissions.sms.toTypedArray())
         },
+        onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
     )
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
     ImportDialog(import, viewModel::dismissImport)
+    exportMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissExport,
+            containerColor = Color.White,
+            title = { Text("Export to CSV") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(viewModel::dismissExport) { Text("OK") } },
+        )
+    }
 }
 
 @Composable
@@ -97,6 +113,7 @@ fun SettingsScreen(
     onBlockList: () -> Unit,
     onImport: () -> Unit,
     onRules: () -> Unit = {},
+    onExport: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -139,6 +156,10 @@ fun SettingsScreen(
                 RowDivider()
                 val last = settings.lastImportAt?.let { "Last run ${DateUtils.getRelativeTimeSpanString(it)}" } ?: "Never run"
                 NavRow("Re-import SMS", "$last. Duplicates are skipped", Icons.Outlined.Sync, onImport)
+            }
+            SectionTitle("Data")
+            BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                NavRow("Export to CSV", "Every transaction as a spreadsheet file", Icons.Outlined.FileDownload, onExport)
             }
         }
     }

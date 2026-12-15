@@ -74,23 +74,25 @@ class HistoryViewModel @Inject constructor(
         val calc = CycleCalculator(day, zone)
         var c = calc.cycleAt(clock.now())
         repeat(-back) { c = calc.previous(c) }
-        c
+        c to (back == 0)
     }
 
-    private val cycleTxns = cycle.flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { c to it } }
+    // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
+    private val cycleTxns = cycle.flatMapLatest { (c, current) ->
+        transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
+    }
 
     val state: StateFlow<HistoryState> = combine(
         cycleTxns,
         filters,
         accounts.observeAll(),
         categories.observeAll(),
-        offset,
-    ) { (c, txns), f, accountList, cats, back ->
+    ) { (c, current, txns), f, accountList, cats ->
         val shown = txns.filter { matches(it, f) }
         HistoryState(
             loading = false,
             cycle = c,
-            isCurrent = back == 0,
+            isCurrent = current,
             filters = f,
             days = shown.groupBy { day(it.occurredAt) }.toSortedMap(compareByDescending { it }).map { (d, list) -> DayGroup(d, list) },
             inCents = shown.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },

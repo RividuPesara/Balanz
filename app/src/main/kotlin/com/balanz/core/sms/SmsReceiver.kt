@@ -1,22 +1,15 @@
 package com.balanz.core.sms
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import android.util.Log
-import androidx.annotation.CallSuper
 import com.balanz.core.common.ApplicationScope
+import com.balanz.core.common.HiltBroadcastReceiver
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
-// gives hilt a concrete onReceive to inject from since the framework one is abstract
-abstract class HiltBroadcastReceiver : BroadcastReceiver() {
-    @CallSuper
-    override fun onReceive(context: Context, intent: Intent) = Unit
-}
 
 @AndroidEntryPoint
 class SmsReceiver : HiltBroadcastReceiver() {

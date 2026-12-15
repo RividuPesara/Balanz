@@ -71,18 +71,21 @@ class BudgetViewModel @Inject constructor(
         val calc = CycleCalculator(day, zone)
         var c = calc.cycleAt(clock.now())
         repeat(-back) { c = calc.previous(c) }
-        c
+        c to (back == 0)
     }
 
-    private val cycleTxns = cycle.flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { c to it } }
+    // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
+    private val cycleTxns = cycle.flatMapLatest { (c, current) ->
+        transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
+    }
 
-    val state: StateFlow<BudgetState> = combine(cycleTxns, categories.observeAll(), offset, edit) { (c, txns), cats, back, e ->
+    val state: StateFlow<BudgetState> = combine(cycleTxns, categories.observeAll(), edit) { (c, current, txns), cats, e ->
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val loose = txns.filter { it.type == TxnType.EXPENSE && it.categoryId == null }
         BudgetState(
             loading = false,
             cycle = c,
-            isCurrent = back == 0,
+            isCurrent = current,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
             summary = BudgetCalculator.summarise(cats, txns),
             uncategorisedCount = loose.size,

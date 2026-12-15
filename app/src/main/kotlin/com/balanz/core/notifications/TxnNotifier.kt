@@ -16,7 +16,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class OpenTarget { INBOX, UNMATCHED }
+enum class OpenTarget { INBOX, UNMATCHED, BUDGET }
+
+data class QuickAction(val label: String, val categoryId: Long)
 
 @Singleton
 class TxnNotifier @Inject constructor(
@@ -43,7 +45,7 @@ class TxnNotifier @Inject constructor(
     }
 
     // the tag keeps a transaction id and an unmatched id from replacing each other
-    fun post(alert: Alert, target: OpenTarget, id: Long) {
+    fun post(alert: Alert, target: OpenTarget, id: Long, actions: List<QuickAction> = emptyList()) {
         if (!canPost()) return
         val notification = NotificationCompat.Builder(context, alert.channel.id)
             .setSmallIcon(R.drawable.ic_notification)
@@ -52,6 +54,7 @@ class TxnNotifier @Inject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text))
             .setContentIntent(openIntent(target, id))
             .setAutoCancel(true)
+            .apply { actions.forEach { addAction(0, it.label, CategoryActionReceiver.intent(context, alert.channel.id, id, it.categoryId)) } }
             .build()
         try {
             manager.notify(alert.channel.id, id.toInt(), notification)

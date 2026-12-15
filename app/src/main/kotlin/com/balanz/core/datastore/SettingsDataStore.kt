@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.balanz.core.model.Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -24,6 +25,7 @@ class SettingsDataStore @Inject constructor(
         val onboardingDone = booleanPreferencesKey("onboardingDone")
         val lastImportAt = longPreferencesKey("lastImportAt")
         val lastDbVersion = intPreferencesKey("lastDbVersion")
+        val budgetAlertsSent = stringSetPreferencesKey("budgetAlertsSent")
     }
 
     val settings: Flow<Settings> = store.data.map { p ->
@@ -58,6 +60,12 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setLastDbVersion(version: Int) {
         store.edit { it[Keys.lastDbVersion] = version }
+    }
+
+    suspend fun budgetAlertsSent(): Set<String> = store.data.first()[Keys.budgetAlertsSent].orEmpty()
+
+    suspend fun setBudgetAlertsSent(keys: Set<String>) {
+        store.edit { it[Keys.budgetAlertsSent] = keys }
     }
 
     // a string set would lose the order the user sees in settings
