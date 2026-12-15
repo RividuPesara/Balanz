@@ -73,4 +73,23 @@ class TeachHelperTest {
             TeachHelper.buildTemplate(sms, listOf(Mark(9..16, "price")))
         }
     }
+
+    @Test fun wordAtDropsSentencePunctuation() {
+        val text = "Paid at KEELLS SUPER. Balance Rs 2,450.00."
+        assertEquals("KEELLS", text.substring(TeachHelper.wordAt(text, 9)!!))
+        assertEquals("SUPER", text.substring(TeachHelper.wordAt(text, 16)!!))
+        assertEquals("2,450.00", text.substring(TeachHelper.wordAt(text, 36)!!))
+        assertEquals(null, TeachHelper.wordAt(text, 4))
+        assertEquals(null, TeachHelper.wordAt(text, 400))
+    }
+
+    @Test fun spanStretchesAcrossWords() {
+        assertEquals(8..19, TeachHelper.span(15..19, 8..13))
+    }
+
+    @Test fun placingAMarkReplacesTheOnesItTouches() {
+        val marks = listOf(Mark(0..3, "*"), Mark(10..14, "amount"), Mark(20..25, "balance"))
+        val placed = TeachHelper.place(marks, Mark(12..21, "merchant"))
+        assertEquals(listOf(Mark(0..3, "*"), Mark(12..21, "merchant")), placed)
+    }
 }

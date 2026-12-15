@@ -32,6 +32,8 @@ import com.balanz.core.designsystem.component.FloatingNavBar
 import com.balanz.core.designsystem.component.NavItem
 import com.balanz.core.ui.TabPlaceholder
 import com.balanz.feature.home.HomeRoute
+import com.balanz.feature.rules.navigation.RULES_ROUTE
+import com.balanz.feature.rules.navigation.rulesScreens
 import com.balanz.feature.settings.navigation.ACCOUNTS_ROUTE
 import com.balanz.feature.settings.navigation.SETTINGS_ROUTE
 import com.balanz.feature.settings.navigation.settingsScreens
@@ -71,7 +73,8 @@ fun BalanzMain() {
             composable(INBOX) { TabPlaceholder("Inbox", "You're all caught up", "New payments from your bank SMS wait here until you pick a category.", Icons.Rounded.Inbox, bottomPadding) }
             composable(BUDGET) { TabPlaceholder("Budget", "No budgets to show yet", "Set a limit on a category and its spending shows up here every cycle.", Icons.Rounded.PieChart, bottomPadding) }
             composable(HISTORY) { TabPlaceholder("History", "Nothing confirmed yet", "Every payment you confirm is listed here, newest first.", Icons.AutoMirrored.Rounded.ReceiptLong, bottomPadding) }
-            settingsScreens(navController, bottomPadding)
+            settingsScreens(navController, bottomPadding, onRules = { navController.navigate(RULES_ROUTE) })
+            rulesScreens(navController)
         }
         if (showBar) {
             FloatingNavBar(

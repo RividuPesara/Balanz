@@ -15,6 +15,28 @@ object TeachHelper {
             .sortedBy { it.first }
             .toList()
 
+    // the word under a tap, without the punctuation that usually ends a sentence or wraps a value
+    fun wordAt(text: String, offset: Int): IntRange? {
+        if (offset !in text.indices || text[offset].isWhitespace()) return null
+        var start = offset
+        var end = offset
+        while (start > 0 && !text[start - 1].isWhitespace()) start--
+        while (end < text.lastIndex && !text[end + 1].isWhitespace()) end++
+        while (start < end && text[start] in LEADING) start++
+        while (end > start && text[end] in TRAILING) end--
+        return start..end
+    }
+
+    // the smallest span that covers both so tapping a second word extends the selection
+    fun span(a: IntRange, b: IntRange): IntRange = minOf(a.first, b.first)..maxOf(a.last, b.last)
+
+    // a new mark replaces any mark it touches
+    fun place(marks: List<Mark>, mark: Mark): List<Mark> =
+        (marks.filter { it.range.last < mark.range.first || it.range.first > mark.range.last } + mark).sortedBy { it.range.first }
+
+    private const val LEADING = "(\"'"
+    private const val TRAILING = ".,;:!?)\"'"
+
     fun buildTemplate(sample: String, marks: List<Mark>): String {
         val sorted = marks.sortedBy { it.range.first }
         sorted.forEach { require(it.token in TOKENS) { "unknown token ${it.token}" } }

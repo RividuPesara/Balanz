@@ -22,12 +22,13 @@ private const val ACCOUNT_EDIT_ROUTE = "settings/accounts/edit?${AccountEditView
 fun NavController.navigateToAccountEdit(id: Long?) =
     navigate("settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}=${id ?: -1}")
 
-fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding: Dp) {
+fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding: Dp, onRules: () -> Unit) {
     composable(SETTINGS_ROUTE) {
         SettingsRoute(
             onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
             onCategories = { navController.navigate(CATEGORIES_ROUTE) },
             onBlockList = { navController.navigate(BLOCK_LIST_ROUTE) },
+            onRules = onRules,
             bottomPadding = bottomPadding,
         )
     }

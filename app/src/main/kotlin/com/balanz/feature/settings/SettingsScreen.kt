@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ fun SettingsRoute(
     onAccounts: () -> Unit,
     onCategories: () -> Unit,
     onBlockList: () -> Unit,
+    onRules: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -75,6 +77,7 @@ fun SettingsRoute(
         onCategories = onCategories,
         onCycle = { askCycle = true },
         onBlockList = onBlockList,
+        onRules = onRules,
         onImport = {
             if (BalanzPermissions.canReadSms(context)) viewModel.runImport() else launcher.launch(BalanzPermissions.sms.toTypedArray())
         },
@@ -93,6 +96,7 @@ fun SettingsScreen(
     onCycle: () -> Unit,
     onBlockList: () -> Unit,
     onImport: () -> Unit,
+    onRules: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -129,6 +133,8 @@ fun SettingsScreen(
             }
             SectionTitle("SMS")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                NavRow("SMS rules", "How each bank's messages are read", Icons.Outlined.Rule, onRules)
+                RowDivider()
                 NavRow("Block list", settings.blockKeywords.joinToString(", ").ifEmpty { "Empty" }, Icons.Outlined.Block, onBlockList)
                 RowDivider()
                 val last = settings.lastImportAt?.let { "Last run ${DateUtils.getRelativeTimeSpanString(it)}" } ?: "Never run"
