@@ -41,6 +41,7 @@ class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>) {
         for (e in entries) {
             if (!e.rule.sender.equals(sender, ignoreCase = true)) continue
             val m = e.compiled.regex.matchEntire(text) ?: continue
+            if (!TemplateCompiler.shapeHolds(e.rule.template, e.compiled, m.groupValues)) continue
             if (e.rule.direction == Direction.IGNORE) return RuleResult.Ignored
 
             // group 0 is the whole message so captures start at 1

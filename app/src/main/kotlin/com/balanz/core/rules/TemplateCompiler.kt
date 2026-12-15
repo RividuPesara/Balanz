@@ -21,7 +21,7 @@ object TemplateCompiler {
                 "account" -> { sb.append("""([\dXx*]+)"""); tokens += t }
                 // lazy so the fixed text after a merchant or wildcard still gets to match
                 "merchant" -> { sb.append("""(.+?)"""); tokens += t }
-                "*" -> sb.append(""".*?""")
+                "*" -> { sb.append("""(.*?)"""); tokens += t }
             }
             last = m.range.last + 1
         }
@@ -35,6 +35,19 @@ object TemplateCompiler {
     // any space run in the template matches any space run in the sms
     private fun literal(s: String): String =
         s.split(WHITESPACE).joinToString("""\s+""") { if (it.isEmpty()) "" else Regex.escape(it) }
+
+    private val SHAPE_MONEY = Regex("""\d[\d,]*\.\d{2}\b""")
+    private val SHAPE_WORDS = Regex("""\b(debited|credited|withdrawn|withdrawal|deposited|deposit|reversed|reversal|refund(?:ed)?|failed|declined|otp)\b""", RegexOption.IGNORE_CASE)
+
+    // a loose wildcard may only stand in for words, never for another amount or a word that flips the meaning
+    fun shapeHolds(template: String, compiled: Compiled, groups: List<String>): Boolean {
+        val fixed = TOKEN.replace(template, " ").lowercase()
+        return compiled.tokens.withIndex().all { (i, t) ->
+            if (t != "*" && t != "merchant") return@all true
+            val part = groups[i + 1]
+            !SHAPE_MONEY.containsMatchIn(part) && SHAPE_WORDS.findAll(part).all { it.value.lowercase() in fixed }
+        }
+    }
 
     // low counts mean a template loose enough to swallow unrelated messages
     fun fixedCharCount(template: String): Int =

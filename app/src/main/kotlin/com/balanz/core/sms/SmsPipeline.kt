@@ -14,6 +14,7 @@ import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.model.Account
 import com.balanz.core.model.Direction
+import com.balanz.core.model.SmsRule
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -112,7 +113,8 @@ class SmsPipeline @Inject constructor(
 
         val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt) else null
 
-        val confirmed = rule.autoConfirm && !rule.askTransfer && rule.defaultCategoryId != null
+        val trusted = !rule.needsTrust || transactions.confirmedFromRule(rule.id) >= SmsRule.TRUST_AFTER
+        val confirmed = rule.autoConfirm && trusted && !rule.askTransfer && rule.defaultCategoryId != null
         val draft = Transaction(
             accountId = account?.id,
             type = if (rule.direction == Direction.IN) TxnType.INCOME else TxnType.EXPENSE,

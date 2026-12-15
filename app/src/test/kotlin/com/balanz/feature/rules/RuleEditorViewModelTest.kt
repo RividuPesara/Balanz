@@ -49,6 +49,7 @@ class RuleEditorViewModelTest {
         graph.rules, graph.accounts, graph.unmatched,
         PastSms(inbox, graph.unmatched), graph.pipeline,
         CategoryRepo(graph.db, graph.clock),
+        graph.transactions,
     )
 
     @After fun tearDown() = graph.close()

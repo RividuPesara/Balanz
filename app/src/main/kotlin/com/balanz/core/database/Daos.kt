@@ -167,6 +167,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET categoryId = :to WHERE categoryId = :from")
     suspend fun moveCategory(from: Long, to: Long)
 
+    @Query("SELECT COUNT(*) FROM transactions WHERE ruleId = :ruleId AND status = 'CONFIRMED' AND categoryId IS NOT NULL")
+    suspend fun countConfirmedFromRule(ruleId: Long): Int
+
     @Query("UPDATE transactions SET status = 'CONFIRMED' WHERE status = 'PENDING' AND occurredAt < :before")
     suspend fun confirmPendingBefore(before: Long): Int
 

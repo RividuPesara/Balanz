@@ -69,6 +69,7 @@ import com.balanz.core.designsystem.component.ToggleRow
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.model.Category
 import com.balanz.core.model.Direction
+import com.balanz.core.model.SmsRule
 import com.balanz.core.rules.DraftReport
 import com.balanz.core.rules.MatchPreview
 import com.balanz.core.rules.TeachHelper
@@ -257,7 +258,11 @@ fun RuleEditorScreen(state: EditorState, categories: List<Category>, actions: Ed
                         RowDivider()
                         ToggleRow(
                             "Auto-confirm", d.autoConfirm, actions.autoConfirm,
-                            subtitle = "Save straight to history with the default category",
+                            subtitle = when {
+                                d.packId != null -> "Save straight to history with the default category"
+                                state.confirmedCount >= SmsRule.TRUST_AFTER -> "Save straight to history with the default category"
+                                else -> "Starts once you confirm ${SmsRule.TRUST_AFTER} of its payments (${state.confirmedCount} so far). Until then they wait in the inbox"
+                            },
                         )
                     }
                     if (d.warnings.isNotEmpty()) {

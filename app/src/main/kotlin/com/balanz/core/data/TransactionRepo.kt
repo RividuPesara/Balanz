@@ -69,6 +69,8 @@ class TransactionRepo @Inject constructor(
 
     suspend fun setAccount(id: Long, accountId: Long) = dao.setAccount(id, accountId)
 
+    suspend fun confirmedFromRule(ruleId: Long): Int = dao.countConfirmedFromRule(ruleId)
+
     suspend fun confirmPendingBefore(before: Long): Int = dao.confirmPendingBefore(before)
 
     // both sides share a group id and drop out of spending and income totals

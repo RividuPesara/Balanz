@@ -124,6 +124,7 @@ class BudgetViewModelTest {
 
         vm.onPlanAmount(rent.id, "42000")
         vm.applyPlan()
-        withTimeout(5_000) { vm.state.first { s -> s.summary.budgeted.any { it.category.id == rent.id && it.budgetCents == 42_000_00L } } }
+        val done = withTimeout(5_000) { vm.state.first { s -> s.summary.budgeted.size == plan.included.size } }
+        assertEquals(42_000_00L, done.summary.budgeted.first { it.category.id == rent.id }.budgetCents)
     }
 }

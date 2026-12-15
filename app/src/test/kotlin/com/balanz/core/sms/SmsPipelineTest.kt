@@ -226,6 +226,18 @@ class SmsPipelineTest {
         assertEquals(10_000L, accounts.get(main)!!.balanceUpdatedAt)
     }
 
+    @Test fun taughtRuleAutoConfirmsOnlyAfterThreeConfirmedPayments() = runBlocking<Unit> {
+        addAccount("Sampath", "Sampath", "921")
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!.id
+        rules.save(SmsRule(name = "debit", sender = "Sampath", template = "Debit Rs {amount} from AC {account} ref {*}", direction = Direction.OUT, defaultCategoryId = food, autoConfirm = true))
+        val statuses = (1..4).map { i ->
+            val r = sms("Sampath", "Debit Rs $i,000.00 from AC XXXX921 ref $i", i * 10_000L) as ProcessResult.Recorded
+            if (r.transaction.status == TxnStatus.PENDING) txns.setCategory(r.transaction.id, food, confirm = true)
+            r.transaction.status
+        }
+        assertEquals(listOf(TxnStatus.PENDING, TxnStatus.PENDING, TxnStatus.PENDING, TxnStatus.CONFIRMED), statuses)
+    }
+
     @Test fun reprocessConsumesMessagesTheNewRuleReads() = runBlocking<Unit> {
         val sampath = addAccount("Sampath", "Sampath", "921")
         sms("Sampath", "Debit Rs 1,250.00 from AC XXXX921 bal Rs 48,300.50 ref 99812", 10_000)
