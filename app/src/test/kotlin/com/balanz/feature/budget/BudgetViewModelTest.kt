@@ -153,4 +153,17 @@ class BudgetViewModelTest {
         val s = withTimeout(5_000) { vm.state.first { it.suggestions.isEmpty() && it.summary.budgeted.size == drafts.size } }
         assertEquals(drafts.map { it.suggestedBudgetCents }.toSet(), s.summary.budgeted.map { it.budgetCents }.toSet())
     }
+
+    @Test fun rolloverAddsLastCyclesLeftoverOnlyWhenSwitchedOn() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        categories.setBudget(rent.id, 40_000_00)
+        spend(30_000_00, LocalDate.of(2026, 2, 3), rent.id)
+        val off = withTimeout(5_000) { vm.state.first { it.summary.budgeted.isNotEmpty() } }
+        assertEquals(40_000_00L, off.summary.budgeted.single().budgetCents)
+
+        graph.settings.setRollover(true)
+        val on = withTimeout(5_000) { vm.state.first { it.summary.budgeted.singleOrNull()?.carriedCents == 10_000_00L } }
+        assertEquals(50_000_00L, on.summary.budgeted.single().budgetCents)
+    }
 }

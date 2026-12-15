@@ -28,6 +28,7 @@ class SettingsDataStore @Inject constructor(
         val budgetAlertsSent = stringSetPreferencesKey("budgetAlertsSent")
         val totalExcludedAccounts = stringSetPreferencesKey("totalExcludedAccounts")
         val ignoredSenders = stringSetPreferencesKey("ignoredSenders")
+        val rollover = booleanPreferencesKey("rollover")
     }
 
     val settings: Flow<Settings> = store.data.map { p ->
@@ -38,6 +39,7 @@ class SettingsDataStore @Inject constructor(
             lastImportAt = p[Keys.lastImportAt],
             totalExcludedAccounts = p[Keys.totalExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             ignoredSenders = p[Keys.ignoredSenders].orEmpty(),
+            rollover = p[Keys.rollover] ?: false,
         )
     }
 
@@ -68,6 +70,10 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setTotalExcludedAccounts(ids: Set<Long>) {
         store.edit { it[Keys.totalExcludedAccounts] = ids.map { id -> id.toString() }.toSet() }
+    }
+
+    suspend fun setRollover(on: Boolean) {
+        store.edit { it[Keys.rollover] = on }
     }
 
     suspend fun ignoreSender(sender: String) {

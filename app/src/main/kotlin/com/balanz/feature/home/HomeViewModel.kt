@@ -86,7 +86,10 @@ class HomeViewModel @Inject constructor(
         txns to cats.associateBy { it.id }
     }
 
-    private val accountsAndExcluded = combine(accounts.observeActive(), settings.settings.map { it.totalExcludedAccounts }.distinctUntilChanged()) { a, e -> a to e }
+    private val accountsAndExcluded = combine(
+        accounts.observeActive(),
+        settings.settings.map { it.totalExcludedAccounts to it.rollover }.distinctUntilChanged(),
+    ) { a, (e, r) -> Triple(a, e, r) }
 
     val state: StateFlow<HomeState> = combine(
         accountsAndExcluded,
@@ -94,7 +97,7 @@ class HomeViewModel @Inject constructor(
         window,
         transactions.observePendingCount(),
         recent,
-    ) { (accountList, excluded), expenseCategories, w, pending, (latest, categoryById) ->
+    ) { (accountList, excluded, rollover), expenseCategories, w, pending, (latest, categoryById) ->
         val c = w.cycle
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val now = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
@@ -111,7 +114,7 @@ class HomeViewModel @Inject constructor(
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
-            budget = BudgetCalculator.summarise(expenseCategories, now),
+            budget = BudgetCalculator.summarise(expenseCategories, now, before.takeIf { rollover }),
             pendingCount = pending,
             recent = latest,
             categories = categoryById,

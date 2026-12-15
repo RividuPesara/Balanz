@@ -97,7 +97,7 @@ class BudgetViewModel @Inject constructor(
         transactions.observeBetween(trend.first().startMillis(zone), c.endMillis(zone)).map { CycleWindow(c, current, trend, it) }
     }
 
-    val state: StateFlow<BudgetState> = combine(window, categories.observeAll(), edit, noHistory) { w, cats, e, empty ->
+    val state: StateFlow<BudgetState> = combine(window, categories.observeAll(), edit, noHistory, settings.settings.map { it.rollover }.distinctUntilChanged()) { w, cats, e, empty, rollover ->
         val c = w.cycle
         val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
@@ -113,7 +113,7 @@ class BudgetViewModel @Inject constructor(
             cycle = c,
             isCurrent = w.current,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
-            summary = BudgetCalculator.summarise(cats, txns),
+            summary = BudgetCalculator.summarise(cats, txns, previousCycle(w).takeIf { rollover }),
             uncategorisedCount = loose.size,
             uncategorisedCents = loose.sumOf { it.amountCents },
             edit = e,
@@ -123,6 +123,11 @@ class BudgetViewModel @Inject constructor(
             noHistory = empty,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetState())
+
+    private fun previousCycle(w: CycleWindow): List<Transaction>? {
+        val before = w.trend.getOrNull(w.trend.size - 2) ?: return null
+        return w.txns.filter { it.occurredAt >= before.startMillis(zone) && it.occurredAt < before.endMillis(zone) }
+    }
 
     fun previous() = offset.update { it - 1 }
 

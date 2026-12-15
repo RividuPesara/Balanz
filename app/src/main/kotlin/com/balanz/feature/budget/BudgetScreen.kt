@@ -430,7 +430,7 @@ private fun BudgetRow(s: CategorySpend, actions: BudgetActions) {
     Column(Modifier.fillMaxWidth()) {
         ListRow(
             s.category.name,
-            subtitle = "${formatMoney(s.spentCents)} of ${formatMoney(budget)}",
+            subtitle = "${formatMoney(s.spentCents)} of ${formatMoney(budget)}" + if (s.carriedCents > 0) " with ${formatMoney(s.carriedCents)} carried over" else "",
             leading = { IconBadge(BalanzIcons.category(s.category.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
             trailing = {
                 Column(horizontalAlignment = Alignment.End) {
