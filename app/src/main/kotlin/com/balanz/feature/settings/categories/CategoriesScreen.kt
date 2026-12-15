@@ -1,0 +1,275 @@
+package com.balanz.feature.settings.categories
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.common.formatLkr
+import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.BalanzTextField
+import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.GlowBackground
+import com.balanz.core.designsystem.component.IconBadge
+import com.balanz.core.designsystem.component.ListRow
+import com.balanz.core.designsystem.component.PrimaryButton
+import com.balanz.core.designsystem.component.QuietButton
+import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.SegmentedToggle
+import com.balanz.core.designsystem.icon.BalanzIcons
+import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.designsystem.theme.parseHex
+import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryKind
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
+
+@Composable
+fun CategoriesRoute(onBack: () -> Unit, viewModel: CategoriesViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    CategoriesScreen(
+        state = state,
+        onBack = onBack,
+        onKind = viewModel::setKind,
+        onReorder = viewModel::reorder,
+        onNew = viewModel::startNew,
+        onEdit = viewModel::edit,
+    )
+    state.editing?.let { draft ->
+        CategorySheet(
+            draft = draft,
+            onChange = viewModel::onDraft,
+            onDismiss = viewModel::dismissEdit,
+            onSave = viewModel::saveDraft,
+            onArchive = viewModel::setArchived,
+            onDelete = viewModel::requestDelete,
+        )
+    }
+    state.deleting?.let { req -> MoveTransactionsDialog(req, viewModel::confirmDelete, viewModel::cancelDelete) }
+}
+
+@Composable
+fun CategoriesScreen(
+    state: CategoriesState,
+    onBack: () -> Unit,
+    onKind: (CategoryKind) -> Unit,
+    onReorder: (List<Long>) -> Unit,
+    onNew: () -> Unit,
+    onEdit: (Category) -> Unit,
+) {
+    // local copy so rows move instantly while dragging and the database is written once on drop
+    var rows by remember { mutableStateOf(state.active) }
+    LaunchedEffect(state.active) { rows = state.active }
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val fromIndex = rows.indexOfFirst { it.id == from.key }
+        val toIndex = rows.indexOfFirst { it.id == to.key }
+        if (fromIndex >= 0 && toIndex >= 0) rows = rows.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+    }
+
+    GlowBackground {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            BalanzTopBar("Categories", onBack = onBack)
+            SegmentedToggle(
+                listOf("Expense", "Income"),
+                if (state.kind == CategoryKind.EXPENSE) 0 else 1,
+                { onKind(if (it == 0) CategoryKind.EXPENSE else CategoryKind.INCOME) },
+                Modifier.padding(horizontal = 16.dp),
+            )
+            Text(
+                "Drag to change the order of chips in the inbox.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Balanz.colors.muted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(rows, key = { it.id }) { category ->
+                    ReorderableItem(reorderState, key = category.id) { dragging ->
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White,
+                            modifier = Modifier.shadow(if (dragging) 8.dp else 0.dp, RoundedCornerShape(20.dp)),
+                        ) {
+                            ListRow(
+                                title = category.name,
+                                subtitle = budgetLine(category),
+                                leading = { CategoryBadge(category) },
+                                trailing = {
+                                    Icon(
+                                        Icons.Rounded.DragHandle,
+                                        "Drag to reorder",
+                                        tint = Balanz.colors.muted,
+                                        modifier = Modifier.draggableHandle(onDragStopped = { onReorder(rows.map { it.id }) }),
+                                    )
+                                },
+                                onClick = { onEdit(category) },
+                            )
+                        }
+                    }
+                }
+                if (state.archived.isNotEmpty()) {
+                    item(key = "archived-title") { SectionTitle("Archived") }
+                    items(state.archived, key = { "archived-${it.id}" }) { category ->
+                        BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                            ListRow(category.name, subtitle = "Hidden from the inbox", leading = { CategoryBadge(category) }, onClick = { onEdit(category) })
+                        }
+                    }
+                }
+            }
+            PrimaryButton("Add category", onNew, icon = Icons.Rounded.Add, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+        }
+    }
+}
+
+private fun budgetLine(c: Category): String? = when {
+    c.kind == CategoryKind.INCOME -> null
+    c.monthlyBudgetCents != null -> "Budget ${formatLkr(c.monthlyBudgetCents)} a cycle"
+    else -> "No budget set"
+}
+
+@Composable
+private fun CategoryBadge(category: Category) {
+    val tint = parseHex(category.colorHex)
+    IconBadge(BalanzIcons.category(category.iconKey), tint = tint, container = tint.copy(alpha = 0.14f))
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun CategorySheet(
+    draft: CategoryDraft,
+    onChange: (CategoryDraft) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onArchive: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
+    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = Balanz.colors.background) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding()) {
+            Text(if (draft.id == 0L) "New category" else "Edit category", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(16.dp))
+            BalanzTextField(draft.name, { onChange(draft.copy(name = it)) }, "Name", isError = draft.name.isBlank())
+            if (draft.kind == CategoryKind.EXPENSE) {
+                Spacer(Modifier.height(12.dp))
+                BalanzTextField(
+                    draft.budget, { onChange(draft.copy(budget = it)) }, "Monthly budget",
+                    placeholder = "Optional",
+                    prefix = "LKR ",
+                    keyboardType = KeyboardType.Decimal,
+                    isError = draft.budgetError != null,
+                    supporting = draft.budgetError ?: "Leave empty to track without a limit",
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Icon", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.muted)
+            Spacer(Modifier.height(8.dp))
+            val tint = parseHex(draft.colorHex)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BalanzIcons.categories.forEach { (key, icon) ->
+                    val active = key == draft.iconKey
+                    Surface(onClick = { onChange(draft.copy(iconKey = key)) }, shape = CircleShape, color = Color.Transparent) {
+                        IconBadge(icon, size = 44.dp, tint = if (active) Color.White else tint, container = if (active) tint else Color.White)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Colour", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.muted)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CATEGORY_COLORS.forEach { hex ->
+                    val active = hex.equals(draft.colorHex, ignoreCase = true)
+                    Surface(
+                        onClick = { onChange(draft.copy(colorHex = hex)) },
+                        shape = CircleShape,
+                        color = parseHex(hex),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        if (active) Box(Modifier.padding(3.dp).border(3.dp, Color.White, CircleShape))
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton("Save", onSave, enabled = draft.isValid)
+            if (draft.id != 0L) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    QuietButton(if (draft.isArchived) "Restore" else "Archive", { onArchive(!draft.isArchived) }, color = Balanz.colors.ink)
+                    QuietButton("Delete", onDelete, color = Balanz.colors.expense)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveTransactionsDialog(req: DeleteRequest, onConfirm: (Long) -> Unit, onCancel: () -> Unit) {
+    var target by remember { mutableStateOf(req.targets.firstOrNull()?.id) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Move ${req.used} transactions") },
+        text = {
+            Column {
+                Text("${req.category.name} has transactions. Pick where they should go.", color = Balanz.colors.muted)
+                Spacer(Modifier.height(8.dp))
+                req.targets.forEach { c ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        RadioButton(selected = target == c.id, onClick = { target = c.id })
+                        Text(c.name)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { target?.let(onConfirm) }, enabled = target != null) { Text("Move and delete") } },
+        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+    )
+}

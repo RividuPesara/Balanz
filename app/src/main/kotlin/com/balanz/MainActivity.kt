@@ -4,23 +4,31 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.designsystem.component.GlowBackground
+import com.balanz.core.designsystem.theme.BalanzTheme
+import com.balanz.feature.onboarding.OnboardingRoute
+import com.balanz.feature.recovery.RecoveryRoute
+import com.balanz.navigation.BalanzMain
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val appViewModel: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Balanz")
+            val state by appViewModel.state.collectAsStateWithLifecycle()
+            BalanzTheme {
+                when (val s = state) {
+                    AppState.Loading -> GlowBackground {}
+                    is AppState.Recovery -> RecoveryRoute(s.error)
+                    AppState.Onboarding -> OnboardingRoute()
+                    AppState.Main -> BalanzMain()
                 }
             }
         }

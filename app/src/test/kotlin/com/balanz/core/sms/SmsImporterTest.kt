@@ -1,5 +1,6 @@
 package com.balanz.core.sms
 
+import com.balanz.core.model.SenderCount
 import com.balanz.core.model.Direction
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.TxnType

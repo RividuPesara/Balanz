@@ -3,6 +3,7 @@ package com.balanz.core.sms
 import android.content.Context
 import android.provider.Telephony
 import com.balanz.core.common.IoDispatcher
+import com.balanz.core.model.SenderCount
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -16,8 +17,6 @@ data class InboxSms(val address: String, val body: String, val date: Long, val d
     // some phones store date_sent as 0 so the receive time is the only clock left
     val sentAt: Long get() = if (dateSent > 0) dateSent else date
 }
-
-data class SenderCount(val sender: String, val count: Int)
 
 interface SmsInbox {
     suspend fun senderCounts(): List<SenderCount>

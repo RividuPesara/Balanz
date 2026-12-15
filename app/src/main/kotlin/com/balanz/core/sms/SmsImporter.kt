@@ -16,6 +16,15 @@ sealed interface ImportResult {
     ) : ImportResult
 }
 
+fun ImportResult.summary(): String = when (this) {
+    ImportResult.NoPermission -> "Allow SMS access to import past messages."
+    is ImportResult.Done -> buildString {
+        append("Read $read messages. ")
+        append("$recorded new transactions, $unmatched to teach, $skipped already known or skipped.")
+        if (failed > 0) append(" $failed could not be read.")
+    }
+}
+
 class SmsImporter @Inject constructor(
     private val inbox: SmsInbox,
     private val accounts: AccountRepo,

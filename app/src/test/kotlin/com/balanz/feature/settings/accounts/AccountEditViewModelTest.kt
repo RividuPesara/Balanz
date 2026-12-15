@@ -1,0 +1,128 @@
+package com.balanz.feature.settings.accounts
+
+import androidx.lifecycle.SavedStateHandle
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.sms.InboxSms
+import com.balanz.core.model.SenderCount
+import com.balanz.core.sms.SmsInbox
+import com.balanz.core.sms.TestGraph
+import com.balanz.core.ui.AccountDraft
+import com.balanz.core.ui.SenderScan
+import com.balanz.core.sms.PackOffers
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AccountEditViewModelTest {
+
+    @get:Rule val tmp = TemporaryFolder()
+    @get:Rule val main = MainDispatcherRule()
+
+    private class FakeInbox(var denied: Boolean = false) : SmsInbox {
+        override suspend fun senderCounts(): List<SenderCount> {
+            if (denied) throw SecurityException("no READ_SMS")
+            return listOf(SenderCount("BOC", 40), SenderCount("DF-Alert", 3))
+        }
+        override suspend fun messagesFrom(senders: Collection<String>) = emptyList<InboxSms>()
+    }
+
+    private val graph by lazy { TestGraph(tmp.root) }
+    private val inbox = FakeInbox()
+
+    @After fun tearDown() = graph.close()
+
+    private fun vm(id: Long? = null) = AccountEditViewModel(
+        SavedStateHandle(if (id == null) emptyMap() else mapOf(AccountEditViewModel.ACCOUNT_ID_ARG to id)),
+        graph.accounts,
+        PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock)),
+        inbox,
+        graph.clock,
+    )
+
+    @Test fun invalidDraftShowsErrorsAndSavesNothing() = runBlocking<Unit> {
+        val vm = vm()
+        vm.onChange(AccountDraft(name = " ", suffix = "12"))
+        vm.save()
+        assertTrue(vm.state.value.showErrors)
+        assertTrue(graph.accounts.observeAll().first().isEmpty())
+    }
+
+    @Test fun newBocAccountOffersThePackAndAcceptingAddsIt() = runBlocking<Unit> {
+        val vm = vm()
+        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "487", balance = "12,500.50"))
+        vm.save()
+        val offer = withTimeout(5_000) { vm.state.first { it.packOffer != null } }.packOffer!!
+        assertEquals("BOC", offer.sender)
+
+        vm.acceptPack()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        val account = graph.accounts.observeAll().first().single()
+        assertEquals(1_250_050L, account.balanceCents)
+        assertEquals("487", account.accountSuffix)
+        assertTrue(graph.rules.forSender("BOC").isNotEmpty())
+    }
+
+    @Test fun noOfferWhenThePackIsAlreadyThere() = runBlocking<Unit> {
+        graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
+        val vm = vm()
+        vm.onChange(AccountDraft(name = "BOC Savings", sender = "boc"))
+        vm.save()
+        val s = withTimeout(5_000) { vm.state.first { it.done } }
+        assertNull(s.packOffer)
+    }
+
+    @Test fun cashAccountNeedsNoSenderAndGetsNoOffer() = runBlocking<Unit> {
+        val vm = vm()
+        vm.onChange(AccountDraft(name = "Cash", iconKey = "wallet"))
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        val cash = graph.accounts.observeAll().first().single()
+        assertNull(cash.sender)
+        assertEquals("wallet", cash.iconKey)
+    }
+
+    @Test fun editingLoadsTheAccountAndStampsAChangedBalance() = runBlocking<Unit> {
+        val id = graph.addAccount("BOC Main", "BOC", "487", balance = 1_000_00)
+        val vm = vm(id)
+        val loaded = withTimeout(5_000) { vm.state.first { it.original != null } }
+        assertEquals("1,000.00", loaded.draft.balance)
+
+        graph.clock.time = 77_000
+        vm.onChange(loaded.draft.copy(balance = "900"))
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done || it.packOffer != null } }
+        val a = graph.accounts.get(id)!!
+        assertEquals(900_00L, a.balanceCents)
+        assertEquals(77_000L, a.balanceUpdatedAt)
+    }
+
+    @Test fun scanListsSendersAndPickingFillsTheName() = runBlocking<Unit> {
+        val vm = vm()
+        vm.scanSenders()
+        val found = withTimeout(5_000) { vm.state.first { it.scan is SenderScan.Found } }.scan as SenderScan.Found
+        assertEquals("BOC", found.senders.first().sender)
+
+        vm.pickSender("DF-Alert")
+        assertEquals("DF-Alert", vm.state.value.draft.sender)
+        assertEquals("DF-Alert", vm.state.value.draft.name)
+        assertEquals(SenderScan.Idle, vm.state.value.scan)
+    }
+
+    @Test fun scanWithoutPermissionSaysSo() = runBlocking<Unit> {
+        inbox.denied = true
+        val vm = vm()
+        vm.scanSenders()
+        assertEquals(SenderScan.NoPermission, withTimeout(5_000) { vm.state.first { it.scan != SenderScan.Loading } }.scan)
+    }
+}

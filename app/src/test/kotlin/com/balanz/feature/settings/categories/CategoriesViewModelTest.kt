@@ -1,0 +1,100 @@
+package com.balanz.feature.settings.categories
+
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.database.FixedClock
+import com.balanz.core.database.inMemoryDb
+import com.balanz.core.database.toEntity
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class CategoriesViewModelTest {
+
+    @get:Rule val main = MainDispatcherRule()
+
+    private val db = inMemoryDb()
+    private val repo = CategoryRepo(db, FixedClock())
+    private val vm by lazy { CategoriesViewModel(repo) }
+
+    @After fun tearDown() = db.close()
+
+    private suspend fun loaded() = withTimeout(5_000) { vm.state.first { it.active.isNotEmpty() } }
+
+    @Test fun showsOnlyTheSelectedKind() = runBlocking<Unit> {
+        assertTrue(loaded().active.all { it.kind == CategoryKind.EXPENSE })
+        vm.setKind(CategoryKind.INCOME)
+        val income = withTimeout(5_000) { vm.state.first { s -> s.active.isNotEmpty() && s.active.all { it.kind == CategoryKind.INCOME } } }
+        assertTrue(income.active.any { it.name == "Salary" })
+    }
+
+    @Test fun reorderIsSaved() = runBlocking<Unit> {
+        val ids = loaded().active.map { it.id }
+        vm.reorder(ids.reversed())
+        val after = withTimeout(5_000) { vm.state.first { it.active.map { c -> c.id } == ids.reversed() } }
+        assertEquals(ids.reversed(), after.active.map { it.id })
+    }
+
+    @Test fun newCategoryWithBudgetIsAdded() = runBlocking<Unit> {
+        loaded()
+        vm.startNew()
+        vm.onDraft(vm.state.value.editing!!.copy(name = "Groceries", iconKey = "groceries", budget = "25,000"))
+        vm.saveDraft()
+        val s = withTimeout(5_000) { vm.state.first { st -> st.active.any { it.name == "Groceries" } } }
+        assertNull(s.editing)
+        assertEquals(25_000_00L, s.active.first { it.name == "Groceries" }.monthlyBudgetCents)
+    }
+
+    @Test fun badBudgetBlocksSaving() {
+        val d = CategoryDraft(kind = CategoryKind.EXPENSE, name = "Food", budget = "abc")
+        assertFalse(d.isValid)
+        assertFalse(d.copy(budget = "0").isValid)
+        assertTrue(d.copy(budget = "").isValid)
+        assertTrue(d.copy(budget = "1,500.50").isValid)
+    }
+
+    @Test fun unusedCategoryIsDeletedStraightAway() = runBlocking<Unit> {
+        val food = loaded().active.first { it.name == "Food" }
+        vm.edit(food)
+        vm.requestDelete()
+        val s = withTimeout(5_000) { vm.state.first { st -> st.active.none { it.id == food.id } } }
+        assertNull(s.deleting)
+    }
+
+    @Test fun usedCategoryAsksWhereToMoveTransactions() = runBlocking<Unit> {
+        val active = loaded().active
+        val food = active.first { it.name == "Food" }
+        val misc = active.first { it.name == "Misc" }
+        val txnId = db.transactionDao().insert(
+            Transaction(
+                accountId = null, type = TxnType.EXPENSE, amountCents = 500_00, categoryId = food.id,
+                status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1, merchant = "Keells",
+            ).toEntity(),
+        )
+
+        vm.edit(food)
+        vm.requestDelete()
+        val req = withTimeout(5_000) { vm.state.first { it.deleting != null } }.deleting!!
+        assertEquals(1, req.used)
+        assertTrue(req.targets.none { it.id == food.id })
+
+        vm.confirmDelete(misc.id)
+        withTimeout(5_000) { vm.state.first { st -> st.deleting == null && st.active.none { it.id == food.id } } }
+        assertEquals(misc.id, db.transactionDao().getById(txnId)!!.categoryId)
+    }
+}

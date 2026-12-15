@@ -1,0 +1,152 @@
+package com.balanz.feature.settings.accounts
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.balanz.core.common.formatMoney
+import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.Clock
+import com.balanz.core.model.Account
+import com.balanz.core.sms.PackOffer
+import com.balanz.core.sms.PackOffers
+import com.balanz.core.sms.SmsInbox
+import com.balanz.core.ui.AccountDraft
+import com.balanz.core.ui.SenderScan
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class AccountsViewModel @Inject constructor(accounts: AccountRepo) : ViewModel() {
+    val accounts: StateFlow<List<Account>?> =
+        accounts.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+}
+
+data class AccountEditState(
+    val id: Long? = null,
+    val draft: AccountDraft = AccountDraft(),
+    val original: Account? = null,
+    val showErrors: Boolean = false,
+    val scan: SenderScan = SenderScan.Idle,
+    val packOffer: PackOffer? = null,
+    val done: Boolean = false,
+)
+
+@HiltViewModel
+class AccountEditViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val accounts: AccountRepo,
+    private val packs: PackOffers,
+    private val inbox: SmsInbox,
+    private val clock: Clock,
+) : ViewModel() {
+
+    private val accountId: Long? = savedState.get<Long>(ACCOUNT_ID_ARG)?.takeIf { it > 0 }
+
+    private val _state = MutableStateFlow(AccountEditState(id = accountId))
+    val state: StateFlow<AccountEditState> = _state.asStateFlow()
+
+    init {
+        if (accountId != null) {
+            viewModelScope.launch {
+                val a = accounts.get(accountId) ?: return@launch
+                _state.update {
+                    it.copy(
+                        original = a,
+                        draft = AccountDraft(
+                            name = a.name,
+                            iconKey = a.iconKey ?: "bank",
+                            sender = a.sender.orEmpty(),
+                            suffix = a.accountSuffix.orEmpty(),
+                            balance = a.balanceCents?.let { c -> formatMoney(c, alwaysShowCents = true) }.orEmpty(),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun onChange(draft: AccountDraft) = _state.update { it.copy(draft = draft) }
+
+    fun scanSenders() {
+        _state.update { it.copy(scan = SenderScan.Loading) }
+        viewModelScope.launch {
+            val scan = try {
+                SenderScan.Found(inbox.senderCounts())
+            } catch (_: SecurityException) {
+                SenderScan.NoPermission
+            }
+            _state.update { it.copy(scan = scan) }
+        }
+    }
+
+    fun pickSender(sender: String) = _state.update { s ->
+        val name = s.draft.name.ifBlank { sender }
+        s.copy(draft = s.draft.copy(sender = sender, name = name), scan = SenderScan.Idle)
+    }
+
+    fun dismissScan() = _state.update { it.copy(scan = SenderScan.Idle) }
+
+    fun save() {
+        val s = _state.value
+        if (!s.draft.isValid) {
+            _state.update { it.copy(showErrors = true) }
+            return
+        }
+        viewModelScope.launch {
+            val d = s.draft
+            val original = s.original
+            if (original == null) {
+                accounts.add(
+                    Account(
+                        name = d.name.trim(), iconKey = d.iconKey, sender = d.sender, accountSuffix = d.suffix,
+                        balanceCents = d.balanceCents, balanceUpdatedAt = null,
+                    ),
+                )
+            } else {
+                // a typed balance replaces the known one and counts as current from now
+                val balanceChanged = d.balanceCents != original.balanceCents
+                accounts.update(
+                    original.copy(
+                        name = d.name.trim(),
+                        iconKey = d.iconKey,
+                        sender = d.sender.trim().ifEmpty { null },
+                        accountSuffix = d.suffix.ifEmpty { null },
+                        balanceCents = d.balanceCents,
+                        balanceUpdatedAt = if (balanceChanged) d.balanceCents?.let { clock.now() } else original.balanceUpdatedAt,
+                    ),
+                )
+            }
+            val offer = packs.offerFor(d.sender)
+            _state.update { it.copy(packOffer = offer, done = offer == null) }
+        }
+    }
+
+    fun acceptPack() {
+        val offer = _state.value.packOffer ?: return
+        viewModelScope.launch {
+            packs.accept(offer)
+            _state.update { it.copy(packOffer = null, done = true) }
+        }
+    }
+
+    fun declinePack() = _state.update { it.copy(packOffer = null, done = true) }
+
+    fun setArchived(archived: Boolean) {
+        val id = accountId ?: return
+        viewModelScope.launch {
+            accounts.setArchived(id, archived)
+            _state.update { it.copy(done = true) }
+        }
+    }
+
+    companion object {
+        const val ACCOUNT_ID_ARG = "accountId"
+    }
+}

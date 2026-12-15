@@ -107,7 +107,7 @@ class SmsPipeline @Inject constructor(
         val balance = match.balanceCents
         val canReconcile = account != null && balance != null && isNewer(account, sms.sentAt)
 
-        val inferred = if (canReconcile) recordGap(account!!, rule.direction, amount, balance!!, sms.sentAt) else null
+        val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt) else null
 
         val confirmed = rule.autoConfirm && !rule.askTransfer && rule.defaultCategoryId != null
         val draft = Transaction(
@@ -126,7 +126,7 @@ class SmsPipeline @Inject constructor(
         )
         val saved = draft.copy(id = transactions.insert(draft))
 
-        if (canReconcile) accounts.updateBalance(account!!.id, balance!!, sms.sentAt)
+        if (canReconcile) accounts.updateBalance(account.id, balance, sms.sentAt)
 
         // the inferred gap is often the transfer when the receiving bank sends no credit sms
         return ProcessResult.Recorded(saved, inferred, findTransfer(saved) ?: inferred?.let { findTransfer(it) })

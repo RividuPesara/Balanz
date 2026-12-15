@@ -1,5 +1,6 @@
 package com.balanz.core.sms
 
+import com.balanz.core.model.SenderCount
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor

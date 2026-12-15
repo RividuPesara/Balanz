@@ -1,0 +1,45 @@
+package com.balanz.feature.settings.navigation
+
+import androidx.compose.ui.unit.Dp
+import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.balanz.feature.settings.SettingsRoute
+import com.balanz.feature.settings.accounts.AccountEditRoute
+import com.balanz.feature.settings.accounts.AccountEditViewModel
+import com.balanz.feature.settings.accounts.AccountsRoute
+import com.balanz.feature.settings.blocklist.BlockListRoute
+import com.balanz.feature.settings.categories.CategoriesRoute
+
+const val SETTINGS_ROUTE = "settings"
+const val ACCOUNTS_ROUTE = "settings/accounts"
+const val CATEGORIES_ROUTE = "settings/categories"
+const val BLOCK_LIST_ROUTE = "settings/blocklist"
+private const val ACCOUNT_EDIT_ROUTE = "settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}={${AccountEditViewModel.ACCOUNT_ID_ARG}}"
+
+fun NavController.navigateToAccountEdit(id: Long?) =
+    navigate("settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}=${id ?: -1}")
+
+fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding: Dp) {
+    composable(SETTINGS_ROUTE) {
+        SettingsRoute(
+            onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
+            onCategories = { navController.navigate(CATEGORIES_ROUTE) },
+            onBlockList = { navController.navigate(BLOCK_LIST_ROUTE) },
+            bottomPadding = bottomPadding,
+        )
+    }
+    composable(ACCOUNTS_ROUTE) {
+        AccountsRoute(onBack = navController::popBackStack, onOpen = navController::navigateToAccountEdit)
+    }
+    composable(
+        ACCOUNT_EDIT_ROUTE,
+        arguments = listOf(navArgument(AccountEditViewModel.ACCOUNT_ID_ARG) { type = NavType.LongType; defaultValue = -1L }),
+    ) {
+        AccountEditRoute(onDone = navController::popBackStack)
+    }
+    composable(CATEGORIES_ROUTE) { CategoriesRoute(onBack = navController::popBackStack) }
+    composable(BLOCK_LIST_ROUTE) { BlockListRoute(onBack = navController::popBackStack) }
+}
