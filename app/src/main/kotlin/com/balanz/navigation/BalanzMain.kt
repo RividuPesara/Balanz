@@ -49,6 +49,7 @@ import com.balanz.feature.rules.navigation.rulesScreens
 import com.balanz.feature.settings.navigation.ACCOUNTS_ROUTE
 import com.balanz.feature.settings.navigation.SETTINGS_ROUTE
 import com.balanz.feature.settings.navigation.navigateToAccountEdit
+import com.balanz.feature.settings.navigation.navigateToNewAccount
 import com.balanz.feature.settings.navigation.settingsScreens
 import com.balanz.feature.transaction.TransactionEditRoute
 
@@ -113,6 +114,7 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
                     onTeach = { navController.navigateToRuleEditor(unmatchedId = it) },
                     onOpen = { navController.navigate("$TXN?txnId=$it") },
                     onBack = navController::popBackStack,
+                    onAddAccount = navController::navigateToNewAccount,
                 )
             }
             composable(BUDGET) {

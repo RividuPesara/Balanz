@@ -1,0 +1,18 @@
+package com.balanz.core.rules
+
+object BankText {
+    private val AMOUNT = Regex("""(?:rs|lkr|usd)\.?\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*\.\d{2}\b""", RegexOption.IGNORE_CASE)
+    private val ACTION = Regex("""\b(debit(?:ed)?|credit(?:ed)?|withdr[ae]wa?l?n?|deposit(?:ed)?|purchase|payment|paid|transfer(?:red)?|txn|transaction|spent|received|charged)\b""", RegexOption.IGNORE_CASE)
+    private val MASKED = Regex("""\d*[Xx*]{2,}(\d{3,4})\b""")
+    private val NUMBERED = Regex("""\b(?:a/?c|acc(?:ount)?|card)\.?\s*(?:no\.?|number|ending(?:\s+with)?)?\s*[:#-]?\s*(\d{6,})""", RegexOption.IGNORE_CASE)
+    private val ACCOUNT_WORD = Regex("""\b(a/?c|account|card)\b""", RegexOption.IGNORE_CASE)
+
+    // an amount alone is too loose since offers quote prices, so a word that moves money must be there too
+    fun looksLikeMoney(text: String): Boolean = AMOUNT.containsMatchIn(text) && ACTION.containsMatchIn(text)
+
+    fun looksLikeBank(text: String): Boolean = looksLikeMoney(text) && (accountDigits(text) != null || ACCOUNT_WORD.containsMatchIn(text))
+
+    // only the last few digits are compared with an account suffix
+    fun accountDigits(text: String): String? =
+        MASKED.find(text)?.groupValues?.get(1) ?: NUMBERED.find(text)?.groupValues?.get(1)?.takeLast(4)
+}

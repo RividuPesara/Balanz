@@ -27,6 +27,7 @@ class SettingsDataStore @Inject constructor(
         val lastDbVersion = intPreferencesKey("lastDbVersion")
         val budgetAlertsSent = stringSetPreferencesKey("budgetAlertsSent")
         val totalExcludedAccounts = stringSetPreferencesKey("totalExcludedAccounts")
+        val ignoredSenders = stringSetPreferencesKey("ignoredSenders")
     }
 
     val settings: Flow<Settings> = store.data.map { p ->
@@ -36,6 +37,7 @@ class SettingsDataStore @Inject constructor(
             onboardingDone = p[Keys.onboardingDone] ?: false,
             lastImportAt = p[Keys.lastImportAt],
             totalExcludedAccounts = p[Keys.totalExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
+            ignoredSenders = p[Keys.ignoredSenders].orEmpty(),
         )
     }
 
@@ -66,6 +68,10 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setTotalExcludedAccounts(ids: Set<Long>) {
         store.edit { it[Keys.totalExcludedAccounts] = ids.map { id -> id.toString() }.toSet() }
+    }
+
+    suspend fun ignoreSender(sender: String) {
+        store.edit { it[Keys.ignoredSenders] = it[Keys.ignoredSenders].orEmpty() + sender.uppercase() }
     }
 
     suspend fun budgetAlertsSent(): Set<String> = store.data.first()[Keys.budgetAlertsSent].orEmpty()

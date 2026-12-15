@@ -16,6 +16,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.rounded.Check
@@ -74,6 +77,7 @@ fun InboxRoute(
     onTeach: (Long) -> Unit,
     onOpen: (Long) -> Unit,
     onBack: () -> Unit = {},
+    onAddAccount: (String, String?) -> Unit = { _, _ -> },
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -96,6 +100,8 @@ fun InboxRoute(
             open = onOpen,
             back = onBack,
             keepOlder = viewModel::keepOlderUncategorised,
+            addAccount = onAddAccount,
+            ignoreSender = viewModel::ignoreSender,
         ),
     )
     suggestion?.let { sug ->
@@ -123,6 +129,8 @@ class InboxActions(
     val open: (Long) -> Unit = {},
     val back: (() -> Unit)? = null,
     val keepOlder: () -> Unit = {},
+    val addAccount: (String, String?) -> Unit = { _, _ -> },
+    val ignoreSender: (String) -> Unit = {},
 )
 
 @Composable
@@ -132,7 +140,7 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
             SegmentedToggle(
                 listOf(
                     "To review" + state.pending.size.takeIf { it > 0 }?.let { " $it" }.orEmpty(),
-                    "Unmatched" + state.unmatched.size.takeIf { it > 0 }?.let { " $it" }.orEmpty(),
+                    "Unmatched" + (state.unmatched.size + state.newSenders.size).takeIf { it > 0 }?.let { " $it" }.orEmpty(),
                 ),
                 state.tab.ordinal,
                 { actions.tab(InboxTab.entries[it]) },
@@ -154,7 +162,9 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
                         }
                     }
                     InboxTab.UNMATCHED -> {
-                        if (!state.loading && state.unmatched.isEmpty()) {
+                        items(state.changed, key = { "c${it.sender}" }) { FormatChangedNotice(it) }
+                        items(state.newSenders, key = { "n${it.sender}" }) { NewSenderCard(it, actions) }
+                        if (!state.loading && state.unmatched.isEmpty() && state.newSenders.isEmpty()) {
                             item { EmptyState("Nothing unmatched", "Bank messages that no rule understands show up here so you can teach Balanz.", icon = Icons.Outlined.Inbox, modifier = Modifier.padding(top = 40.dp)) }
                         }
                         items(state.unmatched, key = { "u${it.id}" }) { UnmatchedCard(it, actions) }
@@ -249,6 +259,57 @@ private fun UnmatchedCard(sms: UnmatchedSms, actions: InboxActions) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SoftChip("Teach a rule", { actions.teach(sms.id) }, icon = Icons.Rounded.School, selected = true)
             SoftChip("Dismiss", { actions.dismiss(sms.id) }, icon = Icons.Rounded.Close, accent = Balanz.colors.inkSecondary)
+        }
+    }
+}
+
+@Composable
+private fun FormatChangedNotice(c: ChangedSender) {
+    Row(
+        Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Rounded.WarningAmber, null, tint = Balanz.colors.warning, modifier = Modifier.padding(end = 10.dp))
+        Column {
+            Text("${c.sender} may have changed its messages", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+            Text(
+                "${if (c.count == 1) "A payment message" else "${c.count} payment messages"} since ${formatWhen(c.since)} didn't fit your rules. Teach the new wording below so they're tracked again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Balanz.colors.inkSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NewSenderCard(g: NewSenderGroup, actions: InboxActions) {
+    BalanzCard(contentPadding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.AccountBalance, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("New bank: ${g.sender}", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                Text(
+                    listOfNotNull(
+                        if (g.count == 1) "1 payment message" else "${g.count} payment messages",
+                        g.accountDigits?.let { "account ending $it" },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Balanz.colors.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            g.latest.body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.inkSecondary,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(12.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftChip("Add account", { actions.addAccount(g.sender, g.accountDigits) }, icon = Icons.Rounded.Add, selected = true)
+            SoftChip("Not a bank", { actions.ignoreSender(g.sender) }, icon = Icons.Rounded.Close, accent = Balanz.colors.inkSecondary)
         }
     }
 }

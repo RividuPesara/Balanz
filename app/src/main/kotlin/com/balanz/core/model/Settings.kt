@@ -6,6 +6,7 @@ data class Settings(
     val onboardingDone: Boolean = false,
     val lastImportAt: Long? = null,
     val totalExcludedAccounts: Set<Long> = emptySet(),
+    val ignoredSenders: Set<String> = emptySet(),
 ) {
     companion object {
         val DEFAULT_BLOCK_KEYWORDS = listOf("OTP", "PIN", "password", "verification code")

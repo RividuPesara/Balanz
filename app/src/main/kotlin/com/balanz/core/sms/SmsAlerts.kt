@@ -25,8 +25,11 @@ class SmsAlerts @Inject constructor(
 ) {
     suspend fun announce(result: ProcessResult) {
         when (result) {
-            is ProcessResult.Unmatched ->
-                notifier.post(NotificationText.unmatched(result.sender), OpenTarget.UNMATCHED, result.id)
+            is ProcessResult.Unmatched -> {
+                val text = if (result.formatChanged) NotificationText.formatChanged(result.sender) else NotificationText.unmatched(result.sender)
+                notifier.post(text, OpenTarget.UNMATCHED, result.id)
+            }
+            is ProcessResult.NewSender -> notifier.post(NotificationText.newSender(result.sender), OpenTarget.UNMATCHED, result.id)
             is ProcessResult.Recorded -> announceRecorded(result)
             else -> Unit
         }

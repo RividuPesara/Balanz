@@ -20,6 +20,7 @@ import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.model.UnmatchedSms
+import com.balanz.core.rules.BankText
 import com.balanz.core.rules.RuleEngine
 import com.balanz.core.rules.RuleResult
 import javax.inject.Inject
@@ -33,7 +34,8 @@ sealed interface ProcessResult {
     data object Duplicate : ProcessResult
     data object Blocked : ProcessResult
     data object Ignored : ProcessResult
-    data class Unmatched(val id: Long, val sender: String) : ProcessResult
+    data class Unmatched(val id: Long, val sender: String, val formatChanged: Boolean = false) : ProcessResult
+    data class NewSender(val id: Long, val sender: String) : ProcessResult
     data class Recorded(
         val transaction: Transaction,
         val inferred: Transaction?,
@@ -51,7 +53,7 @@ class SmsPipeline @Inject constructor(
     private val tx: DbTransaction,
     private val categoryRules: CategoryRuleRepo,
 ) {
-    suspend fun buildEngine(): RuleEngine = RuleEngine(rules.enabled(), settings.current().blockKeywords)
+    suspend fun buildEngine(): RuleEngine = settings.current().let { RuleEngine(rules.enabled(), it.blockKeywords, it.ignoredSenders) }
 
     // pass an engine when feeding many messages so the rules compile once
     suspend fun process(sms: IncomingSms, engine: RuleEngine? = null): ProcessResult {
@@ -89,17 +91,18 @@ class SmsPipeline @Inject constructor(
 
     private suspend fun processLocked(sms: IncomingSms, engine: RuleEngine): ProcessResult {
         val candidates = accounts.forSender(sms.sender)
-        if (candidates.isEmpty()) return ProcessResult.UnknownSender
+        if (candidates.isEmpty() && engine.isIgnoredSender(sms.sender)) return ProcessResult.UnknownSender
 
         val hash = smsHash(sms.sender, sms.sentAt, sms.body)
         if (transactions.hashExists(hash) || unmatched.hashExists(hash)) return ProcessResult.Duplicate
+        if (candidates.isEmpty()) return keepNewSender(sms, engine, hash)
 
         val match = when (val r = engine.evaluate(sms.sender, sms.body)) {
             RuleResult.Blocked -> return ProcessResult.Blocked
             RuleResult.Ignored -> return ProcessResult.Ignored
             is RuleResult.NoMatch -> {
                 val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
-                return ProcessResult.Unmatched(id, sms.sender)
+                return ProcessResult.Unmatched(id, sms.sender, engine.formatChanged(sms.sender, r.text))
             }
             is RuleResult.Matched -> r
         }
@@ -138,6 +141,18 @@ class SmsPipeline @Inject constructor(
 
         // the inferred gap is often the transfer when the receiving bank sends no credit sms
         return ProcessResult.Recorded(saved, inferred, findTransfer(saved) ?: inferred?.let { findTransfer(it) })
+    }
+
+    // a bank the user has not added yet is kept so it can become an account instead of being lost
+    private suspend fun keepNewSender(sms: IncomingSms, engine: RuleEngine, hash: String): ProcessResult {
+        val text = when (val r = engine.evaluate(sms.sender, sms.body)) {
+            RuleResult.Blocked -> return ProcessResult.Blocked
+            is RuleResult.NoMatch -> r.text
+            else -> return ProcessResult.UnknownSender
+        }
+        if (!BankText.looksLikeBank(text)) return ProcessResult.UnknownSender
+        val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
+        return ProcessResult.NewSender(id, sms.sender)
     }
 
     private suspend fun recordGap(account: Account, direction: Direction, amount: Long, balance: Long, at: Long): Transaction? {

@@ -19,7 +19,7 @@ sealed interface RuleResult {
     data class NoMatch(val text: String) : RuleResult
 }
 
-class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>) {
+class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>, ignoredSenders: Set<String> = emptySet()) {
 
     private class Entry(val rule: SmsRule, val compiled: TemplateCompiler.Compiled)
 
@@ -27,6 +27,15 @@ class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>) {
         .filter { it.isEnabled }
         .sortedBy { it.priority }
         .map { Entry(it, TemplateCompiler.compile(it.template)) }
+
+    private val ignored = ignoredSenders.map { it.uppercase() }.toSet()
+
+    private val moneySenders = entries.filter { it.rule.direction != Direction.IGNORE }.map { it.rule.sender.uppercase() }.toSet()
+
+    fun isIgnoredSender(sender: String): Boolean = sender.uppercase() in ignored
+
+    // a sender the user already reads money from whose message fits no rule probably changed its wording
+    fun formatChanged(sender: String, text: String): Boolean = sender.uppercase() in moneySenders && BankText.looksLikeMoney(text)
 
     // whole word so PIN does not block SHOPPING
     private val blockers = blockKeywords

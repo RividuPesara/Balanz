@@ -1,5 +1,9 @@
 package com.balanz.feature.inbox
 
+import com.balanz.core.common.normalize
+import com.balanz.core.rules.BankText
+import com.balanz.core.model.Direction
+import com.balanz.core.data.RuleRepo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
@@ -41,6 +45,10 @@ data class PendingItem(val txn: Transaction, val account: Account?, val category
 
 data class RuleSuggestion(val rule: CategoryRule, val categoryName: String, val accountName: String, val amountCents: Long)
 
+data class NewSenderGroup(val sender: String, val count: Int, val latest: UnmatchedSms, val accountDigits: String?)
+
+data class ChangedSender(val sender: String, val count: Int, val since: Long)
+
 data class InboxState(
     val loading: Boolean = true,
     val tab: InboxTab = InboxTab.PENDING,
@@ -51,11 +59,13 @@ data class InboxState(
     val accounts: List<Account> = emptyList(),
     val cycleStart: LocalDate? = null,
     val cycleStartMillis: Long = 0,
+    val newSenders: List<NewSenderGroup> = emptyList(),
+    val changed: List<ChangedSender> = emptyList(),
 ) {
     val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis }
 }
 
-private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate)
+private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate, val moneySenders: Set<String>)
 
 @HiltViewModel
 class InboxViewModel @Inject constructor(
@@ -65,7 +75,8 @@ class InboxViewModel @Inject constructor(
     private val autoFiler: AutoFiler,
     private val accounts: AccountRepo,
     private val categories: CategoryRepo,
-    settings: SettingsRepo,
+    private val settings: SettingsRepo,
+    rules: RuleRepo,
     clock: Clock,
 ) : ViewModel() {
 
@@ -81,7 +92,8 @@ class InboxViewModel @Inject constructor(
         categories.observeActive(CategoryKind.INCOME),
         accounts.observeActive(),
         settings.settings.map { CycleCalculator(it.cycleStartDay, zone).cycleAt(clock.now()).start }.distinctUntilChanged(),
-    ) { expense, income, accountList, start -> Lists(expense, income, accountList, start) }
+        rules.observeAll().map { list -> list.filter { it.isEnabled && it.direction != Direction.IGNORE }.map { it.sender.uppercase() }.toSet() },
+    ) { expense, income, accountList, start, moneySenders -> Lists(expense, income, accountList, start, moneySenders) }
 
     val state: StateFlow<InboxState> = combine(
         tab,
@@ -89,7 +101,9 @@ class InboxViewModel @Inject constructor(
         transactions.observeRecent(RECENT_FOR_TRANSFERS),
         unmatchedRepo.observeAll(),
         lists,
-    ) { t, pending, recent, unmatched, (expense, income, accountList, start) ->
+    ) { t, pending, recent, unmatched, (expense, income, accountList, start, moneySenders) ->
+        val known = accountList.mapNotNull { it.sender?.uppercase() }.toSet()
+        val (fromKnown, fromNew) = unmatched.sortedByDescending { it.receivedAt }.partition { it.sender.uppercase() in known }
         val byId = accountList.associateBy { it.id }
         val categoryById = (expense + income).associateBy { it.id }
         // a pending payment may pair with money that already arrived and was confirmed
@@ -105,7 +119,13 @@ class InboxViewModel @Inject constructor(
                 }
                 PendingItem(txn, txn.accountId?.let(byId::get), txn.categoryId?.let(categoryById::get), hint)
             },
-            unmatched = unmatched.sortedByDescending { it.receivedAt },
+            unmatched = fromKnown,
+            newSenders = fromNew.groupBy { it.sender.uppercase() }.values.map { rows ->
+                NewSenderGroup(rows.first().sender, rows.size, rows.first(), rows.firstNotNullOfOrNull { BankText.accountDigits(normalize(it.body)) })
+            },
+            changed = fromKnown.filter { it.sender.uppercase() in moneySenders && BankText.looksLikeMoney(normalize(it.body)) }
+                .groupBy { it.sender.uppercase() }.values
+                .map { rows -> ChangedSender(rows.first().sender, rows.size, rows.minOf { it.receivedAt }) },
             expense = expense,
             income = income,
             accounts = accountList,
@@ -152,6 +172,14 @@ class InboxViewModel @Inject constructor(
 
     fun assignAccount(txnId: Long, accountId: Long) {
         viewModelScope.launch { pipeline.assignAccount(txnId, accountId) }
+    }
+
+    // the sender stays ignored so later messages from it are not kept either
+    fun ignoreSender(sender: String) {
+        viewModelScope.launch {
+            settings.ignoreSender(sender)
+            unmatchedRepo.forSenderOldestFirst(sender).forEach { unmatchedRepo.delete(it.id) }
+        }
     }
 
     fun dismissUnmatched(id: Long) {

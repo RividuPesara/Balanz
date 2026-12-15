@@ -31,7 +31,7 @@ class InboxViewModelTest {
     private val graph by lazy { TestGraph(tmp.root) }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db)) }
-    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, graph.clock) }
+    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, graph.rules, graph.clock) }
 
     @After fun tearDown() = graph.close()
 
@@ -104,5 +104,24 @@ class InboxViewModelTest {
         withTimeout(5_000) { vm.state.first { it.pending.size == 1 } }
         assertEquals(TxnStatus.CONFIRMED, graph.transactions.get(old)!!.status)
         assertEquals(TxnStatus.PENDING, graph.transactions.get(recent)!!.status)
+    }
+
+    @Test fun newBankSendersAndChangedWordingAreGroupedOnTop() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
+        val sms = { sender: String, body: String, at: Long -> runBlocking { graph.pipeline.process(com.balanz.core.sms.IncomingSms(sender, body, at, at)) } }
+        sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521. Avl Bal Rs 40,000.00", 10_000)
+        sms("HNB", "Rs 100.00 debited from A/C XXXXXX4521. Avl Bal Rs 39,900.00", 20_000)
+        sms("BOC", "Dear customer, Rs 1,000.00 was debited from your account for a standing order", 30_000)
+        sms("BOC", "Your e-statement is ready", 40_000)
+
+        val s = withTimeout(5_000) { vm.state.first { it.newSenders.isNotEmpty() } }
+        assertEquals(listOf(Triple("HNB", 2, "4521")), s.newSenders.map { Triple(it.sender, it.count, it.accountDigits) })
+        assertEquals(listOf("BOC" to 1), s.changed.map { it.sender to it.count })
+        assertEquals(2, s.unmatched.size)
+
+        vm.ignoreSender("HNB")
+        withTimeout(5_000) { vm.state.first { it.newSenders.isEmpty() } }
+        assertEquals(setOf("HNB"), graph.settings.current().ignoredSenders)
     }
 }

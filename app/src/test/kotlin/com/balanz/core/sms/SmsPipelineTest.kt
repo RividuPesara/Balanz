@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,9 +80,21 @@ class SmsPipelineTest {
 
     private suspend fun allTxns() = txns.observeRecent(100).first()
 
-    @Test fun unknownSenderStops() = runBlocking<Unit> {
-        assertEquals(ProcessResult.UnknownSender, sms("BOC", card("216.48", "2457.24"), 10_000))
+    @Test fun bankMessageFromANewSenderIsKeptToBecomeAnAccount() = runBlocking<Unit> {
+        val r = sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521 at KEELLS. Avl Bal Rs 40,000.00", 10_000) as ProcessResult.NewSender
+        assertEquals("HNB", unmatched.get(r.id)!!.sender)
+        assertEquals(ProcessResult.Duplicate, sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521 at KEELLS. Avl Bal Rs 40,000.00", 10_000))
+    }
+
+    @Test fun otherMessagesFromUnknownSendersAreDropped() = runBlocking<Unit> {
+        assertEquals(ProcessResult.UnknownSender, sms("Daraz", "Mega sale, get Rs 500 off your next order", 10_000))
+        assertEquals(ProcessResult.UnknownSender, sms("Mom", "Paid Rs 500.00 for the bread", 20_000))
         assertTrue(unmatched.observeAll().first().isEmpty())
+    }
+
+    @Test fun ignoredSenderIsNeverKept() = runBlocking<Unit> {
+        settings.ignoreSender("hnb")
+        assertEquals(ProcessResult.UnknownSender, sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521. Avl Bal Rs 40,000.00", 10_000))
     }
 
     @Test fun cardSmsCreatesPendingExpenseAndSeedsBalance() = runBlocking<Unit> {
@@ -161,9 +174,17 @@ class SmsPipelineTest {
         assertTrue(allTxns().isEmpty())
     }
 
+    @Test fun moneyMessageThatFitsNoRuleFromAKnownBankIsFlagged() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        val r = sms("BOC", "Dear customer, Rs 1,000.00 was debited from your account 487 for a standing order", 10_000) as ProcessResult.Unmatched
+        assertTrue(r.formatChanged)
+    }
+
     @Test fun unknownWordingGoesToUnmatched() = runBlocking<Unit> {
         addAccount("BOC Main", "BOC", "487")
         val r = sms("BOC", "Your e-statement for November is ready", 10_000) as ProcessResult.Unmatched
+        assertFalse(r.formatChanged)
         val row = unmatched.get(r.id)!!
         assertEquals(10_000L, row.sentAt)
         assertEquals(10_050L, row.receivedAt)
