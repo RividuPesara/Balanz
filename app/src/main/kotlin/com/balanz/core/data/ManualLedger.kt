@@ -23,7 +23,7 @@ class ManualLedger @Inject constructor(
     suspend fun saveTransfer(out: Transaction, toAccountId: Long): Long = tx {
         val group = UUID.randomUUID().toString()
         val id = save(out.copy(type = TxnType.TRANSFER_OUT, transferGroupId = group))
-        save(out.copy(id = 0, accountId = toAccountId, type = TxnType.TRANSFER_IN, transferGroupId = group))
+        save(out.copy(id = 0, accountId = toAccountId, type = TxnType.TRANSFER_IN, transferGroupId = group, goalId = null))
         id
     }
 

@@ -1,8 +1,5 @@
 package com.balanz.feature.budget
 
-import com.balanz.core.model.Category
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +21,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,12 +62,22 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.domain.CategorySpend
+import com.balanz.core.model.Category
+import com.balanz.core.model.Goal
+import com.balanz.core.model.GoalProgress
 import com.balanz.core.ui.MoneyText
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun BudgetRoute(bottomPadding: Dp, onInbox: () -> Unit, viewModel: BudgetViewModel = hiltViewModel()) {
+fun BudgetRoute(
+    bottomPadding: Dp,
+    onInbox: () -> Unit,
+    viewModel: BudgetViewModel = hiltViewModel(),
+    goalsViewModel: GoalsViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val goals by goalsViewModel.state.collectAsStateWithLifecycle()
+    goals.edit?.let { GoalDialog(it, goalsViewModel) }
     BudgetScreen(
         state, bottomPadding,
         BudgetActions(
@@ -77,7 +87,10 @@ fun BudgetRoute(bottomPadding: Dp, onInbox: () -> Unit, viewModel: BudgetViewMod
             removeDraft = viewModel::removeSuggestion,
             acceptAll = viewModel::acceptAllSuggestions,
             dismissAll = viewModel::dismissAllSuggestions,
+            newGoal = goalsViewModel::startNew,
+            openGoal = goalsViewModel::open,
         ),
+        goals.goals,
     )
     if (state.noHistory) {
         AlertDialog(
@@ -124,12 +137,14 @@ class BudgetActions(
     val removeDraft: (Category) -> Unit = {},
     val acceptAll: () -> Unit = {},
     val dismissAll: () -> Unit = {},
+    val newGoal: () -> Unit = {},
+    val openGoal: (Goal) -> Unit = {},
 )
 
 private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
 
 @Composable
-fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions) {
+fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList()) {
     val summary = state.summary
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
@@ -149,16 +164,6 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions) 
                         )
                     }
                 }
-            }
-
-            val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
-            if (spends.isNotEmpty()) {
-                item(key = "where-title") { SectionTitle("Where it went") }
-                item(key = "where") { WhereItWent(spends) }
-            }
-            if (state.trend.any { it.spentCents > 0 }) {
-                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} cycles") }
-                item(key = "trend") { TrendCard(state.trend) }
             }
 
             if (state.suggestions.isNotEmpty()) {
@@ -202,6 +207,21 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions) 
                     }
                 }
             }
+
+            val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
+            if (spends.isNotEmpty()) {
+                item(key = "where-title") { SectionTitle("Where it went") }
+                item(key = "where") { WhereItWent(spends) }
+            }
+            if (state.trend.any { it.spentCents > 0 }) {
+                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} cycles") }
+                item(key = "trend") { TrendCard(state.trend) }
+            }
+
+            item(key = "goals-title") {
+                SectionTitle("Savings goals", trailing = { TextButton(actions.newGoal) { Text("New goal", style = MaterialTheme.typography.labelLarge) } })
+            }
+            item(key = "goals") { GoalsCard(goals, actions) }
 
             if (!state.loading && summary.budgeted.isEmpty() && summary.noBudget.isEmpty()) {
                 item(key = "empty") {
@@ -276,6 +296,74 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
             Text("Plus ${formatMoney(outside)} spent outside budgets", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }
     }
+}
+
+@Composable
+private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
+    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+        if (goals.isEmpty()) {
+            ListRow(
+                "Start a goal",
+                subtitle = "Save towards something and send payments to it from History",
+                leading = { IconBadge(Icons.Outlined.Savings, tint = Balanz.colors.income, container = Balanz.colors.income.copy(alpha = 0.12f)) },
+                onClick = actions.newGoal,
+            )
+            return@BalanzCard
+        }
+        goals.forEachIndexed { i, g ->
+            if (i > 0) RowDivider()
+            Column(Modifier.fillMaxWidth()) {
+                ListRow(
+                    g.goal.name,
+                    subtitle = if (g.reached) "Reached ${formatMoney(g.goal.targetCents)}" else "${formatMoney(g.savedCents)} of ${formatMoney(g.goal.targetCents)}",
+                    leading = { IconBadge(Icons.Outlined.Savings, tint = Balanz.colors.income, container = Balanz.colors.income.copy(alpha = 0.12f)) },
+                    trailing = { Text("${(g.ratio * 100).toInt()}%", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink) },
+                    onClick = { actions.openGoal(g.goal) },
+                )
+                LevelBar(g.ratio, Balanz.colors.income, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).height(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
+    AlertDialog(
+        onDismissRequest = vm::cancel,
+        containerColor = Color.White,
+        title = { Text(if (e.original == null) "New goal" else "Edit goal") },
+        text = {
+            Column {
+                BalanzTextField(
+                    e.name, { t -> vm.change { it.copy(name = t) } }, "Name",
+                    placeholder = "Emergency fund",
+                    isError = e.showErrors && e.nameError,
+                )
+                Spacer(Modifier.height(10.dp))
+                BalanzTextField(
+                    e.target, { t -> vm.change { it.copy(target = t) } }, "Target",
+                    prefix = "LKR ",
+                    keyboardType = KeyboardType.Decimal,
+                    isError = e.showErrors && e.targetCents == null,
+                )
+                Spacer(Modifier.height(10.dp))
+                BalanzTextField(
+                    e.saved, { t -> vm.change { it.copy(saved = t) } }, "Already put aside",
+                    prefix = "LKR ",
+                    keyboardType = KeyboardType.Decimal,
+                    isError = e.showErrors && e.savedCents == null,
+                    supporting = "Payments you send to this goal are added on top",
+                )
+            }
+        },
+        confirmButton = { TextButton(vm::save) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (e.original != null) TextButton(vm::delete) { Text("Delete", color = Balanz.colors.expense) }
+                TextButton(vm::cancel) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 @Composable

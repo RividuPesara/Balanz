@@ -30,9 +30,6 @@ class GoalRepo @Inject constructor(
 
     suspend fun update(goal: Goal) = dao.update(goal.toEntity())
 
-    // a negative amount takes money back out of the goal
-    suspend fun addManual(id: Long, cents: Long) = dao.addManual(id, cents)
-
     suspend fun delete(id: Long) = db.withTransaction {
         dao.unlinkTransactions(id)
         dao.delete(id)

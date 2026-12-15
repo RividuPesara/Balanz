@@ -276,9 +276,6 @@ interface GoalDao {
     @Update
     suspend fun update(goal: GoalEntity)
 
-    @Query("UPDATE goals SET manualCents = manualCents + :cents WHERE id = :id")
-    suspend fun addManual(id: Long, cents: Long)
-
     @Query("DELETE FROM goals WHERE id = :id")
     suspend fun delete(id: Long)
 

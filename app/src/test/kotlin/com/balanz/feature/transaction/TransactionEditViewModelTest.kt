@@ -46,6 +46,8 @@ class TransactionEditViewModelTest {
         graph.accounts,
         categories,
         graph.rules,
+        graph.goals,
+        graph.tags,
         graph.clock,
     )
 
@@ -146,5 +148,24 @@ class TransactionEditViewModelTest {
         val t = graph.transactions.get(id)!!
         assertEquals(TxnType.TRANSFER_OUT, t.type)
         assertEquals(TxnStatus.CONFIRMED, t.status)
+    }
+
+    @Test fun goalAndTagsAreSavedWithTheTransaction() = runBlocking<Unit> {
+        val goal = graph.goals.add(com.balanz.core.model.Goal(name = "Trip", targetCents = 100_000_00))
+        val vm = vm()
+        withTimeout(5_000) { vm.state.first { !it.loading } }
+        vm.onAmount("2500")
+        vm.onGoal(goal)
+        vm.onNewTag("Holiday")
+        vm.addTag()
+        withTimeout(5_000) { vm.state.first { it.draft.tagIds.isNotEmpty() } }
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+
+        val txn = graph.transactions.all().single()
+        assertEquals(goal, txn.goalId)
+        assertEquals(listOf("Holiday"), graph.tags.observeAll().first().map { it.name })
+        assertEquals(1, graph.tags.tagIdsFor(txn.id).size)
+        assertEquals(2_500_00L, graph.goals.observeProgress().first().single().savedCents)
     }
 }
