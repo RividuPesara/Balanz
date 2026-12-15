@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -137,6 +138,16 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt < :end ORDER BY occurredAt DESC")
     fun observeBetween(start: Long, end: Long): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt <= :end")
+    suspend fun getBetween(start: Long, end: Long): List<TransactionEntity>
+
+    // inferred inflows can start long before the sms that revealed them
+    @Query("SELECT * FROM transactions WHERE source = 'INFERRED' AND windowStart <= :at AND occurredAt >= :at")
+    suspend fun getInferredCovering(at: Long): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET type = :type, transferGroupId = :groupId, categoryId = NULL, status = 'CONFIRMED' WHERE id = :id")
+    suspend fun markTransfer(id: Long, type: TxnType, groupId: String)
 
     @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY occurredAt DESC")
     fun observeForAccount(accountId: Long): Flow<List<TransactionEntity>>

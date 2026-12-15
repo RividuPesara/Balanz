@@ -5,12 +5,15 @@ import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 import javax.inject.Inject
 
 class TransactionRepo @Inject constructor(
     private val dao: TransactionDao,
+    private val tx: DbTransaction,
 ) {
     fun observeRecent(limit: Int = 20): Flow<List<Transaction>> = dao.observeRecent(limit).map(::models)
 
@@ -37,6 +40,20 @@ class TransactionRepo @Inject constructor(
         dao.setCategory(id, categoryId, if (confirm) TxnStatus.CONFIRMED else TxnStatus.PENDING)
 
     suspend fun delete(id: Long) = dao.delete(id)
+
+    suspend fun between(start: Long, end: Long): List<Transaction> = models(dao.getBetween(start, end))
+
+    suspend fun inferredCovering(at: Long): List<Transaction> = models(dao.getInferredCovering(at))
+
+    suspend fun setAccount(id: Long, accountId: Long) = dao.setAccount(id, accountId)
+
+    // both sides share a group id and drop out of spending and income totals
+    suspend fun linkTransfer(outflowId: Long, inflowId: Long): String = tx {
+        val groupId = UUID.randomUUID().toString()
+        dao.markTransfer(outflowId, TxnType.TRANSFER_OUT, groupId)
+        dao.markTransfer(inflowId, TxnType.TRANSFER_IN, groupId)
+        groupId
+    }
 
     private fun models(list: List<com.balanz.core.database.TransactionEntity>) = list.map { it.toModel() }
 }

@@ -1,6 +1,7 @@
 package com.balanz.core.data
 
 import com.balanz.core.database.UnmatchedSmsDao
+import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
 import com.balanz.core.model.UnmatchedSms
 import kotlinx.coroutines.flow.Flow
@@ -18,4 +19,8 @@ class UnmatchedSmsRepo @Inject constructor(
         dao.getBySenderOldestFirst(sender).map { it.toModel() }
 
     suspend fun delete(id: Long) = dao.delete(id)
+
+    suspend fun hashExists(hash: String): Boolean = dao.hashExists(hash)
+
+    suspend fun insert(sms: UnmatchedSms): Long = dao.insert(sms.toEntity())
 }

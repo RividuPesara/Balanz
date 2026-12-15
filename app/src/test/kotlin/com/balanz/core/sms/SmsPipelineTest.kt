@@ -1,0 +1,289 @@
+package com.balanz.core.sms
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.RuleRepo
+import com.balanz.core.data.SettingsRepo
+import com.balanz.core.data.TransactionRepo
+import com.balanz.core.data.UnmatchedSmsRepo
+import com.balanz.core.database.FixedClock
+import com.balanz.core.database.inMemoryDb
+import com.balanz.core.datastore.SettingsDataStore
+import com.balanz.core.model.Account
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Direction
+import com.balanz.core.model.SmsRule
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.core.rules.RulePacks
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class SmsPipelineTest {
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val db = inMemoryDb()
+    private val clock = FixedClock(5_000)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val accounts = AccountRepo(db.accountDao(), clock)
+    private val categories = CategoryRepo(db, clock)
+    private val rules = RuleRepo(db, clock)
+    private val txns = TransactionRepo(db.transactionDao(), DbTransaction(db))
+    private val unmatched = UnmatchedSmsRepo(db.unmatchedSmsDao())
+    private val settings by lazy {
+        SettingsRepo(SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "s.preferences_pb") }))
+    }
+    private val pipeline by lazy { SmsPipeline(accounts, txns, unmatched, rules, settings, DbTransaction(db)) }
+
+    @After fun tearDown() {
+        db.close()
+        scope.cancel()
+    }
+
+    private fun card(amount: String, balance: String) =
+        "POS/ATM Transaction Rs $amount From A/C No XXXXXXXXXX487. Balance available Rs $balance - Thank you for banking with BOC"
+
+    private fun dfOut(amount: String, balance: String) =
+        "Outward CEFTS of LKR $amount was performed on your account no 001XXXXXX132. Account Balance - Rs. $balance"
+
+    private suspend fun addAccount(name: String, sender: String?, suffix: String? = null, balance: Long? = null): Long =
+        accounts.add(Account(name = name, iconKey = null, sender = sender, accountSuffix = suffix, balanceCents = balance, balanceUpdatedAt = null))
+
+    private suspend fun sms(sender: String, body: String, at: Long) = pipeline.process(IncomingSms(sender, body, sentAt = at, receivedAt = at + 50))
+
+    private suspend fun allTxns() = txns.observeRecent(100).first()
+
+    @Test fun unknownSenderStops() = runBlocking<Unit> {
+        assertEquals(ProcessResult.UnknownSender, sms("BOC", card("216.48", "2457.24"), 10_000))
+        assertTrue(unmatched.observeAll().first().isEmpty())
+    }
+
+    @Test fun cardSmsCreatesPendingExpenseAndSeedsBalance() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+
+        val r = sms("BOC", card("216.48", "2,457.24"), 10_000) as ProcessResult.Recorded
+
+        with(r.transaction) {
+            assertEquals(boc, accountId)
+            assertEquals(TxnType.EXPENSE, type)
+            assertEquals(TxnStatus.PENDING, status)
+            assertEquals(TxnSource.SMS, source)
+            assertEquals(21648L, amountCents)
+            assertEquals(245724L, balanceAfterCents)
+            assertTrue(ruleId!! > 0)
+            assertNotNull(smsHash)
+        }
+        assertNull(r.inferred)
+        assertEquals(245724L, accounts.get(boc)!!.balanceCents)
+        assertEquals(10_000L, accounts.get(boc)!!.balanceUpdatedAt)
+    }
+
+    // acceptance test from F6
+    @Test fun hiddenSalaryBecomesInferredInflow() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "487", balance = 245724)
+        rules.addPack(RulePacks.boc())
+
+        val r = sms("BOC", card("500.00", "131,957.24"), 10_000) as ProcessResult.Recorded
+
+        val gap = r.inferred!!
+        assertEquals(TxnType.UNKNOWN_IN, gap.type)
+        assertEquals(TxnSource.INFERRED, gap.source)
+        assertEquals(13_000_000L, gap.amountCents)
+        assertEquals(5_000L, gap.windowStart)
+        assertEquals(9_999L, gap.occurredAt)
+        assertEquals(13195724L, accounts.get(boc)!!.balanceCents)
+        assertEquals(2, allTxns().size)
+    }
+
+    @Test fun hiddenOutflowBecomesUnknownOut() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487", balance = 300000)
+        rules.addPack(RulePacks.boc())
+        val r = sms("BOC", card("100.00", "2,000.00"), 10_000) as ProcessResult.Recorded
+        assertEquals(TxnType.UNKNOWN_OUT, r.inferred!!.type)
+        assertEquals(90000L, r.inferred!!.amountCents)
+    }
+
+    @Test fun interestAutoConfirmsButTransfersStayPending() = runBlocking<Unit> {
+        addAccount("Dialog", "DF-Alert", "132")
+        val interest = categories.findActive("Interest", CategoryKind.INCOME)!!.id
+        rules.addPack(RulePacks.dialogFinance(interestCategoryId = interest))
+
+        val i = sms("DF-Alert", "Dear Customer, LKR 368.77 Savings Interest was credited to your savings account no 001XXXXXX132 - Dialog Finance. Account Balance - Rs. 93,213.95", 10_000) as ProcessResult.Recorded
+        assertEquals(TxnStatus.CONFIRMED, i.transaction.status)
+        assertEquals(interest, i.transaction.categoryId)
+        assertEquals(TxnType.INCOME, i.transaction.type)
+
+        val out = sms("DF-Alert", dfOut("6,500.00", "86,713.95"), 20_000) as ProcessResult.Recorded
+        assertEquals(TxnStatus.PENDING, out.transaction.status)
+    }
+
+    @Test fun askTransferBeatsAutoConfirm() = runBlocking<Unit> {
+        addAccount("Dialog", "DF-Alert", "132")
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!.id
+        rules.addPack(RulePacks.dialogFinance().map { if (it.name == "CEFTS out") it.copy(defaultCategoryId = food, autoConfirm = true) else it })
+        val r = sms("DF-Alert", dfOut("6,500.00", "96,713.95"), 10_000) as ProcessResult.Recorded
+        assertEquals(TxnStatus.PENDING, r.transaction.status)
+        assertEquals(food, r.transaction.categoryId)
+    }
+
+    @Test fun blockedMessageIsNeverStored() = runBlocking<Unit> {
+        addAccount("Dialog", "DF-Alert", "132")
+        val r = sms("DF-Alert", "Please use OTP 202879 to verify your transaction. Please do not share the OTP with others.", 10_000)
+        assertEquals(ProcessResult.Blocked, r)
+        assertTrue(unmatched.observeAll().first().isEmpty())
+        assertTrue(allTxns().isEmpty())
+    }
+
+    @Test fun unknownWordingGoesToUnmatched() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        val r = sms("BOC", "Your e-statement for November is ready", 10_000) as ProcessResult.Unmatched
+        val row = unmatched.get(r.id)!!
+        assertEquals(10_000L, row.sentAt)
+        assertEquals(10_050L, row.receivedAt)
+    }
+
+    @Test fun sameMessageLiveThenImportIsSkipped() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        assertTrue(sms("BOC", card("216.48", "2457.24"), 10_000) is ProcessResult.Recorded)
+
+        val imported = IncomingSms("boc", card("216.48", "2457.24").replace(" From", "\nFrom"), sentAt = 10_000, receivedAt = 99_999)
+        assertEquals(ProcessResult.Duplicate, pipeline.process(imported))
+        assertEquals(1, allTxns().size)
+    }
+
+    @Test fun duplicateUnmatchedIsSkipped() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        sms("BOC", "Your e-statement for November is ready", 10_000)
+        assertEquals(ProcessResult.Duplicate, sms("BOC", "Your e-statement for November is ready", 10_000))
+        assertEquals(1, unmatched.observeAll().first().size)
+    }
+
+    @Test fun olderSmsNeverReconcilesOrMovesBalance() = runBlocking<Unit> {
+        clock.time = 50_000
+        val boc = addAccount("BOC Main", "BOC", "487", balance = 100_000)
+        rules.addPack(RulePacks.boc())
+
+        val r = sms("BOC", card("216.48", "2,457.24"), 10_000) as ProcessResult.Recorded
+
+        assertNull(r.inferred)
+        assertEquals(100_000L, accounts.get(boc)!!.balanceCents)
+        assertEquals(50_000L, accounts.get(boc)!!.balanceUpdatedAt)
+        assertEquals(1, allTxns().size)
+    }
+
+    @Test fun suffixPicksAccountWhenSenderIsShared() = runBlocking<Unit> {
+        addAccount("BOC Savings", "BOC", "111")
+        val main = addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        val r = sms("BOC", card("216.48", "2,457.24"), 10_000) as ProcessResult.Recorded
+        assertEquals(main, r.transaction.accountId)
+    }
+
+    @Test fun ambiguousAccountWaitsThenReconcilesOnAssign() = runBlocking<Unit> {
+        val main = addAccount("BOC Main", "BOC", "487", balance = 100_00)
+        val savings = addAccount("BOC Savings", "BOC", "111")
+        rules.save(SmsRule(name = "no account", sender = "BOC", template = "Debit of Rs {amount} done. Bal Rs {balance}", direction = Direction.OUT))
+
+        val r = sms("BOC", "Debit of Rs 10.00 done. Bal Rs 50.00", 10_000) as ProcessResult.Recorded
+        assertNull(r.transaction.accountId)
+        assertNull(r.inferred)
+        assertEquals(100_00L, accounts.get(main)!!.balanceCents)
+        assertNull(accounts.get(savings)!!.balanceCents)
+
+        val inferred = pipeline.assignAccount(r.transaction.id, main)!!
+        assertEquals(TxnType.UNKNOWN_OUT, inferred.type)
+        assertEquals(40_00L, inferred.amountCents)
+        assertEquals(main, txns.get(r.transaction.id)!!.accountId)
+        assertEquals(50_00L, accounts.get(main)!!.balanceCents)
+        assertEquals(10_000L, accounts.get(main)!!.balanceUpdatedAt)
+    }
+
+    @Test fun reprocessConsumesMessagesTheNewRuleReads() = runBlocking<Unit> {
+        val sampath = addAccount("Sampath", "Sampath", "921")
+        sms("Sampath", "Debit Rs 1,250.00 from AC XXXX921 bal Rs 48,300.50 ref 99812", 10_000)
+        sms("Sampath", "Debit Rs 75.00 from AC XXXX921 bal Rs 48,225.50 ref 10001", 20_000)
+        sms("Sampath", "Your card will expire soon", 30_000)
+        assertEquals(3, unmatched.observeAll().first().size)
+
+        rules.save(SmsRule(name = "debit", sender = "Sampath", template = "Debit Rs {amount} from AC {account} bal Rs {balance} ref {*}", direction = Direction.OUT))
+        assertEquals(2, pipeline.reprocess("Sampath"))
+
+        assertEquals(listOf("Your card will expire soon"), unmatched.observeAll().first().map { it.body })
+        assertEquals(setOf(125000L, 7500L), allTxns().map { it.amountCents }.toSet())
+        assertEquals(4822550L, accounts.get(sampath)!!.balanceCents)
+        assertEquals(0, pipeline.reprocess("Sampath"))
+    }
+
+    @Test fun zeroAmountIsIgnored() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        assertEquals(ProcessResult.Ignored, sms("BOC", card("0.00", "2,457.24"), 10_000))
+        assertTrue(allTxns().isEmpty())
+    }
+
+    @Test fun transferSuggestedBetweenTwoSmsAccounts() = runBlocking<Unit> {
+        addAccount("Dialog", "DF-Alert", "132")
+        addAccount("Sampath", "Sampath", "921")
+        rules.addPack(RulePacks.dialogFinance())
+        rules.save(SmsRule(name = "credit", sender = "Sampath", template = "Credit Rs {amount} to AC {account} bal Rs {balance}", direction = Direction.IN))
+
+        val out = sms("DF-Alert", dfOut("6,500.00", "96,713.95"), 10_000) as ProcessResult.Recorded
+        assertNull(out.transfer)
+        val inflow = sms("Sampath", "Credit Rs 6,500.00 to AC XXXX921 bal Rs 10,000.00", 10_000 + 10 * 60_000) as ProcessResult.Recorded
+
+        val pair = inflow.transfer!!
+        assertEquals(out.transaction.id, pair.outflow.id)
+        assertEquals(inflow.transaction.id, pair.inflow.id)
+
+        val group = txns.linkTransfer(pair.outflow.id, pair.inflow.id)
+        val linked = allTxns().associateBy { it.id }
+        assertEquals(TxnType.TRANSFER_OUT, linked[out.transaction.id]!!.type)
+        assertEquals(TxnType.TRANSFER_IN, linked[inflow.transaction.id]!!.type)
+        assertTrue(linked.values.all { it.transferGroupId == group && it.status == TxnStatus.CONFIRMED })
+    }
+
+    @Test fun transferSuggestedAgainstInferredInflow() = runBlocking<Unit> {
+        addAccount("Dialog", "DF-Alert", "132")
+        addAccount("BOC Main", "BOC", "487", balance = 1_000_00)
+        rules.addPack(RulePacks.dialogFinance())
+        rules.addPack(RulePacks.boc())
+
+        val out = sms("DF-Alert", dfOut("6,500.00", "96,713.95"), 20_000) as ProcessResult.Recorded
+        val card = sms("BOC", card("100.00", "7,400.00"), 30_000) as ProcessResult.Recorded
+
+        assertEquals(6_500_00L, card.inferred!!.amountCents)
+        assertEquals(out.transaction.id, card.transfer!!.outflow.id)
+        assertEquals(card.inferred!!.id, card.transfer!!.inflow.id)
+    }
+
+    @Test fun resolveAccountRules() {
+        fun a(id: Long, suffix: String?) = Account(id = id, name = "$id", iconKey = null, sender = "B", accountSuffix = suffix, balanceCents = null, balanceUpdatedAt = null)
+        assertEquals(1L, SmsPipeline.resolveAccount(listOf(a(1, null)), null)!!.id)
+        assertEquals(1L, SmsPipeline.resolveAccount(listOf(a(1, null)), "001132")!!.id)
+        assertNull(SmsPipeline.resolveAccount(listOf(a(1, "999")), "001132"))
+        assertEquals(2L, SmsPipeline.resolveAccount(listOf(a(1, "111"), a(2, "132")), "001132")!!.id)
+        assertNull(SmsPipeline.resolveAccount(listOf(a(1, "111"), a(2, "132")), null))
+    }
+}

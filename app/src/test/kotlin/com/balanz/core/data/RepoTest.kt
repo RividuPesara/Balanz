@@ -33,7 +33,7 @@ class RepoTest {
     private val accounts = AccountRepo(db.accountDao(), clock)
     private val categories = CategoryRepo(db, clock)
     private val rules = RuleRepo(db, clock)
-    private val txns = TransactionRepo(db.transactionDao())
+    private val txns = TransactionRepo(db.transactionDao(), DbTransaction(db))
 
     @After fun close() = db.close()
 

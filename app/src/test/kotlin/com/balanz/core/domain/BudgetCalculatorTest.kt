@@ -1,0 +1,71 @@
+package com.balanz.core.domain
+
+import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BudgetCalculatorTest {
+
+    private fun cat(id: Long, name: String, budget: Long? = null, kind: CategoryKind = CategoryKind.EXPENSE, archived: Boolean = false) =
+        Category(id = id, name = name, kind = kind, iconKey = "misc", colorHex = "#000000", monthlyBudgetCents = budget, sortOrder = id.toInt(), isArchived = archived)
+
+    private fun txn(categoryId: Long?, amount: Long, type: TxnType = TxnType.EXPENSE, status: TxnStatus = TxnStatus.CONFIRMED) =
+        Transaction(accountId = 1, type = type, amountCents = amount, categoryId = categoryId, status = status, source = TxnSource.SMS, occurredAt = 0)
+
+    private val food = cat(1, "Food", budget = 25_000_00)
+    private val rent = cat(2, "Rent", budget = 40_000_00)
+    private val misc = cat(3, "Misc")
+    private val salary = cat(4, "Salary", kind = CategoryKind.INCOME)
+
+    @Test fun leftThisCycleOnlyCountsBudgetedCategories() {
+        val s = BudgetCalculator.summarise(
+            listOf(food, rent, misc, salary),
+            listOf(txn(1, 10_000_00), txn(1, 5_000_00, status = TxnStatus.PENDING), txn(2, 40_000_00), txn(3, 999_00)),
+        )
+        assertEquals(65_000_00L, s.totalBudgetCents)
+        assertEquals(55_000_00L, s.spentInBudgetedCents)
+        assertEquals(10_000_00L, s.leftThisCycleCents)
+        assertEquals(listOf("Misc"), s.noBudget.map { it.category.name })
+        assertEquals(999_00L, s.noBudget.single().spentCents)
+    }
+
+    @Test fun transfersUnknownsAndUncategorisedAreNotSpending() {
+        val s = BudgetCalculator.summarise(
+            listOf(food),
+            listOf(
+                txn(1, 100, type = TxnType.TRANSFER_OUT),
+                txn(1, 100, type = TxnType.UNKNOWN_OUT),
+                txn(null, 100),
+                txn(1, 100, type = TxnType.INCOME),
+            ),
+        )
+        assertEquals(0L, s.budgeted.single().spentCents)
+    }
+
+    @Test fun levelsUseEightyAndHundredPercent() {
+        val s = BudgetCalculator.summarise(
+            listOf(cat(1, "A", 100_00), cat(2, "B", 100_00), cat(3, "C", 100_00), cat(4, "D", 100_00)),
+            listOf(txn(1, 79_99), txn(2, 80_00), txn(3, 100_00), txn(4, 100_01)),
+        )
+        assertEquals(
+            listOf(BudgetLevel.UNDER, BudgetLevel.NEAR, BudgetLevel.NEAR, BudgetLevel.OVER),
+            s.budgeted.map { it.level },
+        )
+    }
+
+    @Test fun noBudgetsHidesLeftThisCycle() {
+        assertNull(BudgetCalculator.summarise(listOf(misc), listOf(txn(3, 100))).leftThisCycleCents)
+    }
+
+    @Test fun archivedCategoryShowsOnlyWhenUsed() {
+        val old = cat(9, "Old", archived = true)
+        assertEquals(emptyList<String>(), BudgetCalculator.summarise(listOf(old), emptyList()).noBudget.map { it.category.name })
+        assertEquals(listOf("Old"), BudgetCalculator.summarise(listOf(old), listOf(txn(9, 1))).noBudget.map { it.category.name })
+    }
+}

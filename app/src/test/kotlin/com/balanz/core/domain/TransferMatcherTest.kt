@@ -1,0 +1,70 @@
+package com.balanz.core.domain
+
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TransferMatcherTest {
+
+    private val min = 60_000L
+
+    private fun t(
+        id: Long, type: TxnType, account: Long?, at: Long, amount: Long = 6_500_00,
+        source: TxnSource = TxnSource.SMS, windowStart: Long? = null, group: String? = null,
+    ) = Transaction(
+        id = id, accountId = account, type = type, amountCents = amount, status = TxnStatus.PENDING,
+        source = source, occurredAt = at, windowStart = windowStart, transferGroupId = group,
+    )
+
+    private val out = t(1, TxnType.EXPENSE, account = 1, at = 100 * min)
+
+    @Test fun smsPairWithinThirtyMinutes() {
+        assertTrue(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 2, at = 130 * min)))
+        assertTrue(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 2, at = 70 * min)))
+    }
+
+    @Test fun pastThirtyMinutesNoMatch() {
+        assertFalse(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 2, at = 130 * min + 1)))
+    }
+
+    @Test fun sameAccountOrDifferentAmountNoMatch() {
+        assertFalse(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 1, at = 101 * min)))
+        assertFalse(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 2, at = 101 * min, amount = 1)))
+    }
+
+    @Test fun missingAccountOrExistingGroupNoMatch() {
+        assertFalse(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = null, at = 101 * min)))
+        assertFalse(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 2, at = 101 * min, group = "g")))
+    }
+
+    @Test fun manualEntriesAreNotPaired() {
+        assertFalse(TransferMatcher.matches(out, t(2, TxnType.INCOME, account = 2, at = 101 * min, source = TxnSource.MANUAL)))
+    }
+
+    @Test fun outflowInsideInferredWindow() {
+        val gap = t(2, TxnType.UNKNOWN_IN, account = 2, at = 500 * min, source = TxnSource.INFERRED, windowStart = 50 * min)
+        assertTrue(TransferMatcher.matches(out, gap))
+        assertFalse(TransferMatcher.matches(out, gap.copy(windowStart = 101 * min)))
+    }
+
+    @Test fun suggestForPicksClosestAndEitherDirection() {
+        val near = t(2, TxnType.INCOME, account = 2, at = 105 * min)
+        val far = t(3, TxnType.INCOME, account = 3, at = 125 * min)
+        assertEquals(TransferSuggestion(out, near), TransferMatcher.suggestFor(out, listOf(far, near, out)))
+        assertEquals(TransferSuggestion(out, near), TransferMatcher.suggestFor(near, listOf(out)))
+        assertNull(TransferMatcher.suggestFor(out, listOf(out)))
+    }
+
+    @Test fun suggestAllUsesEachTransactionOnce() {
+        val in1 = t(2, TxnType.INCOME, account = 2, at = 101 * min)
+        val in2 = t(3, TxnType.INCOME, account = 3, at = 110 * min)
+        val pairs = TransferMatcher.suggestAll(listOf(out, in1, in2))
+        assertEquals(listOf(TransferSuggestion(out, in1)), pairs)
+    }
+}

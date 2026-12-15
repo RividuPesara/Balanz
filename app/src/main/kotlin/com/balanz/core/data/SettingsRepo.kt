@@ -1,0 +1,20 @@
+package com.balanz.core.data
+
+import com.balanz.core.datastore.SettingsDataStore
+import com.balanz.core.model.Settings
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+
+class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
+    val settings: Flow<Settings> = store.settings
+
+    suspend fun current(): Settings = store.current()
+
+    suspend fun setCycleStartDay(day: Int) = store.setCycleStartDay(day)
+
+    suspend fun setBlockKeywords(keywords: List<String>) = store.setBlockKeywords(keywords)
+
+    suspend fun setOnboardingDone(done: Boolean) = store.setOnboardingDone(done)
+
+    suspend fun setLastImportAt(at: Long) = store.setLastImportAt(at)
+}
