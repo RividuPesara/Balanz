@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,10 +49,11 @@ import com.balanz.core.designsystem.component.ChartSlice
 import com.balanz.core.designsystem.component.CircleIconButton
 import com.balanz.core.designsystem.component.ColumnChart
 import com.balanz.core.designsystem.component.DonutChart
-import com.balanz.core.designsystem.component.LevelBar
 import com.balanz.core.designsystem.component.EmptyState
 import com.balanz.core.designsystem.component.IconBadge
+import com.balanz.core.designsystem.component.LevelBar
 import com.balanz.core.designsystem.component.ListRow
+import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SheetScaffold
@@ -66,8 +71,9 @@ fun BudgetRoute(bottomPadding: Dp, onInbox: () -> Unit, viewModel: BudgetViewMod
     val state by viewModel.state.collectAsStateWithLifecycle()
     BudgetScreen(
         state, bottomPadding,
-        BudgetActions(viewModel::previous, viewModel::next, { viewModel.startEdit(it.category) }, onInbox),
+        BudgetActions(viewModel::previous, viewModel::next, { viewModel.startEdit(it.category) }, onInbox, viewModel::suggest),
     )
+    state.plan?.let { PlanDialog(it, viewModel::onPlanAmount, viewModel::onPlanIncluded, viewModel::applyPlan, viewModel::cancelPlan) }
     state.edit?.let { e ->
         AlertDialog(
             onDismissRequest = viewModel::cancelEdit,
@@ -98,6 +104,7 @@ class BudgetActions(
     val next: () -> Unit = {},
     val edit: (CategorySpend) -> Unit = {},
     val inbox: () -> Unit = {},
+    val suggest: () -> Unit = {},
 )
 
 private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
@@ -108,7 +115,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions) 
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
             item(key = "cycle") { CycleRow(state, actions) }
-            item(key = "summary") { SummaryCard(state) }
+            item(key = "summary") { SummaryCard(state, actions.suggest) }
 
             if (state.uncategorisedCount > 0) {
                 item(key = "loose") {
@@ -136,7 +143,9 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions) 
             }
 
             if (summary.budgeted.isNotEmpty()) {
-                item(key = "budgeted-title") { SectionTitle("Budgets") }
+                item(key = "budgeted-title") {
+                    SectionTitle("Budgets", trailing = { TextButton(actions.suggest) { Text("Suggest again", style = MaterialTheme.typography.labelLarge) } })
+                }
                 item(key = "budgeted") {
                     BalanzCard(contentPadding = PaddingValues(0.dp)) {
                         summary.budgeted.forEachIndexed { i, s ->
@@ -201,7 +210,7 @@ private fun CycleRow(state: BudgetState, actions: BudgetActions) {
 }
 
 @Composable
-private fun SummaryCard(state: BudgetState) {
+private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
     val summary = state.summary
     val left = summary.leftThisCycleCents
     Spacer(Modifier.height(12.dp))
@@ -211,10 +220,12 @@ private fun SummaryCard(state: BudgetState) {
             MoneyText(state.noBudgetSpentCents, MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Tap a category below to give it a budget. Balanz then shows how much is left each cycle.",
+                "Balanz can suggest a budget for each category from your income and what you usually spend.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Balanz.colors.muted,
             )
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton("Suggest budgets", onSuggest, icon = Icons.Outlined.AutoAwesome)
             return@BalanzCard
         }
 
@@ -232,6 +243,11 @@ private fun SummaryCard(state: BudgetState) {
                 modifier = Modifier.weight(1f),
             )
             state.perDayCents?.let { StatusPill("${formatMoney(it)} a day", Balanz.colors.primary) }
+        }
+        val outside = state.noBudgetSpentCents + state.uncategorisedCents
+        if (outside > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text("Plus ${formatMoney(outside)} spent outside budgets", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }
     }
 }
@@ -331,5 +347,86 @@ private fun TrendCard(trend: List<CycleSpend>) {
             description = trend.joinToString { "${it.start.format(trendMonth)} ${formatMoney(it.spentCents)}" },
         )
     }
+    SectionTitle("Saved each cycle")
+    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+        trend.reversed().forEachIndexed { i, t ->
+            if (i > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t.start.format(savedMonth), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                }
+                Text(
+                    (if (t.savedCents < 0) "-" else "+") + formatMoney(kotlin.math.abs(t.savedCents)),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (t.savedCents < 0) Balanz.colors.expense else Balanz.colors.income,
+                )
+            }
+        }
+    }
+}
+
+private val savedMonth = DateTimeFormatter.ofPattern("MMMM yyyy")
+
+@Composable
+private fun PlanDialog(
+    draft: PlanDraft,
+    onAmount: (Long, String) -> Unit,
+    onIncluded: (Long, Boolean) -> Unit,
+    onApply: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val income = draft.plan.incomeCents
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = Color.White,
+        title = { Text("Suggested budgets") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    if (income != null) {
+                        "Based on about ${formatMoney(income)} coming in each cycle. Needs come first, wants stay under 30% and at least 20% is left to save. Change any amount."
+                    } else {
+                        "Based on what you spent in the last few cycles. Change any amount."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.muted,
+                )
+                if (draft.plan.lines.isEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("There is not enough history yet. File a few payments into categories first.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink)
+                }
+                draft.plan.lines.forEach { line ->
+                    val id = line.category.id
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(id in draft.included, { onIncluded(id, it) })
+                        Column(Modifier.weight(1f)) {
+                            Text(line.category.name, style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                            Text(if (line.fromHistory) "From your spending" else "Typical share of income", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        BalanzTextField(
+                            draft.amounts[id].orEmpty(), { onAmount(id, it) }, "",
+                            modifier = Modifier.width(120.dp),
+                            keyboardType = KeyboardType.Decimal,
+                            isError = id in draft.included && draft.cents(id) == null,
+                        )
+                    }
+                }
+                if (income != null && draft.plan.lines.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    val left = income - draft.totalCents
+                    Text(
+                        if (left >= 0) "Leaves ${formatMoney(left)} to save, ${left * 100 / income}% of income" else "This is ${formatMoney(-left)} more than comes in",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (left >= 0) Balanz.colors.income else Balanz.colors.expense,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onApply, enabled = draft.plan.lines.isNotEmpty()) { Text("Use these") } },
+        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+    )
 }
 

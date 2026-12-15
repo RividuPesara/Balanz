@@ -45,6 +45,10 @@ class BudgetViewModelTest {
         ),
     )
 
+    private suspend fun income(cents: Long, date: LocalDate) = graph.transactions.insert(
+        Transaction(accountId = null, type = TxnType.INCOME, amountCents = cents, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = millis(date)),
+    )
+
     @Test fun summaryCoversTheCycleAndSplitsBudgeted() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         val (food, transport) = categories.observeActive(CategoryKind.EXPENSE).first().let { it[2] to it[3] }
@@ -102,5 +106,24 @@ class BudgetViewModelTest {
         assertEquals((5L downTo 0L).map { LocalDate.of(2026, 3, 1).minusMonths(it) }, s.trend.map { it.start })
         assertEquals(listOf(0L, 0L, 0L, 2_000_00L, 0L, 1_500_00L), s.trend.map { it.spentCents })
         assertEquals(1_000_00L, s.summary.budgeted.sumOf { it.spentCents } + s.noBudgetSpentCents)
+    }
+
+    @Test fun suggestedBudgetsCanBeEditedAndApplied() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(150_000_00, month.plusDays(1))
+            spend(40_000_00, month.plusDays(2), rent.id)
+        }
+        withTimeout(5_000) { vm.state.first { !it.loading } }
+        vm.suggest()
+        val plan = withTimeout(5_000) { vm.state.first { it.plan != null } }.plan!!
+        assertEquals(150_000_00L, plan.plan.incomeCents)
+        assertEquals("40,000", plan.amounts[rent.id])
+
+        vm.onPlanAmount(rent.id, "42000")
+        vm.applyPlan()
+        withTimeout(5_000) { vm.state.first { s -> s.summary.budgeted.any { it.category.id == rent.id && it.budgetCents == 42_000_00L } } }
     }
 }
