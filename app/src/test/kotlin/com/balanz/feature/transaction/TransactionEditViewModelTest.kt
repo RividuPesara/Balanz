@@ -1,0 +1,132 @@
+package com.balanz.feature.transaction
+
+import androidx.lifecycle.SavedStateHandle
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.ManualLedger
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.core.sms.TestGraph
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+class TransactionEditViewModelTest {
+
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val zone = ZoneId.systemDefault()
+    private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = LocalDate.of(2026, 3, 10).atTime(9, 30).atZone(zone).toInstant().toEpochMilli() } }
+    private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
+
+    @After fun tearDown() = graph.close()
+
+    private fun vm(vararg args: Pair<String, Any>) = TransactionEditViewModel(
+        SavedStateHandle(mapOf(*args)),
+        graph.transactions,
+        ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock),
+        graph.accounts,
+        categories,
+        graph.rules,
+        graph.clock,
+    )
+
+    private suspend fun TransactionEditViewModel.ready() = withTimeout(5_000) { state.first { !it.loading } }
+
+    private suspend fun TransactionEditViewModel.finished() = withTimeout(5_000) { state.first { it.done } }
+
+    @Test fun newEntryIsManualAndConfirmed() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
+        val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
+        assertEquals(cash, v.ready().draft.accountId)
+        val food = v.state.value.expense.first()
+        v.onAmount("250.50")
+        v.onCategory(food.id)
+        v.save()
+        v.finished()
+
+        val t = graph.transactions.observeRecent(1).first().single()
+        assertEquals(TxnSource.MANUAL, t.source)
+        assertEquals(TxnStatus.CONFIRMED, t.status)
+        assertEquals(TxnType.EXPENSE, t.type)
+        assertEquals(250_50L, t.amountCents)
+        assertEquals(food.id, t.categoryId)
+        assertEquals(749_50L, graph.accounts.get(cash)!!.balanceCents)
+    }
+
+    @Test fun badAmountShowsAnErrorAndSavesNothing() = runBlocking<Unit> {
+        val v = vm()
+        v.ready()
+        v.onAmount("12.345")
+        v.save()
+        assertTrue(v.state.value.showErrors)
+        assertFalse(v.state.value.done)
+        assertTrue(graph.transactions.observeRecent(1).first().isEmpty())
+    }
+
+    @Test fun switchingSidesDropsTheCategory() = runBlocking<Unit> {
+        val v = vm()
+        v.ready()
+        v.onCategory(v.state.value.expense.first().id)
+        v.onFlow(MoneyFlow.IN)
+        assertNull(v.state.value.draft.categoryId)
+    }
+
+    @Test fun editingTheDateKeepsTheTimeOfDay() = runBlocking<Unit> {
+        val at = LocalDate.of(2026, 3, 5).atTime(18, 45).atZone(zone).toInstant().toEpochMilli()
+        val id = graph.transactions.insert(
+            Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 500_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at, rawSms = "Paid"),
+        )
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        assertEquals(LocalDate.of(2026, 3, 5), v.ready().draft.date)
+        v.onDate(LocalDate.of(2026, 3, 4))
+        v.save()
+        v.finished()
+
+        val t = graph.transactions.get(id)!!
+        val local = Instant.ofEpochMilli(t.occurredAt).atZone(zone)
+        assertEquals(LocalDate.of(2026, 3, 4), local.toLocalDate())
+        assertEquals(18, local.hour)
+        assertEquals(TxnStatus.PENDING, t.status)
+        assertEquals(TxnSource.SMS, t.source)
+    }
+
+    @Test fun gapStaysUnexplainedUntilACategoryIsPicked() = runBlocking<Unit> {
+        val id = graph.transactions.insert(
+            Transaction(accountId = null, type = TxnType.UNKNOWN_OUT, amountCents = 500_00, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 1_000),
+        )
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        v.ready()
+        v.onNote("cash withdrawal")
+        v.save()
+        v.finished()
+        assertEquals(TxnType.UNKNOWN_OUT, graph.transactions.get(id)!!.type)
+
+        val v2 = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        v2.ready()
+        v2.onFlow(MoneyFlow.TRANSFER)
+        v2.save()
+        v2.finished()
+        val t = graph.transactions.get(id)!!
+        assertEquals(TxnType.TRANSFER_OUT, t.type)
+        assertEquals(TxnStatus.CONFIRMED, t.status)
+    }
+}

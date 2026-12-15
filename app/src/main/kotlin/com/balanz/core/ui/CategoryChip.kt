@@ -30,9 +30,9 @@ fun CategoryChip(category: Category, onClick: () -> Unit, modifier: Modifier = M
         modifier = modifier,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(BalanzIcons.category(category.iconKey), null, tint = if (selected) Color.White else tint, modifier = Modifier.size(16.dp))
+            Icon(BalanzIcons.category(category.iconKey), null, tint = if (selected) Color.White else tint, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(6.dp))
-            Text(category.name, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else Balanz.colors.ink)
+            Text(category.name, style = MaterialTheme.typography.bodySmall, color = if (selected) Color.White else Balanz.colors.ink)
         }
     }
 }

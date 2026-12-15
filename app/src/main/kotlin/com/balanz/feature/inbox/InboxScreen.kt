@@ -1,0 +1,235 @@
+package com.balanz.feature.inbox
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.EmptyState
+import com.balanz.core.designsystem.component.IconBadge
+import com.balanz.core.designsystem.component.SegmentedToggle
+import com.balanz.core.designsystem.component.SheetScaffold
+import com.balanz.core.designsystem.component.SoftChip
+import com.balanz.core.designsystem.component.bleed
+import com.balanz.core.designsystem.icon.BalanzIcons
+import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.model.Account
+import com.balanz.core.model.Category
+import com.balanz.core.model.UnmatchedSms
+import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.MoneyText
+import com.balanz.core.ui.formatWhen
+import com.balanz.core.ui.signedCents
+import com.balanz.core.ui.title
+import com.balanz.core.ui.txnIcon
+import com.balanz.core.ui.windowText
+
+@Composable
+fun InboxRoute(
+    bottomPadding: Dp,
+    requestedTab: InboxTab?,
+    onTabConsumed: () -> Unit,
+    onTeach: (Long) -> Unit,
+    onOpen: (Long) -> Unit,
+    viewModel: InboxViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    // a notification can ask for a tab before the screen exists so the request is applied once on arrival
+    LaunchedEffect(requestedTab) {
+        requestedTab?.let { viewModel.setTab(it); onTabConsumed() }
+    }
+    InboxScreen(
+        state = state,
+        bottomPadding = bottomPadding,
+        actions = InboxActions(
+            tab = viewModel::setTab,
+            category = viewModel::pickCategory,
+            transfer = viewModel::markTransfer,
+            link = viewModel::linkTransfer,
+            account = viewModel::assignAccount,
+            teach = onTeach,
+            dismiss = viewModel::dismissUnmatched,
+            open = onOpen,
+        ),
+    )
+}
+
+class InboxActions(
+    val tab: (InboxTab) -> Unit = {},
+    val category: (Long, Category) -> Unit = { _, _ -> },
+    val transfer: (Long) -> Unit = {},
+    val link: (TransferHint) -> Unit = {},
+    val account: (Long, Long) -> Unit = { _, _ -> },
+    val teach: (Long) -> Unit = {},
+    val dismiss: (Long) -> Unit = {},
+    val open: (Long) -> Unit = {},
+)
+
+@Composable
+fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
+    SheetScaffold(header = { BalanzTopBar("Inbox") }) {
+        Column(Modifier.fillMaxSize()) {
+            SegmentedToggle(
+                listOf(
+                    "To review" + state.pending.size.takeIf { it > 0 }?.let { " $it" }.orEmpty(),
+                    "Unmatched" + state.unmatched.size.takeIf { it > 0 }?.let { " $it" }.orEmpty(),
+                ),
+                state.tab.ordinal,
+                { actions.tab(InboxTab.entries[it]) },
+                Modifier.padding(horizontal = 12.dp),
+            )
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (state.tab) {
+                    InboxTab.PENDING -> {
+                        if (!state.loading && state.pending.isEmpty()) {
+                            item { EmptyState("You're all caught up", "New payments from your bank SMS wait here until you pick a category.", icon = Icons.Outlined.MarkEmailRead, modifier = Modifier.padding(top = 40.dp)) }
+                        }
+                        items(state.pending, key = { it.txn.id }) { item ->
+                            PendingCard(item, if (item.txn.type.isOutflow) state.expense else state.income, state.accounts, actions)
+                        }
+                    }
+                    InboxTab.UNMATCHED -> {
+                        if (!state.loading && state.unmatched.isEmpty()) {
+                            item { EmptyState("Nothing unmatched", "Bank messages that no rule understands show up here so you can teach Balanz.", icon = Icons.Outlined.Inbox, modifier = Modifier.padding(top = 40.dp)) }
+                        }
+                        items(state.unmatched, key = { "u${it.id}" }) { UnmatchedCard(it, actions) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val CARD_INSET = 14.dp
+
+@Composable
+private fun PendingCard(item: PendingItem, categories: List<Category>, accounts: List<Account>, actions: InboxActions) {
+    val txn = item.txn
+    val (icon, tint) = txnIcon(txn, null)
+    BalanzCard(onClick = { actions.open(txn.id) }, contentPadding = PaddingValues(start = CARD_INSET, end = CARD_INSET, top = 14.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon, tint = tint, container = tint.copy(alpha = 0.12f))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(txn.title(null), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
+                Text(
+                    listOfNotNull(item.account?.name, formatWhen(txn.occurredAt)).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
+                    color = Balanz.colors.muted,
+                )
+            }
+            MoneyText(txn.signedCents(), MaterialTheme.typography.titleLarge, prefix = "", showSign = true, color = if (txn.type.isOutflow) Balanz.colors.ink else Balanz.colors.income)
+        }
+
+        txn.windowText()?.let {
+            Spacer(Modifier.height(10.dp))
+            Hint(Icons.Rounded.Schedule, it)
+        }
+
+        if (item.account == null) {
+            Spacer(Modifier.height(12.dp))
+            Text("Which account was this?", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(Modifier.bleed(CARD_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = CARD_INSET)) {
+                items(accounts, key = { it.id }) { a ->
+                    SoftChip(a.name, { actions.account(txn.id, a.id) }, icon = BalanzIcons.account(a.iconKey))
+                }
+            }
+        }
+
+        item.transfer?.let { hint ->
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth().background(Balanz.colors.primaryContainer, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.SwapHoriz, null, tint = Balanz.colors.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (hint.other.type.isOutflow) "Same amount left ${hint.otherAccount}" else "Same amount arrived in ${hint.otherAccount}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                SoftChip("Link", { actions.link(hint) }, selected = true)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        LazyRow(Modifier.bleed(CARD_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = CARD_INSET)) {
+            item.category?.let { suggested ->
+                item(key = "confirm") { SoftChip("Confirm ${suggested.name}", { actions.category(txn.id, suggested) }, icon = Icons.Rounded.Check, selected = true) }
+            }
+            items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
+            item(key = "transfer") { SoftChip("Transfer", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
+        }
+    }
+}
+
+@Composable
+private fun UnmatchedCard(sms: UnmatchedSms, actions: InboxActions) {
+    BalanzCard(contentPadding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(sms.sender, style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, modifier = Modifier.weight(1f))
+            Text(formatWhen(sms.receivedAt), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            sms.body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.inkSecondary,
+            modifier = Modifier.fillMaxWidth().background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(12.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftChip("Teach a rule", { actions.teach(sms.id) }, icon = Icons.Rounded.School, selected = true)
+            SoftChip("Dismiss", { actions.dismiss(sms.id) }, icon = Icons.Rounded.Close, accent = Balanz.colors.inkSecondary)
+        }
+    }
+}
+
+@Composable
+private fun Hint(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Balanz.colors.muted, modifier = Modifier.padding(end = 6.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Balanz.colors.muted)
+    }
+}

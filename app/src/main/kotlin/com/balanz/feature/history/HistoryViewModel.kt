@@ -1,0 +1,128 @@
+package com.balanz.feature.history
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.Clock
+import com.balanz.core.data.SettingsRepo
+import com.balanz.core.data.TransactionRepo
+import com.balanz.core.domain.Cycle
+import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.model.Account
+import com.balanz.core.model.Category
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnType
+import com.balanz.core.ui.isTransfer
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+
+enum class TypeFilter { ALL, OUT, IN, TRANSFER }
+
+data class HistoryFilters(
+    val type: TypeFilter = TypeFilter.ALL,
+    val accountId: Long? = null,
+    val categoryId: Long? = null,
+)
+
+data class DayGroup(val date: LocalDate, val items: List<Transaction>)
+
+data class HistoryState(
+    val loading: Boolean = true,
+    val cycle: Cycle? = null,
+    val isCurrent: Boolean = true,
+    val filters: HistoryFilters = HistoryFilters(),
+    val days: List<DayGroup> = emptyList(),
+    val inCents: Long = 0,
+    val outCents: Long = 0,
+    val accounts: List<Account> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val today: LocalDate = LocalDate.now(),
+) {
+    val accountNames: Map<Long, String> = accounts.associate { it.id to it.name }
+    val categoryById: Map<Long, Category> = categories.associateBy { it.id }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class HistoryViewModel @Inject constructor(
+    transactions: TransactionRepo,
+    accounts: AccountRepo,
+    categories: CategoryRepo,
+    settings: SettingsRepo,
+    private val clock: Clock,
+) : ViewModel() {
+
+    private val zone = ZoneId.systemDefault()
+    private val offset = MutableStateFlow(0)
+    private val filters = MutableStateFlow(HistoryFilters())
+
+    private val cycle = combine(settings.settings.map { it.cycleStartDay }.distinctUntilChanged(), offset) { day, back ->
+        val calc = CycleCalculator(day, zone)
+        var c = calc.cycleAt(clock.now())
+        repeat(-back) { c = calc.previous(c) }
+        c
+    }
+
+    private val cycleTxns = cycle.flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { c to it } }
+
+    val state: StateFlow<HistoryState> = combine(
+        cycleTxns,
+        filters,
+        accounts.observeAll(),
+        categories.observeAll(),
+        offset,
+    ) { (c, txns), f, accountList, cats, back ->
+        val shown = txns.filter { matches(it, f) }
+        HistoryState(
+            loading = false,
+            cycle = c,
+            isCurrent = back == 0,
+            filters = f,
+            days = shown.groupBy { day(it.occurredAt) }.toSortedMap(compareByDescending { it }).map { (d, list) -> DayGroup(d, list) },
+            inCents = shown.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
+            outCents = shown.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
+            accounts = accountList,
+            categories = cats,
+            today = day(clock.now()),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryState())
+
+    fun previous() = offset.update { it - 1 }
+
+    fun next() = offset.update { minOf(0, it + 1) }
+
+    fun setType(type: TypeFilter) = filters.update { it.copy(type = type, categoryId = if (type == TypeFilter.TRANSFER) null else it.categoryId) }
+
+    fun setAccount(id: Long?) = filters.update { it.copy(accountId = id) }
+
+    fun setCategory(id: Long?) = filters.update { it.copy(categoryId = id) }
+
+    private fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    companion object {
+        // unexplained gaps count with their side so a money out filter still shows them
+        fun matches(t: Transaction, f: HistoryFilters): Boolean {
+            val typeOk = when (f.type) {
+                TypeFilter.ALL -> true
+                TypeFilter.OUT -> t.type == TxnType.EXPENSE || t.type == TxnType.UNKNOWN_OUT
+                TypeFilter.IN -> t.type == TxnType.INCOME || t.type == TxnType.UNKNOWN_IN
+                TypeFilter.TRANSFER -> t.type.isTransfer
+            }
+            return typeOk && (f.accountId == null || t.accountId == f.accountId) && (f.categoryId == null || t.categoryId == f.categoryId)
+        }
+    }
+}

@@ -1,0 +1,157 @@
+package com.balanz.feature.history
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.common.formatMoney
+import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.CircleIconButton
+import com.balanz.core.designsystem.component.EmptyState
+import com.balanz.core.designsystem.component.RowDivider
+import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.SheetScaffold
+import com.balanz.core.designsystem.component.SoftChip
+import com.balanz.core.designsystem.component.StatusPill
+import com.balanz.core.designsystem.component.bleed
+import com.balanz.core.designsystem.icon.BalanzIcons
+import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.TransactionRow
+import com.balanz.core.ui.dayHeading
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun HistoryRoute(bottomPadding: Dp, onOpen: (Long) -> Unit, onAdd: () -> Unit, viewModel: HistoryViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    HistoryScreen(
+        state, bottomPadding,
+        HistoryActions(viewModel::previous, viewModel::next, viewModel::setType, viewModel::setAccount, viewModel::setCategory, onOpen, onAdd),
+    )
+}
+
+class HistoryActions(
+    val previous: () -> Unit = {},
+    val next: () -> Unit = {},
+    val type: (TypeFilter) -> Unit = {},
+    val account: (Long?) -> Unit = {},
+    val category: (Long?) -> Unit = {},
+    val open: (Long) -> Unit = {},
+    val add: () -> Unit = {},
+)
+
+private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
+
+private val typeLabels = mapOf(TypeFilter.ALL to "All", TypeFilter.OUT to "Money out", TypeFilter.IN to "Money in", TypeFilter.TRANSFER to "Transfers")
+
+@Composable
+fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryActions) {
+    SheetScaffold(header = { BalanzTopBar("History", actions = { CircleIconButton(Icons.Rounded.Add, "Add transaction", actions.add) }) }) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding),
+        ) {
+            item(key = "cycle") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous cycle", actions.previous)
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val c = state.cycle
+                        Text(
+                            c?.let { it.start.format(cycleDay) + " to " + it.endExclusive.minusDays(1).format(cycleDay) }.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Balanz.colors.ink,
+                        )
+                        Text(if (state.isCurrent) "This cycle" else "Earlier cycle", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                    }
+                    if (state.isCurrent) Spacer(Modifier.width(36.dp))
+                    else CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next cycle", actions.next)
+                }
+            }
+            item(key = "totals") {
+                Row(Modifier.padding(top = 12.dp, start = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(formatMoney(state.inCents), Balanz.colors.income, icon = Icons.AutoMirrored.Rounded.TrendingUp)
+                    StatusPill("-" + formatMoney(state.outCents), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
+                }
+            }
+            item(key = "filters") { Filters(state, actions) }
+
+            if (!state.loading && state.days.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(
+                        "Nothing here",
+                        if (state.filters == HistoryFilters()) "Transactions from this cycle show up here." else "No transactions match these filters.",
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        modifier = Modifier.padding(top = 32.dp),
+                    )
+                }
+            }
+            state.days.forEach { day ->
+                item(key = "d${day.date}") { SectionTitle(dayHeading(day.date, state.today)) }
+                item(key = "c${day.date}") {
+                    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                        day.items.forEachIndexed { i, txn ->
+                            if (i > 0) RowDivider()
+                            TransactionRow(
+                                txn,
+                                txn.categoryId?.let(state.categoryById::get),
+                                txn.accountId?.let(state.accountNames::get),
+                                showDate = false,
+                                onClick = { actions.open(txn.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Filters(state: HistoryState, actions: HistoryActions) {
+    val f = state.filters
+    Column(Modifier.padding(top = 12.dp)) {
+        LazyRow(Modifier.bleed(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            items(TypeFilter.entries) { t -> SoftChip(typeLabels.getValue(t), { actions.type(t) }, selected = f.type == t, accent = Balanz.colors.ink) }
+        }
+        if (state.accounts.size > 1) {
+            LazyRow(Modifier.padding(top = 8.dp).bleed(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                item { SoftChip("All accounts", { actions.account(null) }, selected = f.accountId == null) }
+                items(state.accounts, key = { it.id }) { a ->
+                    SoftChip(a.name, { actions.account(if (f.accountId == a.id) null else a.id) }, icon = BalanzIcons.account(a.iconKey), selected = f.accountId == a.id)
+                }
+            }
+        }
+        if (f.type != TypeFilter.TRANSFER) {
+            val cats = state.categories.filter { !it.isArchived }
+            LazyRow(Modifier.padding(top = 8.dp).bleed(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                items(cats, key = { it.id }) { c -> CategoryChip(c, { actions.category(if (f.categoryId == c.id) null else c.id) }, selected = f.categoryId == c.id) }
+            }
+        }
+    }
+}

@@ -19,7 +19,11 @@ import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -30,8 +34,18 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.balanz.core.designsystem.component.FloatingNavBar
 import com.balanz.core.designsystem.component.NavItem
+import com.balanz.core.notifications.OpenTarget
 import com.balanz.core.ui.TabPlaceholder
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.balanz.feature.account.AccountDetailRoute
+import com.balanz.feature.history.HistoryRoute
 import com.balanz.feature.home.HomeRoute
+import com.balanz.feature.inbox.InboxRoute
+import com.balanz.feature.inbox.InboxTab
+import com.balanz.feature.rules.navigation.navigateToRuleEditor
+import com.balanz.feature.settings.navigation.navigateToAccountEdit
+import com.balanz.feature.transaction.TransactionEditRoute
 import com.balanz.feature.rules.navigation.RULES_ROUTE
 import com.balanz.feature.rules.navigation.rulesScreens
 import com.balanz.feature.settings.navigation.ACCOUNTS_ROUTE
@@ -42,6 +56,8 @@ private const val HOME = "home"
 private const val INBOX = "inbox"
 private const val BUDGET = "budget"
 private const val HISTORY = "history"
+private const val TXN = "transaction"
+private const val ACCOUNT = "account"
 
 private val tabs = listOf(
     NavItem(HOME, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -52,8 +68,18 @@ private val tabs = listOf(
 )
 
 @Composable
-fun BalanzMain() {
+fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
     val navController = rememberNavController()
+    var inboxTab by remember { mutableStateOf<InboxTab?>(null) }
+    LaunchedEffect(openTarget) {
+        val target = openTarget ?: return@LaunchedEffect
+        inboxTab = if (target == OpenTarget.UNMATCHED) InboxTab.UNMATCHED else InboxTab.PENDING
+        navController.navigate(INBOX) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+        }
+        onOpened()
+    }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val showBar = tabs.any { it.route == route }
@@ -68,11 +94,45 @@ fun BalanzMain() {
                     onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
                     onBudget = { navController.navigate(BUDGET) { launchSingleTop = true } },
                     onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
+                    onAccount = { navController.navigate("$ACCOUNT/$it") },
+                    onHistory = {
+                        navController.navigate(HISTORY) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onOpen = { navController.navigate("$TXN?txnId=$it") },
                 )
             }
-            composable(INBOX) { TabPlaceholder("Inbox", "You're all caught up", "New payments from your bank SMS wait here until you pick a category.", Icons.Rounded.Inbox, bottomPadding) }
+            composable(INBOX) {
+                InboxRoute(
+                    bottomPadding,
+                    requestedTab = inboxTab,
+                    onTabConsumed = { inboxTab = null },
+                    onTeach = { navController.navigateToRuleEditor(unmatchedId = it) },
+                    onOpen = { navController.navigate("$TXN?txnId=$it") },
+                )
+            }
             composable(BUDGET) { TabPlaceholder("Budget", "No budgets to show yet", "Set a limit on a category and its spending shows up here every cycle.", Icons.Rounded.PieChart, bottomPadding) }
-            composable(HISTORY) { TabPlaceholder("History", "Nothing confirmed yet", "Every payment you confirm is listed here, newest first.", Icons.AutoMirrored.Rounded.ReceiptLong, bottomPadding) }
+            composable(HISTORY) {
+                HistoryRoute(bottomPadding, onOpen = { navController.navigate("$TXN?txnId=$it") }, onAdd = { navController.navigate(TXN) })
+            }
+            composable(
+                "$TXN?txnId={txnId}&accountId={accountId}",
+                arguments = listOf(
+                    navArgument("txnId") { type = NavType.LongType; defaultValue = -1L },
+                    navArgument("accountId") { type = NavType.LongType; defaultValue = -1L },
+                ),
+            ) { TransactionEditRoute(onDone = navController::popBackStack) }
+            composable("$ACCOUNT/{accountId}", arguments = listOf(navArgument("accountId") { type = NavType.LongType })) {
+                AccountDetailRoute(
+                    onBack = navController::popBackStack,
+                    onEdit = { navController.navigateToAccountEdit(it) },
+                    onOpen = { navController.navigate("$TXN?txnId=$it") },
+                    onAdd = { navController.navigate("$TXN?accountId=$it") },
+                )
+            }
             settingsScreens(navController, bottomPadding, onRules = { navController.navigate(RULES_ROUTE) })
             rulesScreens(navController)
         }

@@ -12,6 +12,7 @@ import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.model.Account
+import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
@@ -40,6 +41,8 @@ data class HomeState(
     val todayIndex: Int = 0,
     val budget: BudgetSummary? = null,
     val pendingCount: Int = 0,
+    val recent: List<Transaction> = emptyList(),
+    val categories: Map<Long, Category> = emptyMap(),
 ) {
     val totalBalanceCents: Long = accounts.sumOf { it.balanceCents ?: 0 }
     val hasBalances: Boolean = accounts.any { it.balanceCents != null }
@@ -64,12 +67,17 @@ class HomeViewModel @Inject constructor(
         transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { c to it }
     }
 
+    private val recent = combine(transactions.observeRecent(RECENT), categories.observeAll()) { txns, cats ->
+        txns to cats.associateBy { it.id }
+    }
+
     val state: StateFlow<HomeState> = combine(
         accounts.observeActive(),
         categories.observeActive(CategoryKind.EXPENSE),
         cycleTxns,
         transactions.observePendingCount(),
-    ) { accountList, expenseCategories, (c, txns), pending ->
+        recent,
+    ) { accountList, expenseCategories, (c, txns), pending, (latest, categoryById) ->
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         HomeState(
             loading = false,
@@ -82,6 +90,8 @@ class HomeViewModel @Inject constructor(
             todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt(),
             budget = BudgetCalculator.summarise(expenseCategories, txns),
             pendingCount = pending,
+            recent = latest,
+            categories = categoryById,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
@@ -93,5 +103,9 @@ class HomeViewModel @Inject constructor(
             if (day in 0 until days) totals[day] += t.amountCents.toFloat()
         }
         return totals.toList()
+    }
+
+    private companion object {
+        const val RECENT = 5
     }
 }

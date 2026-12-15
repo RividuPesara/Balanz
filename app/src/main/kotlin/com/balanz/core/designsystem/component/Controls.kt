@@ -30,7 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.balanz.core.designsystem.theme.Balanz
@@ -156,4 +158,11 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modi
         },
         onClick = { onChange(!checked) },
     )
+}
+
+// lets a scrolling row run under its parent's side padding so items slide out at the edge instead of stopping short
+fun Modifier.bleed(inset: Dp) = layout { measurable, constraints ->
+    val extra = inset.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra))
+    layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
 }

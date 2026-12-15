@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -43,14 +44,15 @@ import com.balanz.core.designsystem.component.StatusPill
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.ui.MoneyText
+import com.balanz.core.ui.TransactionRow
 import com.balanz.core.ui.accountSubtitle
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun HomeRoute(bottomPadding: Dp, onInbox: () -> Unit, onBudget: () -> Unit, onAccounts: () -> Unit, viewModel: HomeViewModel = hiltViewModel()) {
+fun HomeRoute(bottomPadding: Dp, onInbox: () -> Unit, onBudget: () -> Unit, onAccounts: () -> Unit, onAccount: (Long) -> Unit = {}, onHistory: () -> Unit = {}, onOpen: (Long) -> Unit = {}, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    HomeScreen(state, bottomPadding, onInbox, onBudget, onAccounts)
+    HomeScreen(state, bottomPadding, onInbox, onBudget, onAccounts, onAccount, onHistory, onOpen)
 }
 
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
@@ -62,7 +64,7 @@ private fun greeting(): String = when (LocalTime.now().hour) {
 }
 
 @Composable
-fun HomeScreen(state: HomeState, bottomPadding: Dp, onInbox: () -> Unit, onBudget: () -> Unit, onAccounts: () -> Unit) {
+fun HomeScreen(state: HomeState, bottomPadding: Dp, onInbox: () -> Unit, onBudget: () -> Unit, onAccounts: () -> Unit, onAccount: (Long) -> Unit = {}, onHistory: () -> Unit = {}, onOpen: (Long) -> Unit = {}) {
     GlowBackground {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
@@ -156,7 +158,21 @@ fun HomeScreen(state: HomeState, bottomPadding: Dp, onInbox: () -> Unit, onBudge
                             subtitle = accountSubtitle(a),
                             leading = { IconBadge(BalanzIcons.account(a.iconKey)) },
                             trailing = { a.balanceCents?.let { MoneyText(it, MaterialTheme.typography.titleSmall, prefix = "") } },
-                            onClick = onAccounts,
+                            onClick = { onAccount(a.id) },
+                        )
+                    }
+                }
+            }
+            if (state.recent.isNotEmpty()) {
+                SectionTitle("Recent", trailing = { TextButton(onHistory) { Text("See all", style = MaterialTheme.typography.labelLarge) } })
+                BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                    state.recent.forEachIndexed { i, txn ->
+                        if (i > 0) RowDivider()
+                        TransactionRow(
+                            txn,
+                            txn.categoryId?.let(state.categories::get),
+                            state.accounts.firstOrNull { it.id == txn.accountId }?.name,
+                            onClick = { onOpen(txn.id) },
                         )
                     }
                 }

@@ -1,0 +1,72 @@
+package com.balanz.feature.history
+
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.core.sms.TestGraph
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+class HistoryViewModelTest {
+
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val zone = ZoneId.systemDefault()
+    private fun millis(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = millis(LocalDate.of(2026, 3, 10)) } }
+    private val vm by lazy { HistoryViewModel(graph.transactions, graph.accounts, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock) }
+
+    @After fun tearDown() = graph.close()
+
+    private fun txn(type: TxnType, accountId: Long? = 1, categoryId: Long? = null) =
+        Transaction(accountId = accountId, type = type, amountCents = 100, categoryId = categoryId, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = 0)
+
+    @Test fun filtersByTypeAccountAndCategory() {
+        val f = HistoryFilters()
+        assertTrue(HistoryViewModel.matches(txn(TxnType.UNKNOWN_OUT), f.copy(type = TypeFilter.OUT)))
+        assertFalse(HistoryViewModel.matches(txn(TxnType.TRANSFER_OUT), f.copy(type = TypeFilter.OUT)))
+        assertTrue(HistoryViewModel.matches(txn(TxnType.TRANSFER_IN), f.copy(type = TypeFilter.TRANSFER)))
+        assertTrue(HistoryViewModel.matches(txn(TxnType.UNKNOWN_IN), f.copy(type = TypeFilter.IN)))
+        assertFalse(HistoryViewModel.matches(txn(TxnType.EXPENSE, accountId = 2), f.copy(accountId = 1)))
+        assertFalse(HistoryViewModel.matches(txn(TxnType.EXPENSE, categoryId = 3), f.copy(categoryId = 4)))
+    }
+
+    @Test fun stepsBackOneCycleAndGroupsByDay() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        listOf(LocalDate.of(2026, 3, 2), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 2, 3)).forEach {
+            graph.transactions.insert(txn(TxnType.EXPENSE, accountId = null).copy(occurredAt = millis(it), source = TxnSource.MANUAL))
+        }
+
+        val now = withTimeout(5_000) { vm.state.first { !it.loading && it.days.isNotEmpty() } }
+        assertTrue(now.isCurrent)
+        assertEquals(1, now.days.size)
+
+        vm.previous()
+        val before = withTimeout(5_000) { vm.state.first { !it.isCurrent && it.cycle?.start == LocalDate.of(2026, 2, 1) } }
+        assertEquals(listOf(LocalDate.of(2026, 2, 20), LocalDate.of(2026, 2, 3)), before.days.map { it.date })
+        assertEquals(2, before.days.first().items.size)
+        assertEquals(300L, before.outCents)
+
+        vm.next()
+        vm.next()
+        assertTrue(withTimeout(5_000) { vm.state.first { it.isCurrent } }.isCurrent)
+    }
+}

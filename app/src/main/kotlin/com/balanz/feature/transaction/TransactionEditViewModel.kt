@@ -1,0 +1,206 @@
+package com.balanz.feature.transaction
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.balanz.core.common.formatMoney
+import com.balanz.core.common.toCentsOrNull
+import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.Clock
+import com.balanz.core.data.ManualLedger
+import com.balanz.core.data.RuleRepo
+import com.balanz.core.data.TransactionRepo
+import com.balanz.core.model.Account
+import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
+import com.balanz.core.ui.isTransfer
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+
+enum class MoneyFlow { OUT, IN, TRANSFER }
+
+data class TxnDraft(
+    val amount: String = "",
+    val flow: MoneyFlow = MoneyFlow.OUT,
+    val accountId: Long? = null,
+    val categoryId: Long? = null,
+    val date: LocalDate = LocalDate.now(),
+    val note: String = "",
+) {
+    val amountCents: Long? get() = amount.toCentsOrNull()?.takeIf { it > 0 }
+    val amountError: Boolean get() = amountCents == null
+}
+
+data class TxnEditState(
+    val loading: Boolean = true,
+    val original: Transaction? = null,
+    val draft: TxnDraft = TxnDraft(),
+    val accounts: List<Account> = emptyList(),
+    val expense: List<Category> = emptyList(),
+    val income: List<Category> = emptyList(),
+    val ruleName: String? = null,
+    val showErrors: Boolean = false,
+    val confirmDelete: Boolean = false,
+    val done: Boolean = false,
+) {
+    val isNew: Boolean get() = original == null
+    val categories: List<Category> get() = when (draft.flow) {
+        MoneyFlow.OUT -> expense
+        MoneyFlow.IN -> income
+        MoneyFlow.TRANSFER -> emptyList()
+    }
+}
+
+@HiltViewModel
+class TransactionEditViewModel @Inject constructor(
+    saved: SavedStateHandle,
+    private val transactions: TransactionRepo,
+    private val ledger: ManualLedger,
+    private val accounts: AccountRepo,
+    private val categories: CategoryRepo,
+    private val rules: RuleRepo,
+    private val clock: Clock,
+) : ViewModel() {
+
+    private val zone = ZoneId.systemDefault()
+    private val _state = MutableStateFlow(TxnEditState())
+    val state: StateFlow<TxnEditState> = _state.asStateFlow()
+
+    init {
+        val id = saved.get<Long>(TXN_ID_ARG)?.takeIf { it > 0 }
+        val accountId = saved.get<Long>(ACCOUNT_ID_ARG)?.takeIf { it > 0 }
+        viewModelScope.launch { load(id, accountId) }
+    }
+
+    private suspend fun load(id: Long?, accountId: Long?) {
+        val txn = id?.let { transactions.get(it) }
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
+        val income = categories.observeActive(CategoryKind.INCOME).first()
+        val accountList = accounts.observeActive().first()
+        val draft = txn?.let {
+            TxnDraft(
+                amount = formatMoney(it.amountCents, alwaysShowCents = true),
+                flow = when {
+                    it.type.isTransfer -> MoneyFlow.TRANSFER
+                    it.type.isOutflow -> MoneyFlow.OUT
+                    else -> MoneyFlow.IN
+                },
+                accountId = it.accountId,
+                categoryId = it.categoryId,
+                date = Instant.ofEpochMilli(it.occurredAt).atZone(zone).toLocalDate(),
+                note = it.note.orEmpty(),
+            )
+        } ?: TxnDraft(accountId = accountId ?: accountList.singleOrNull()?.id, date = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate())
+        _state.update {
+            it.copy(
+                loading = false,
+                original = txn,
+                draft = draft,
+                accounts = accountList,
+                expense = expense,
+                income = income,
+                ruleName = txn?.ruleId?.let { r -> rules.get(r)?.name },
+            )
+        }
+    }
+
+    private fun edit(block: (TxnDraft) -> TxnDraft) = _state.update { it.copy(draft = block(it.draft)) }
+
+    fun onAmount(text: String) = edit { it.copy(amount = text) }
+
+    // a category only fits one side so switching sides drops it
+    fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null) }
+
+    fun onAccount(id: Long?) = edit { it.copy(accountId = id) }
+
+    fun onCategory(id: Long?) = edit { it.copy(categoryId = if (it.categoryId == id) null else id) }
+
+    fun onDate(date: LocalDate) = edit { it.copy(date = date) }
+
+    fun onNote(text: String) = edit { it.copy(note = text) }
+
+    fun save() {
+        val s = _state.value
+        val cents = s.draft.amountCents
+        if (cents == null) {
+            _state.update { it.copy(showErrors = true) }
+            return
+        }
+        viewModelScope.launch {
+            ledger.save(build(s, cents))
+            _state.update { it.copy(done = true) }
+        }
+    }
+
+    private fun build(s: TxnEditState, cents: Long): Transaction {
+        val d = s.draft
+        val old = s.original
+        val type = typeFor(d, old)
+        val categoryId = d.categoryId.takeIf { !type.isTransfer }
+        val explained = type.isTransfer || categoryId != null
+        val status = when {
+            old == null || old.source == TxnSource.MANUAL -> TxnStatus.CONFIRMED
+            explained -> TxnStatus.CONFIRMED
+            else -> old.status
+        }
+        val base = old ?: Transaction(accountId = null, type = type, amountCents = cents, status = status, source = TxnSource.MANUAL, occurredAt = 0)
+        return base.copy(
+            accountId = d.accountId,
+            type = type,
+            amountCents = cents,
+            categoryId = categoryId,
+            status = status,
+            occurredAt = occurredAt(d.date, old),
+            note = d.note.trim().ifEmpty { null },
+            // leaving a transfer breaks the pair so the other side is not left pointing at it
+            transferGroupId = old?.transferGroupId.takeIf { type.isTransfer },
+        )
+    }
+
+    private fun typeFor(d: TxnDraft, old: Transaction?): TxnType {
+        val wasOut = old?.type?.isOutflow ?: true
+        return when (d.flow) {
+            MoneyFlow.TRANSFER -> if (old != null && !wasOut) TxnType.TRANSFER_IN else TxnType.TRANSFER_OUT
+            // an unexplained gap stays unexplained until a category says what it was
+            MoneyFlow.OUT -> if (old?.type == TxnType.UNKNOWN_OUT && d.categoryId == null) TxnType.UNKNOWN_OUT else TxnType.EXPENSE
+            MoneyFlow.IN -> if (old?.type == TxnType.UNKNOWN_IN && d.categoryId == null) TxnType.UNKNOWN_IN else TxnType.INCOME
+        }
+    }
+
+    // keep the time of day so editing the date of an sms does not move it to midnight
+    private fun occurredAt(date: LocalDate, old: Transaction?): Long {
+        val time = Instant.ofEpochMilli(old?.occurredAt ?: clock.now()).atZone(zone).toLocalTime()
+        return date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    fun askDelete() = _state.update { it.copy(confirmDelete = true) }
+
+    fun cancelDelete() = _state.update { it.copy(confirmDelete = false) }
+
+    fun delete() {
+        val id = _state.value.original?.id ?: return
+        viewModelScope.launch {
+            ledger.delete(id)
+            _state.update { it.copy(confirmDelete = false, done = true) }
+        }
+    }
+
+    companion object {
+        const val TXN_ID_ARG = "txnId"
+        const val ACCOUNT_ID_ARG = "accountId"
+    }
+}

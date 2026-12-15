@@ -3,6 +3,8 @@ package com.balanz.core.data
 import com.balanz.core.database.TransactionDao
 import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
+import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
@@ -40,6 +42,19 @@ class TransactionRepo @Inject constructor(
         dao.setCategory(id, categoryId, if (confirm) TxnStatus.CONFIRMED else TxnStatus.PENDING)
 
     suspend fun delete(id: Long) = dao.delete(id)
+
+    // the category decides the type so an unknown gap becomes a plain expense or income once it is explained
+    suspend fun confirmCategory(id: Long, category: Category) = tx {
+        val txn = dao.getById(id)?.toModel() ?: return@tx
+        val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
+        dao.update(txn.copy(type = type, categoryId = category.id, status = TxnStatus.CONFIRMED, transferGroupId = null).toEntity())
+    }
+
+    // a transfer whose other side never shows up in an sms still leaves spending and income totals
+    suspend fun markTransfer(id: Long) = tx {
+        val txn = dao.getById(id)?.toModel() ?: return@tx
+        dao.markTransfer(id, if (txn.type.isOutflow) TxnType.TRANSFER_OUT else TxnType.TRANSFER_IN, UUID.randomUUID().toString())
+    }
 
     suspend fun between(start: Long, end: Long): List<Transaction> = models(dao.getBetween(start, end))
 

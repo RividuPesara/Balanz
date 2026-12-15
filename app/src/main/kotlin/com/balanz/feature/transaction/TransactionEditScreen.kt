@@ -1,0 +1,205 @@
+package com.balanz.feature.transaction
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.BalanzTextField
+import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.CircleIconButton
+import com.balanz.core.designsystem.component.PrimaryButton
+import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.SegmentedToggle
+import com.balanz.core.designsystem.component.SheetScaffold
+import com.balanz.core.designsystem.component.SoftChip
+import com.balanz.core.designsystem.component.StatusPill
+import com.balanz.core.designsystem.icon.BalanzIcons
+import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.model.TxnSource
+import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.formatWhen
+import com.balanz.core.ui.label
+import com.balanz.core.ui.windowText
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun TransactionEditRoute(onDone: () -> Unit, viewModel: TransactionEditViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.done) { if (state.done) onDone() }
+    TransactionEditScreen(
+        state,
+        TxnActions(
+            back = onDone,
+            amount = viewModel::onAmount,
+            flow = viewModel::onFlow,
+            account = viewModel::onAccount,
+            category = viewModel::onCategory,
+            date = viewModel::onDate,
+            note = viewModel::onNote,
+            save = viewModel::save,
+            delete = viewModel::askDelete,
+        ),
+    )
+    if (state.confirmDelete) {
+        AlertDialog(
+            onDismissRequest = viewModel::cancelDelete,
+            containerColor = Color.White,
+            title = { Text("Delete this transaction?") },
+            text = { Text("It's removed from history and budgets. An SMS that arrives again won't bring it back.") },
+            confirmButton = { TextButton(viewModel::delete) { Text("Delete", color = Balanz.colors.expense) } },
+            dismissButton = { TextButton(viewModel::cancelDelete) { Text("Cancel") } },
+        )
+    }
+}
+
+class TxnActions(
+    val back: () -> Unit = {},
+    val amount: (String) -> Unit = {},
+    val flow: (MoneyFlow) -> Unit = {},
+    val account: (Long?) -> Unit = {},
+    val category: (Long?) -> Unit = {},
+    val date: (LocalDate) -> Unit = {},
+    val note: (String) -> Unit = {},
+    val save: () -> Unit = {},
+    val delete: () -> Unit = {},
+)
+
+private val dateFormat = DateTimeFormatter.ofPattern("EEE d MMMM yyyy")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
+    val d = state.draft
+    var pickDate by remember { mutableStateOf(false) }
+    SheetScaffold(
+        header = {
+            BalanzTopBar(
+                if (state.isNew) "Add transaction" else "Transaction",
+                onBack = actions.back,
+                actions = { if (!state.isNew) CircleIconButton(Icons.Outlined.DeleteOutline, "Delete", actions.delete, tint = Balanz.colors.expense) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize().imePadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                SegmentedToggle(listOf("Money out", "Money in", "Transfer"), d.flow.ordinal, { actions.flow(MoneyFlow.entries[it]) })
+                Spacer(Modifier.height(14.dp))
+                BalanzTextField(
+                    d.amount, actions.amount, "Amount",
+                    prefix = "LKR ",
+                    keyboardType = KeyboardType.Decimal,
+                    isError = state.showErrors && d.amountError,
+                    supporting = if (state.showErrors && d.amountError) "Enter an amount above zero" else null,
+                )
+                Spacer(Modifier.height(14.dp))
+                Text("Date", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                SoftChip(d.date.format(dateFormat), { pickDate = true }, icon = Icons.Outlined.CalendarMonth, accent = Balanz.colors.ink)
+
+                SectionTitle("Account")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftChip("None", { actions.account(null) }, selected = d.accountId == null, accent = Balanz.colors.inkSecondary)
+                    state.accounts.forEach { a ->
+                        SoftChip(a.name, { actions.account(a.id) }, icon = BalanzIcons.account(a.iconKey), selected = a.id == d.accountId)
+                    }
+                }
+
+                if (d.flow != MoneyFlow.TRANSFER) {
+                    SectionTitle("Category")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.categories.forEach { c -> CategoryChip(c, { actions.category(c.id) }, selected = c.id == d.categoryId) }
+                    }
+                } else {
+                    Text(
+                        "Transfers move money between your own accounts and stay out of spending and income.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Balanz.colors.muted,
+                        modifier = Modifier.padding(start = 4.dp, top = 14.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+                BalanzTextField(d.note, actions.note, "Note", placeholder = "Optional")
+
+                state.original?.takeIf { it.source != TxnSource.MANUAL }?.let { txn ->
+                    SectionTitle("From your bank")
+                    BalanzCard(contentPadding = PaddingValues(14.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(txn.type.label(), Balanz.colors.inkSecondary)
+                            state.ruleName?.let { StatusPill("Rule: $it", Balanz.colors.primary) }
+                            txn.merchant?.let { StatusPill(it, Balanz.colors.inkSecondary) }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Received ${formatWhen(txn.occurredAt)}", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                        txn.windowText()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted) }
+                        txn.rawSms?.let { raw ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                raw,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Balanz.colors.inkSecondary,
+                                modifier = Modifier.fillMaxWidth().background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(12.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            PrimaryButton(if (state.isNew) "Add" else "Save", actions.save, enabled = !state.loading, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+        }
+    }
+
+    if (pickDate) DateDialog(d.date, { actions.date(it); pickDate = false }, { pickDate = false })
+}
+
+// the material picker works in utc midnight so the date is converted at the edges
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateDialog(current: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val picker = rememberDatePickerState(initialSelectedDateMillis = current.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton({ picker.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } ?: onDismiss() }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    ) { DatePicker(picker) }
+}
