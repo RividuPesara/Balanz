@@ -7,6 +7,12 @@ plugins {
     alias(libs.plugins.room)
 }
 
+// a release tag like v1.2.3 overrides this so every published apk has a higher versionCode
+val appVersion = providers.gradleProperty("appVersion").get()
+val versionParts = requireNotNull(Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(appVersion)) { "appVersion must look like 1.2.3 but was $appVersion" }
+    .destructured.toList().map { it.toInt() }
+    .also { (_, minor, patch) -> require(minor < 100 && patch < 100) { "minor and patch must stay below 100" } }
+
 android {
     namespace = "com.balanz"
     // androidx needs 37 to compile while targetSdk stays at 35
@@ -18,8 +24,8 @@ android {
         applicationId = "com.balanz"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -1,0 +1,106 @@
+<p align="center">
+  <img src="docs/icon.svg" width="96" alt="Balanz icon">
+</p>
+
+<h1 align="center">Balanz</h1>
+
+<p align="center">An offline Android budget tracker that builds itself from the SMS alerts your bank already sends.</p>
+
+
+## What it is
+
+Most banks text you for every card payment, transfer or deposit. Balanz reads those messages on your phone, turns each one into a transaction, keeps your account balances up to date and tracks your spending against monthly budgets. Amounts are in Sri Lankan rupees (LKR).
+
+## Features
+
+- **Reads bank SMS automatically.** New alerts become transactions as they arrive, and past messages can be imported during setup.
+- **Rules for any bank.** Built-in rules cover Bank of Ceylon and Dialog Finance. For other banks, you can teach Balanz from a real message, edit the pattern and test it before saving. Rules can be exported to a file and imported on another phone.
+- **Inbox.** New payments wait in the Inbox for a category. They can also be matched up as transfers between your own accounts. Messages that no rule understood are kept there for review.
+- **Category rules.** Payments can be filed automatically by shop name or by exact amount. Balanz offers to make a rule when you keep filing the same payment the same way.
+- **Budgets.** Set a monthly limit per category, choose the day your cycle starts and see what's left per day. A donut chart shows where the money went and a column chart compares recent cycles.
+- **Notifications.** Each new payment comes with quick category buttons, and an alert fires when a budget reaches 80% or runs out.
+- **History and accounts.** Browse transactions cycle by cycle and filter them by money in, money out, transfers or account. Open an account to see its activity, and add or edit transactions by hand.
+- **Your data.** Export transactions to CSV and block messages by keyword (OTPs and PINs are blocked by default). If the database ever fails to open, a recovery screen lets you save a backup or restore one.
+
+## Tech
+
+Kotlin, Jetpack Compose with Material 3, Room, DataStore, Hilt, Kotlin coroutines and kotlinx.serialization. The charts are drawn with Compose Canvas rather than a chart library.
+
+- Minimum Android version: 8.0 (API 26)
+- Target: API 35
+
+## How to run
+
+### Requirements
+
+- JDK 17
+- Android SDK, with `ANDROID_HOME` set or a `local.properties` file pointing to it
+- An Android phone or emulator on Android 8.0 or newer
+
+### Build and install
+
+```bash
+git clone <repo-url> balanz
+cd balanz
+
+# build a debug APK
+./gradlew assembleDebug
+
+# or build and install straight onto a connected phone or running emulator
+./gradlew installDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. You can also install it with `adb install app/build/outputs/apk/debug/app-debug.apk`.
+
+A release APK, signed with the debug key so it installs directly, is built with:
+
+```bash
+./gradlew assembleRelease
+```
+
+You can also open the project in Android Studio and press Run.
+
+### First launch
+
+Balanz asks for permission to read and receive SMS, and to show notifications. On setup it offers to import past bank messages, so your history is filled in from day one. To try it on an emulator, send an SMS from the emulator's extended controls (Phone, then SMS) using one of your bank's alert formats.
+
+### Tests
+
+```bash
+# unit and Robolectric tests
+./gradlew testDebugUnitTest
+
+# database migration tests, needs a connected device or emulator
+./gradlew connectedDebugAndroidTest
+```
+
+GitHub Actions runs both on every push (see `.github/workflows/build.yml`), along with a release build and a check that the APK requests no internet permission.
+
+## Versions and releases
+
+The app version lives in `gradle.properties` as `appVersion` and follows `major.minor.patch`. The Android `versionCode` is worked out from it (`1.2.3` becomes `10203`), so each new version installs as an update.
+
+To publish a release, push a tag:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+## Project layout
+
+```
+app/src/main/kotlin/com/balanz/
+├── core/
+│   ├── data/            repositories, CSV export, backups
+│   ├── database/        Room entities, DAOs and migrations
+│   ├── datastore/       settings
+│   ├── designsystem/    theme, components and charts
+│   ├── domain/          budget, cycle and matching logic
+│   ├── model/           plain data classes
+│   ├── notifications/   payment and budget notifications
+│   ├── rules/           SMS rule engine and rule files
+│   ├── sms/             SMS receiving, parsing pipeline and import
+│   └── ui/              shared UI pieces
+└── feature/             one package per screen (home, inbox, budget, history, ...)
+```
