@@ -15,8 +15,10 @@ import com.balanz.core.datastore.SettingsDataStore
 import com.balanz.core.model.Account
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.CategoryRule
-import com.balanz.core.model.CategoryRuleType
 import com.balanz.core.model.Direction
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -295,7 +297,7 @@ class SmsPipelineTest {
         val boc = addAccount("BOC Main", "BOC", "487")
         rules.addPack(RulePacks.boc())
         val rent = categories.observeActive(CategoryKind.EXPENSE).first().first().id
-        categoryRules.add(CategoryRule(type = CategoryRuleType.AMOUNT, direction = Direction.OUT, categoryId = rent, accountId = boc, amountCents = 21648))
+        categoryRules.add(CategoryRule(name = "Rent", categoryId = rent, conditions = listOf(RuleCondition(RuleField.AMOUNT, RuleOp.EQ, 21648), RuleCondition(RuleField.ACCOUNT, RuleOp.IS, boc))))
 
         val hit = sms("BOC", card("216.48", "2,457.24"), 10_000) as ProcessResult.Recorded
         assertEquals(rent, hit.transaction.categoryId)
@@ -310,7 +312,7 @@ class SmsPipelineTest {
         addAccount("DF", "DF-Alert")
         rules.addPack(RulePacks.dialogFinance())
         val food = categories.observeActive(CategoryKind.EXPENSE).first().first().id
-        categoryRules.add(CategoryRule(type = CategoryRuleType.AMOUNT, direction = Direction.OUT, categoryId = food, amountCents = 5_000_00))
+        categoryRules.add(CategoryRule(name = "Food", categoryId = food, conditions = listOf(RuleCondition(RuleField.AMOUNT, RuleOp.EQ, 5_000_00))))
         val r = sms("DF-Alert", dfOut("5,000.00", "10,000.00"), 10_000) as ProcessResult.Recorded
         assertEquals(null, r.transaction.categoryId)
         assertEquals(TxnStatus.PENDING, r.transaction.status)

@@ -44,6 +44,26 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate2To3_rewritesRulesAsConditions() {
+        helper.createDatabase(TEST_DB, 2).use { db ->
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived) VALUES (1, 'Rent', 'EXPENSE', 'rent', '#000000', NULL, 0, 0)")
+            db.execSQL("INSERT INTO category_rules (id, type, direction, categoryId, accountId, amountCents, merchantText, createdAt) VALUES (4, 'AMOUNT', 'OUT', 1, NULL, 4500000, NULL, 7)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, MIGRATION_2_3).use { db ->
+            db.query("SELECT name, conditions, enabled FROM category_rules WHERE id = 4").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Exact amount", c.getString(0))
+                assertEquals("[{\"field\":\"AMOUNT\",\"op\":\"EQ\",\"number\":4500000}]", c.getString(1))
+                assertEquals(1, c.getInt(2))
+            }
+            db.query("SELECT COUNT(*) FROM category_rules WHERE enabled = 0").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(1, c.getInt(0))
+            }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

@@ -36,5 +36,6 @@ class SeedCallback : RoomDatabase.Callback() {
             }
             db.insert("categories", OnConflictStrategy.ABORT, values)
         }
+        EXAMPLE_RULES.forEach(db::execSQL)
     }
 }

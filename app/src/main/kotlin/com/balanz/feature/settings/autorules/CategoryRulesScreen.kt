@@ -1,13 +1,16 @@
 package com.balanz.feature.settings.autorules
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -16,12 +19,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,7 +36,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.balanz.core.common.formatLkr
+import com.balanz.core.common.formatMoney
 import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
@@ -44,6 +50,7 @@ import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.RowDivider
+import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SegmentedToggle
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.SoftChip
@@ -55,8 +62,9 @@ import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.CategoryRule
-import com.balanz.core.model.CategoryRuleType
-import com.balanz.core.model.Direction
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.sms.AutoFiler
 import com.balanz.core.ui.CategoryChip
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -69,29 +77,82 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class RuleDraft(
-    val type: CategoryRuleType = CategoryRuleType.AMOUNT,
-    val direction: Direction = Direction.OUT,
+data class ConditionDraft(
+    val field: RuleField = RuleField.AMOUNT,
+    val op: RuleOp = RuleOp.EQ,
+    val first: String = "",
+    val second: String = "",
     val text: String = "",
-    val amount: String = "",
     val accountId: Long? = null,
+) {
+    fun toCondition(): RuleCondition = when (field) {
+        RuleField.AMOUNT -> RuleCondition(field, op, first.toCentsOrNull(), second.toCentsOrNull().takeIf { op == RuleOp.BETWEEN })
+        RuleField.DAY_OF_MONTH -> RuleCondition(field, op, day(first), day(second).takeIf { op == RuleOp.BETWEEN })
+        RuleField.ACCOUNT -> RuleCondition(field, RuleOp.IS, accountId)
+        RuleField.SMS_TEXT, RuleField.SHOP -> RuleCondition(field, RuleOp.CONTAINS, text = text.trim())
+    }
+
+    val valid: Boolean get() = CategoryRuleMatcher.isComplete(toCondition())
+
+    companion object {
+        private fun day(s: String) = s.trim().toLongOrNull()?.takeIf { it in 1..31 }
+
+        fun of(c: RuleCondition) = ConditionDraft(
+            field = c.field,
+            op = c.op,
+            first = when (c.field) {
+                RuleField.AMOUNT -> c.number?.let { formatMoney(it) }.orEmpty()
+                RuleField.DAY_OF_MONTH -> c.number?.toString().orEmpty()
+                else -> ""
+            },
+            second = when (c.field) {
+                RuleField.AMOUNT -> c.number2?.let { formatMoney(it) }.orEmpty()
+                RuleField.DAY_OF_MONTH -> c.number2?.toString().orEmpty()
+                else -> ""
+            },
+            text = c.text.orEmpty(),
+            accountId = c.number.takeIf { c.field == RuleField.ACCOUNT },
+        )
+    }
+}
+
+data class RuleDraft(
+    val id: Long? = null,
+    val name: String = "",
+    val kind: CategoryKind = CategoryKind.EXPENSE,
     val categoryId: Long? = null,
+    val matchAll: Boolean = true,
+    val enabled: Boolean = true,
+    val sortOrder: Int = 0,
+    val conditions: List<ConditionDraft> = listOf(ConditionDraft()),
     val showErrors: Boolean = false,
 ) {
-    val amountCents: Long? get() = amount.toCentsOrNull()?.takeIf { it > 0 }
-    val textError: Boolean get() = type == CategoryRuleType.MERCHANT && text.trim().length < CategoryRuleMatcher.MIN_MERCHANT_CHARS
-    val amountError: Boolean get() = type == CategoryRuleType.AMOUNT && amountCents == null
+    val nameError: Boolean get() = name.isBlank()
     val categoryError: Boolean get() = categoryId == null
-    val valid: Boolean get() = !textError && !amountError && !categoryError
+    val valid: Boolean get() = !nameError && !categoryError && conditions.all { it.valid }
 
     fun toRule(): CategoryRule = CategoryRule(
-        type = type,
-        direction = direction,
+        id = id ?: 0,
+        name = name.trim(),
         categoryId = requireNotNull(categoryId),
-        accountId = accountId.takeIf { type == CategoryRuleType.AMOUNT },
-        amountCents = amountCents.takeIf { type == CategoryRuleType.AMOUNT },
-        merchantText = text.trim().takeIf { type == CategoryRuleType.MERCHANT },
+        conditions = conditions.map { it.toCondition() },
+        matchAll = matchAll,
+        enabled = enabled,
+        sortOrder = sortOrder,
     )
+
+    companion object {
+        fun of(rule: CategoryRule, kind: CategoryKind) = RuleDraft(
+            id = rule.id,
+            name = rule.name,
+            kind = kind,
+            categoryId = rule.categoryId,
+            matchAll = rule.matchAll,
+            enabled = rule.enabled,
+            sortOrder = rule.sortOrder,
+            conditions = rule.conditions.map(ConditionDraft::of),
+        )
+    }
 }
 
 data class CategoryRulesState(
@@ -120,7 +181,20 @@ class CategoryRulesViewModel @Inject constructor(
 
     fun startAdd() = draft.update { RuleDraft() }
 
+    fun open(rule: CategoryRule) {
+        val kind = state.value.categories.firstOrNull { it.id == rule.categoryId }?.kind ?: CategoryKind.EXPENSE
+        draft.value = RuleDraft.of(rule, kind)
+    }
+
     fun edit(block: (RuleDraft) -> RuleDraft) = draft.update { it?.let(block) }
+
+    fun editCondition(index: Int, block: (ConditionDraft) -> ConditionDraft) = edit { d ->
+        d.copy(conditions = d.conditions.mapIndexed { i, c -> if (i == index) block(c) else c })
+    }
+
+    fun addCondition() = edit { it.copy(conditions = it.conditions + ConditionDraft()) }
+
+    fun removeCondition(index: Int) = edit { it.copy(conditions = it.conditions.filterIndexed { i, _ -> i != index }) }
 
     fun cancel() = draft.update { null }
 
@@ -132,23 +206,47 @@ class CategoryRulesViewModel @Inject constructor(
         }
         draft.value = null
         viewModelScope.launch {
-            val filed = autoFiler.addRule(d.toRule())
-            if (filed > 0) message.value = "Rule added. It also filed ${if (filed == 1) "1 waiting payment" else "$filed waiting payments"}."
+            val rule = d.toRule()
+            val filed = if (d.id == null) autoFiler.addRule(rule) else autoFiler.updateRule(rule)
+            if (filed > 0) message.value = "Saved. It also filed ${waiting(filed)}."
         }
     }
 
-    fun delete(id: Long) {
+    fun setEnabled(rule: CategoryRule, on: Boolean) {
+        viewModelScope.launch {
+            if (!on) {
+                rules.setEnabled(rule.id, false)
+                return@launch
+            }
+            val filed = autoFiler.updateRule(rule.copy(enabled = true))
+            if (filed > 0) message.value = "Turned on. It filed ${waiting(filed)}."
+        }
+    }
+
+    fun delete() {
+        val id = draft.value?.id ?: return
+        draft.value = null
         viewModelScope.launch { rules.delete(id) }
     }
 
     fun dismissMessage() = message.update { null }
+
+    private fun waiting(n: Int) = if (n == 1) "1 waiting payment" else "$n waiting payments"
 }
 
 @Composable
 fun CategoryRulesRoute(onBack: () -> Unit, viewModel: CategoryRulesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    CategoryRulesScreen(state, onBack, viewModel::startAdd, viewModel::delete)
-    state.draft?.let { d -> AddRuleDialog(d, state.categories, state.accounts, viewModel::edit, viewModel::save, viewModel::cancel) }
+    val d = state.draft
+    if (d == null) {
+        CategoryRulesScreen(state, onBack, viewModel::startAdd, viewModel::open, viewModel::setEnabled)
+    } else {
+        BackHandler(onBack = viewModel::cancel)
+        RuleEditor(
+            d, state.categories, state.accounts,
+            RuleEditorActions(viewModel::edit, viewModel::editCondition, viewModel::addCondition, viewModel::removeCondition, viewModel::save, viewModel::cancel, viewModel::delete),
+        )
+    }
     state.message?.let { msg ->
         AlertDialog(
             onDismissRequest = viewModel::dismissMessage,
@@ -159,23 +257,46 @@ fun CategoryRulesRoute(onBack: () -> Unit, viewModel: CategoryRulesViewModel = h
     }
 }
 
-fun describe(rule: CategoryRule, accountNames: Map<Long, String>): String = when (rule.type) {
-    CategoryRuleType.MERCHANT -> "Shop name contains \"${rule.merchantText}\""
-    CategoryRuleType.AMOUNT -> buildString {
-        append(if (rule.direction == Direction.OUT) "Exactly ${formatLkr(rule.amountCents ?: 0)} out" else "Exactly ${formatLkr(rule.amountCents ?: 0)} in")
-        rule.accountId?.let(accountNames::get)?.let { append(if (rule.direction == Direction.OUT) " of $it" else " to $it") }
-    }
+private fun opSymbol(op: RuleOp) = when (op) {
+    RuleOp.EQ, RuleOp.IS -> "="
+    RuleOp.GT -> ">"
+    RuleOp.GTE -> "≥"
+    RuleOp.LT -> "<"
+    RuleOp.LTE -> "≤"
+    RuleOp.BETWEEN -> "between"
+    RuleOp.CONTAINS -> "contains"
 }
 
+fun describe(c: RuleCondition, accountNames: Map<Long, String>): String = when (c.field) {
+    RuleField.AMOUNT -> if (c.op == RuleOp.BETWEEN) "amount ${formatMoney(c.number ?: 0)} to ${formatMoney(c.number2 ?: 0)}" else "amount ${opSymbol(c.op)} ${formatMoney(c.number ?: 0)}"
+    RuleField.DAY_OF_MONTH -> if (c.op == RuleOp.BETWEEN) "day ${c.number} to ${c.number2}" else "day ${opSymbol(c.op)} ${c.number}"
+    RuleField.ACCOUNT -> "account is ${c.number?.let(accountNames::get) ?: "a removed account"}"
+    RuleField.SMS_TEXT -> "SMS has \"${c.text}\""
+    RuleField.SHOP -> "shop has \"${c.text}\""
+}
+
+fun describe(rule: CategoryRule, accountNames: Map<Long, String>): String =
+    if (rule.conditions.isEmpty()) {
+        "Every payment"
+    } else {
+        rule.conditions.joinToString(if (rule.matchAll) " and " else " or ") { describe(it, accountNames) }.replaceFirstChar { it.uppercase() }
+    }
+
 @Composable
-fun CategoryRulesScreen(state: CategoryRulesState, onBack: () -> Unit, onAdd: () -> Unit, onDelete: (Long) -> Unit) {
+fun CategoryRulesScreen(
+    state: CategoryRulesState,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onOpen: (CategoryRule) -> Unit,
+    onEnabled: (CategoryRule, Boolean) -> Unit,
+) {
     val categoryById = state.categories.associateBy { it.id }
     val accountNames = state.accounts.associate { it.id to it.name }
     SheetScaffold(header = { BalanzTopBar("Category rules", onBack = onBack) }) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                 Text(
-                    "Payments that match a rule get their category and are confirmed straight away. A bank rule's own default category always wins.",
+                    "Rules file payments into a category and confirm them. They run top to bottom and the first that fits wins. A bank rule's own category always comes first.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Balanz.colors.muted,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
@@ -189,10 +310,11 @@ fun CategoryRulesScreen(state: CategoryRulesState, onBack: () -> Unit, onAdd: ()
                             val category = categoryById[rule.categoryId]
                             val tint = category?.let { parseHex(it.colorHex) } ?: Balanz.colors.muted
                             ListRow(
-                                category?.name ?: "Deleted category",
-                                subtitle = describe(rule, accountNames),
+                                rule.name,
+                                subtitle = describe(rule, accountNames) + " → " + (category?.name ?: "deleted category"),
                                 leading = { IconBadge(BalanzIcons.category(category?.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
-                                trailing = { CircleIconButton(Icons.Outlined.DeleteOutline, "Delete rule", { onDelete(rule.id) }, tint = Balanz.colors.expense) },
+                                trailing = { Switch(rule.enabled, { onEnabled(rule, it) }) },
+                                onClick = { onOpen(rule) },
                             )
                         }
                     }
@@ -203,68 +325,167 @@ fun CategoryRulesScreen(state: CategoryRulesState, onBack: () -> Unit, onAdd: ()
     }
 }
 
+class RuleEditorActions(
+    val edit: ((RuleDraft) -> RuleDraft) -> Unit = {},
+    val condition: (Int, (ConditionDraft) -> ConditionDraft) -> Unit = { _, _ -> },
+    val addCondition: () -> Unit = {},
+    val removeCondition: (Int) -> Unit = {},
+    val save: () -> Unit = {},
+    val cancel: () -> Unit = {},
+    val delete: () -> Unit = {},
+)
+
+private val fieldLabels = listOf(
+    RuleField.AMOUNT to "Amount",
+    RuleField.ACCOUNT to "Account",
+    RuleField.DAY_OF_MONTH to "Day of month",
+    RuleField.SMS_TEXT to "SMS text",
+    RuleField.SHOP to "Shop name",
+)
+
+private val compareOps = listOf(RuleOp.EQ, RuleOp.GT, RuleOp.GTE, RuleOp.LT, RuleOp.LTE, RuleOp.BETWEEN)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddRuleDialog(
-    d: RuleDraft,
-    categories: List<Category>,
-    accounts: List<Account>,
-    edit: ((RuleDraft) -> RuleDraft) -> Unit,
-    onSave: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val kind = if (d.direction == Direction.OUT) CategoryKind.EXPENSE else CategoryKind.INCOME
-    AlertDialog(
-        onDismissRequest = onCancel,
-        containerColor = Color.White,
-        title = { Text("New category rule") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                SegmentedToggle(listOf("Exact amount", "Shop name"), d.type.ordinal, { i -> edit { it.copy(type = CategoryRuleType.entries[i]) } })
-                Spacer(Modifier.height(10.dp))
+fun RuleEditor(d: RuleDraft, categories: List<Category>, accounts: List<Account>, actions: RuleEditorActions) {
+    SheetScaffold(
+        header = {
+            BalanzTopBar(
+                if (d.id == null) "New rule" else "Edit rule",
+                onBack = actions.cancel,
+                actions = { if (d.id != null) CircleIconButton(Icons.Outlined.DeleteOutline, "Delete rule", actions.delete, tint = Balanz.colors.expense) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize().imePadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                BalanzTextField(
+                    d.name, { t -> actions.edit { it.copy(name = t) } }, "Rule name",
+                    placeholder = "Rent at the start of the month",
+                    isError = d.showErrors && d.nameError,
+                    supporting = if (d.showErrors && d.nameError) "Give the rule a name" else null,
+                )
+                Spacer(Modifier.height(14.dp))
                 // a category only fits one side so switching sides drops it
-                SegmentedToggle(listOf("Money out", "Money in"), if (d.direction == Direction.OUT) 0 else 1, { i ->
-                    edit { it.copy(direction = if (i == 0) Direction.OUT else Direction.IN, categoryId = null) }
+                SegmentedToggle(listOf("Money out", "Money in"), if (d.kind == CategoryKind.EXPENSE) 0 else 1, { i ->
+                    actions.edit { it.copy(kind = if (i == 0) CategoryKind.EXPENSE else CategoryKind.INCOME, categoryId = null) }
                 })
-                Spacer(Modifier.height(12.dp))
-                if (d.type == CategoryRuleType.MERCHANT) {
-                    BalanzTextField(
-                        d.text, { t -> edit { it.copy(text = t) } }, "Shop name contains",
-                        placeholder = "KEELLS",
-                        isError = d.showErrors && d.textError,
-                        supporting = if (d.showErrors && d.textError) "Use at least ${CategoryRuleMatcher.MIN_MERCHANT_CHARS} letters" else null,
-                    )
-                } else {
-                    BalanzTextField(
-                        d.amount, { t -> edit { it.copy(amount = t) } }, "Exact amount",
-                        prefix = "LKR ",
-                        keyboardType = KeyboardType.Decimal,
-                        isError = d.showErrors && d.amountError,
-                        supporting = if (d.showErrors && d.amountError) "Enter an amount above zero" else null,
-                    )
+
+                SectionTitle("When")
+                SegmentedToggle(listOf("All of these", "Any of these"), if (d.matchAll) 0 else 1, { i -> actions.edit { it.copy(matchAll = i == 0) } })
+                d.conditions.forEachIndexed { i, c ->
                     Spacer(Modifier.height(10.dp))
-                    Text("Account", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SoftChip("Any", { edit { it.copy(accountId = null) } }, selected = d.accountId == null, accent = Balanz.colors.inkSecondary)
-                        accounts.forEach { a -> SoftChip(a.name, { edit { it.copy(accountId = a.id) } }, selected = d.accountId == a.id) }
-                    }
+                    ConditionCard(c, accounts, d.showErrors, { block -> actions.condition(i, block) }, { actions.removeCondition(i) })
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    if (d.showErrors && d.categoryError) "Pick a category" else "Category",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (d.showErrors && d.categoryError) Balanz.colors.expense else Balanz.colors.muted,
-                )
-                Spacer(Modifier.height(6.dp))
+                SoftChip("Add condition", actions.addCondition, icon = Icons.Rounded.Add)
+                if (d.conditions.isEmpty()) {
+                    Text(
+                        "With no conditions every ${if (d.kind == CategoryKind.EXPENSE) "payment out" else "payment in"} goes to this category.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Balanz.colors.warning,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                    )
+                }
+
+                SectionTitle(if (d.showErrors && d.categoryError) "File as (pick one)" else "File as")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    categories.filter { it.kind == kind && !it.isArchived }.forEach { c ->
-                        CategoryChip(c, { edit { it.copy(categoryId = c.id) } }, selected = d.categoryId == c.id)
+                    categories.filter { it.kind == d.kind && !it.isArchived }.forEach { c ->
+                        CategoryChip(c, { actions.edit { it.copy(categoryId = c.id) } }, selected = d.categoryId == c.id)
                     }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            PrimaryButton("Save rule", actions.save, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConditionCard(
+    c: ConditionDraft,
+    accounts: List<Account>,
+    showErrors: Boolean,
+    edit: ((ConditionDraft) -> ConditionDraft) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val error = showErrors && !c.valid
+    BalanzCard(contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("If", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, modifier = Modifier.weight(1f))
+            CircleIconButton(Icons.Rounded.Close, "Remove condition", onRemove, container = Balanz.colors.surfaceMuted, tint = Balanz.colors.inkSecondary)
+        }
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            fieldLabels.forEach { (field, label) ->
+                SoftChip(label, {
+                    edit {
+                        ConditionDraft(
+                            field = field,
+                            op = when (field) {
+                                RuleField.ACCOUNT -> RuleOp.IS
+                                RuleField.SMS_TEXT, RuleField.SHOP -> RuleOp.CONTAINS
+                                else -> RuleOp.EQ
+                            },
+                        )
+                    }
+                }, selected = c.field == field, accent = Balanz.colors.ink)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        when (c.field) {
+            RuleField.AMOUNT, RuleField.DAY_OF_MONTH -> {
+                val money = c.field == RuleField.AMOUNT
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    compareOps.forEach { op -> SoftChip(opSymbol(op), { edit { it.copy(op = op) } }, selected = c.op == op) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BalanzTextField(
+                        c.first, { t -> edit { it.copy(first = t) } }, if (money) "Amount" else "Day",
+                        modifier = Modifier.weight(1f),
+                        prefix = if (money) "LKR " else null,
+                        placeholder = if (money) null else "1 to 31",
+                        keyboardType = if (money) KeyboardType.Decimal else KeyboardType.Number,
+                        isError = error,
+                    )
+                    if (c.op == RuleOp.BETWEEN) {
+                        Text("and", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted, modifier = Modifier.padding(horizontal = 8.dp))
+                        BalanzTextField(
+                            c.second, { t -> edit { it.copy(second = t) } }, if (money) "Amount" else "Day",
+                            modifier = Modifier.weight(1f),
+                            prefix = if (money) "LKR " else null,
+                            keyboardType = if (money) KeyboardType.Decimal else KeyboardType.Number,
+                            isError = error,
+                        )
+                    }
+                }
+                if (error) {
+                    Text(
+                        if (money) "Enter an amount" else "Use a day from 1 to 31",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Balanz.colors.expense,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onSave) { Text("Add") } },
-        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
-    )
+            RuleField.ACCOUNT -> {
+                Text(if (error) "Pick an account" else "Is", style = MaterialTheme.typography.bodySmall, color = if (error) Balanz.colors.expense else Balanz.colors.muted)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    accounts.forEach { a -> SoftChip(a.name, { edit { it.copy(accountId = a.id) } }, icon = BalanzIcons.account(a.iconKey), selected = c.accountId == a.id) }
+                }
+            }
+            RuleField.SMS_TEXT, RuleField.SHOP -> {
+                BalanzTextField(
+                    c.text, { t -> edit { it.copy(text = t) } }, "Contains",
+                    modifier = Modifier.padding(end = 6.dp),
+                    placeholder = if (c.field == RuleField.SMS_TEXT) "POS/ATM" else "KEELLS",
+                    isError = error,
+                    supporting = if (error) "Use at least ${CategoryRuleMatcher.MIN_TEXT_CHARS} letters" else null,
+                )
+            }
+        }
+    }
 }

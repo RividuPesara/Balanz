@@ -1,31 +1,62 @@
 package com.balanz.core.domain
 
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.CategoryRule
-import com.balanz.core.model.CategoryRuleType
-import com.balanz.core.model.Direction
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
+import java.time.Instant
+import java.time.ZoneId
+
+data class ActiveRule(val rule: CategoryRule, val kind: CategoryKind)
 
 object CategoryRuleMatcher {
-    const val MIN_MERCHANT_CHARS = 3
+    const val MIN_TEXT_CHARS = 3
 
-    // exact amounts are more specific than merchant text so they are tried first
-    fun match(rules: List<CategoryRule>, txn: Transaction): CategoryRule? {
-        val direction = when (txn.type) {
-            TxnType.EXPENSE -> Direction.OUT
-            TxnType.INCOME -> Direction.IN
+    // rules run in the user's order and the first one that fits wins
+    fun match(rules: List<ActiveRule>, txn: Transaction, zone: ZoneId = ZoneId.systemDefault()): ActiveRule? {
+        val kind = when (txn.type) {
+            TxnType.EXPENSE -> CategoryKind.EXPENSE
+            TxnType.INCOME -> CategoryKind.INCOME
             else -> return null
         }
-        val candidates = rules.filter { it.direction == direction }
-        return candidates.firstOrNull { it.type == CategoryRuleType.AMOUNT && amountMatches(it, txn) }
-            ?: candidates.firstOrNull { it.type == CategoryRuleType.MERCHANT && merchantMatches(it, txn) }
+        return rules.firstOrNull { it.kind == kind && it.rule.enabled && matches(it.rule, txn, zone) }
     }
 
-    private fun amountMatches(rule: CategoryRule, txn: Transaction): Boolean =
-        rule.amountCents == txn.amountCents && (rule.accountId == null || rule.accountId == txn.accountId)
+    fun matches(rule: CategoryRule, txn: Transaction, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val usable = rule.conditions.filter(::isComplete)
+        if (usable.size != rule.conditions.size) return false
+        if (usable.isEmpty()) return true
+        val results = usable.map { holds(it, txn, zone) }
+        return if (rule.matchAll) results.all { it } else results.any { it }
+    }
 
-    private fun merchantMatches(rule: CategoryRule, txn: Transaction): Boolean {
-        val text = rule.merchantText?.trim()?.takeIf { it.length >= MIN_MERCHANT_CHARS } ?: return false
-        return txn.merchant?.contains(text, ignoreCase = true) == true
+    fun isComplete(c: RuleCondition): Boolean = when (c.field) {
+        RuleField.AMOUNT, RuleField.DAY_OF_MONTH -> c.number != null && (c.op != RuleOp.BETWEEN || c.number2 != null)
+        RuleField.ACCOUNT -> c.number != null
+        RuleField.SMS_TEXT, RuleField.SHOP -> (c.text?.trim()?.length ?: 0) >= MIN_TEXT_CHARS
+    }
+
+    private fun holds(c: RuleCondition, txn: Transaction, zone: ZoneId): Boolean = when (c.field) {
+        RuleField.AMOUNT -> compare(txn.amountCents, c)
+        RuleField.DAY_OF_MONTH -> compare(Instant.ofEpochMilli(txn.occurredAt).atZone(zone).dayOfMonth.toLong(), c)
+        RuleField.ACCOUNT -> txn.accountId == c.number
+        RuleField.SMS_TEXT -> txn.rawSms?.contains(c.text!!.trim(), ignoreCase = true) == true
+        RuleField.SHOP -> txn.merchant?.contains(c.text!!.trim(), ignoreCase = true) == true
+    }
+
+    private fun compare(value: Long, c: RuleCondition): Boolean {
+        val a = c.number ?: return false
+        return when (c.op) {
+            RuleOp.EQ, RuleOp.IS -> value == a
+            RuleOp.GT -> value > a
+            RuleOp.GTE -> value >= a
+            RuleOp.LT -> value < a
+            RuleOp.LTE -> value <= a
+            RuleOp.BETWEEN -> c.number2?.let { b -> value in minOf(a, b)..maxOf(a, b) } ?: false
+            RuleOp.CONTAINS -> false
+        }
     }
 }

@@ -1,10 +1,10 @@
 package com.balanz.core.database
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.balanz.core.model.CategoryKind
-import com.balanz.core.model.CategoryRuleType
 import com.balanz.core.model.Direction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -94,11 +94,17 @@ data class UnmatchedSmsEntity(
 @Entity(tableName = "category_rules", indices = [Index("categoryId")])
 data class CategoryRuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val type: CategoryRuleType,
-    val direction: Direction,
+    val name: String,
     val categoryId: Long,
-    val accountId: Long?,
-    val amountCents: Long?,
-    val merchantText: String?,
+    // conditions are a json list so new kinds of condition need no schema change
+    val conditions: String,
+    val matchAll: Boolean,
+    val enabled: Boolean,
+    val sortOrder: Int,
     val createdAt: Long,
+)
+
+data class ActiveCategoryRule(
+    @Embedded val rule: CategoryRuleEntity,
+    val kind: CategoryKind,
 )

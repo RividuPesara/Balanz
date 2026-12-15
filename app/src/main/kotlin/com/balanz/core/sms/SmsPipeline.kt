@@ -128,8 +128,8 @@ class SmsPipeline @Inject constructor(
             smsHash = hash,
         )
         // a bank rule's own category wins and transfer prompts must stay pending for the user
-        val auto = if (rule.defaultCategoryId == null && !rule.askTransfer) CategoryRuleMatcher.match(categoryRules.all(), draft) else null
-        val filed = auto?.let { draft.copy(categoryId = it.categoryId, status = TxnStatus.CONFIRMED) } ?: draft
+        val auto = if (rule.defaultCategoryId == null && !rule.askTransfer) CategoryRuleMatcher.match(categoryRules.active(), draft) else null
+        val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = TxnStatus.CONFIRMED) } ?: draft
         val saved = filed.copy(id = transactions.insert(filed))
 
         if (canReconcile) accounts.updateBalance(account.id, balance, sms.sentAt)

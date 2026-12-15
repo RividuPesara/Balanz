@@ -104,7 +104,7 @@ fun InboxRoute(
             containerColor = Color.White,
             title = { Text("File this automatically?") },
             text = {
-                Text("You've filed ${formatLkr(sug.rule.amountCents ?: 0)} from ${sug.accountName} as ${sug.categoryName} before. Always do this for that exact amount?")
+                Text("You've filed ${formatLkr(sug.amountCents)} from ${sug.accountName} as ${sug.categoryName} before. Always do this for that exact amount?")
             },
             confirmButton = { TextButton(viewModel::acceptSuggestion) { Text("Always") } },
             dismissButton = { TextButton(viewModel::dismissSuggestion) { Text("Not now") } },

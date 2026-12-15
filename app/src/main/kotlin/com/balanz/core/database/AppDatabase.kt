@@ -5,7 +5,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 
-const val DB_VERSION = 2
+const val DB_VERSION = 3
 
 @Database(
     entities = [
@@ -30,6 +30,6 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "balanz.db"
-        val MANUAL_MIGRATIONS: Array<Migration> = arrayOf()
+        val MANUAL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_2_3)
     }
 }

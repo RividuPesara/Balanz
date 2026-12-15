@@ -39,7 +39,7 @@ data class TransferHint(val other: Transaction, val otherAccount: String, val ou
 
 data class PendingItem(val txn: Transaction, val account: Account?, val category: Category?, val transfer: TransferHint?)
 
-data class RuleSuggestion(val rule: CategoryRule, val categoryName: String, val accountName: String)
+data class RuleSuggestion(val rule: CategoryRule, val categoryName: String, val accountName: String, val amountCents: Long)
 
 data class InboxState(
     val loading: Boolean = true,
@@ -121,8 +121,8 @@ class InboxViewModel @Inject constructor(
             transactions.confirmCategory(txnId, category)
             val txn = transactions.get(txnId) ?: return@launch
             val rule = autoFiler.suggestion(txn, category.id) ?: return@launch
-            val account = rule.accountId?.let { accounts.get(it) } ?: return@launch
-            _suggestion.value = RuleSuggestion(rule, category.name, account.name)
+            val account = txn.accountId?.let { accounts.get(it) } ?: return@launch
+            _suggestion.value = RuleSuggestion(rule, category.name, account.name, txn.amountCents)
         }
     }
 

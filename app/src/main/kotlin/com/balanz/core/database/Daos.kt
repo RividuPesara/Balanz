@@ -206,11 +206,29 @@ interface CategoryRuleDao {
     @Insert
     suspend fun insert(rule: CategoryRuleEntity): Long
 
-    @Query("SELECT * FROM category_rules ORDER BY createdAt DESC")
+    @Update
+    suspend fun update(rule: CategoryRuleEntity)
+
+    @Query("SELECT * FROM category_rules ORDER BY sortOrder, id")
     fun observeAll(): Flow<List<CategoryRuleEntity>>
 
-    @Query("SELECT * FROM category_rules")
+    @Query("SELECT * FROM category_rules ORDER BY sortOrder, id")
     suspend fun getAll(): List<CategoryRuleEntity>
+
+    @Query("SELECT * FROM category_rules WHERE id = :id")
+    suspend fun get(id: Long): CategoryRuleEntity?
+
+    @Query(
+        "SELECT r.*, c.kind AS kind FROM category_rules r JOIN categories c ON c.id = r.categoryId " +
+            "WHERE r.enabled = 1 AND c.isArchived = 0 ORDER BY r.sortOrder, r.id",
+    )
+    suspend fun getActive(): List<ActiveCategoryRule>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM category_rules")
+    suspend fun nextSortOrder(): Int
+
+    @Query("UPDATE category_rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
 
     @Query("DELETE FROM category_rules WHERE id = :id")
     suspend fun delete(id: Long)

@@ -81,12 +81,12 @@ class InboxViewModelTest {
         vm.pickCategory(second, rent)
         val sug = withTimeout(5_000) { vm.suggestion.first { it != null } }!!
         assertEquals("Bank A", sug.accountName)
-        assertEquals(5_000_00L, sug.rule.amountCents)
+        assertEquals(5_000_00L, sug.amountCents)
 
         vm.acceptSuggestion()
         withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
         assertEquals(rent.id, graph.transactions.get(third)!!.categoryId)
-        assertNotNull(graph.categoryRules.all().singleOrNull())
+        assertNotNull(graph.categoryRules.all().singleOrNull { it.enabled })
     }
 
     @Test fun olderPaymentsCanBeClearedInOneGo() = runBlocking<Unit> {
