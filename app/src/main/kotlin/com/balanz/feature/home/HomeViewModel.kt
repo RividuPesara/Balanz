@@ -15,6 +15,7 @@ import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +45,7 @@ data class HomeState(
     val cycleDays: Int = 0,
     val budget: BudgetSummary? = null,
     val pendingCount: Int = 0,
+    val toReviewCount: Int = 0,
     val recent: List<Transaction> = emptyList(),
     val categories: Map<Long, Category> = emptyMap(),
 ) {
@@ -100,8 +102,10 @@ class HomeViewModel @Inject constructor(
     ) { (accountList, excluded, rollover), expenseCategories, w, pending, (latest, categoryById) ->
         val c = w.cycle
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
-        val now = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
-        val before = w.txns.filter { it.occurredAt < c.startMillis(zone) }
+        // unreviewed items stay out of the figures so a half seen transfer never shows as both in and out
+        val (confirmed, waiting) = w.txns.partition { it.status == TxnStatus.CONFIRMED }
+        val now = confirmed.filter { it.occurredAt >= c.startMillis(zone) }
+        val before = confirmed.filter { it.occurredAt < c.startMillis(zone) }
         val todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt()
         HomeState(
             loading = false,
@@ -114,8 +118,10 @@ class HomeViewModel @Inject constructor(
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
-            budget = BudgetCalculator.summarise(expenseCategories, now, before.takeIf { rollover }),
+            // left to spend matches the budget tab, which still counts what waits for review
+            budget = BudgetCalculator.summarise(expenseCategories, w.txns.filter { it.occurredAt >= c.startMillis(zone) }, w.txns.filter { it.occurredAt < c.startMillis(zone) }.takeIf { rollover }),
             pendingCount = pending,
+            toReviewCount = waiting.count { it.occurredAt >= c.startMillis(zone) },
             recent = latest,
             categories = categoryById,
         )

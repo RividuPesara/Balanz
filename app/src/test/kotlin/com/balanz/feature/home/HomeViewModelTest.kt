@@ -103,6 +103,18 @@ class HomeViewModelTest {
         assertEquals(10_000_00L, s.budget!!.totalBudgetCents)
     }
 
+    @Test fun itemsWaitingForReviewStayOutOfTheFigures() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        add(TxnType.EXPENSE, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
+        add(TxnType.INCOME, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.toReviewCount == 2 } }
+        assertEquals(0L, s.inCents)
+        assertEquals(1_000_00L, s.spentCents)
+        assertEquals(1_000_00f, s.cumulative.last())
+    }
+
     @Test fun balanceIsUnknownUntilAnAccountReportsOne() = runBlocking<Unit> {
         graph.addAccount("Cash", sender = null)
         val before = withTimeout(5_000) { vm.state.first { it.accounts.size == 1 } }
