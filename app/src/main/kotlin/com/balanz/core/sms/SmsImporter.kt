@@ -4,6 +4,7 @@ import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.domain.ImportPeriod
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -36,8 +37,8 @@ class SmsImporter @Inject constructor(
 ) {
     // silent on purpose so an import of years of sms never floods the shade
     // a period lets someone begin fresh instead of pulling in years of old payments
-    suspend fun import(period: ImportPeriod = ImportPeriod.ALL, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
-        val since = period.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault())
+    suspend fun import(period: ImportPeriod = ImportPeriod.ALL, from: LocalDate? = null, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
+        val since = period.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault(), from)
         val senders = accounts.activeSenders()
         val messages = try {
             inbox.messagesFrom(senders)
