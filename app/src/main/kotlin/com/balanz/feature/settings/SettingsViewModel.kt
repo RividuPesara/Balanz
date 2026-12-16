@@ -5,11 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.CsvExporter
 import com.balanz.core.data.SettingsRepo
+import com.balanz.core.domain.ImportPeriod
 import com.balanz.core.model.Settings
 import com.balanz.core.sms.ImportResult
+import com.balanz.core.sms.SmsImporter
 import com.balanz.core.sms.summary
 import com.balanz.core.ui.ImportState
-import com.balanz.core.sms.SmsImporter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,11 +40,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setCycleStartDay(day) }
     }
 
-    fun runImport() {
+    fun runImport(period: ImportPeriod) {
         if (_import.value is ImportState.Running) return
         _import.value = ImportState.Running(0, 0)
         viewModelScope.launch {
-            val result = importer.import { done, total -> _import.value = ImportState.Running(done, total) }
+            val result = importer.import(period) { done, total -> _import.value = ImportState.Running(done, total) }
             _import.value = ImportState.Finished(result is ImportResult.Done, result.summary())
         }
     }

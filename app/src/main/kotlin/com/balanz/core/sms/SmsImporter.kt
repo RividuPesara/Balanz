@@ -3,6 +3,8 @@ package com.balanz.core.sms
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
+import com.balanz.core.domain.ImportPeriod
+import java.time.ZoneId
 import javax.inject.Inject
 
 sealed interface ImportResult {
@@ -33,7 +35,9 @@ class SmsImporter @Inject constructor(
     private val clock: Clock,
 ) {
     // silent on purpose so an import of years of sms never floods the shade
-    suspend fun import(onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
+    // a period lets someone begin fresh instead of pulling in years of old payments
+    suspend fun import(period: ImportPeriod = ImportPeriod.ALL, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
+        val since = period.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault())
         val senders = accounts.activeSenders()
         val messages = try {
             inbox.messagesFrom(senders)
@@ -42,7 +46,7 @@ class SmsImporter @Inject constructor(
         }
 
         // oldest first so balances move forward and gaps reconcile in order
-        val sorted = messages.sortedBy { it.sentAt }
+        val sorted = messages.filter { since == null || it.sentAt >= since }.sortedBy { it.sentAt }
         val engine = pipeline.buildEngine()
         var recorded = 0
         var unmatched = 0

@@ -45,6 +45,7 @@ import com.balanz.feature.inbox.InboxRoute
 import com.balanz.feature.inbox.InboxTab
 import com.balanz.feature.rules.navigation.RULES_ROUTE
 import com.balanz.feature.rules.navigation.navigateToRuleEditor
+import com.balanz.feature.rules.navigation.navigateToSenderAnalysis
 import com.balanz.feature.rules.navigation.rulesScreens
 import com.balanz.feature.settings.navigation.ACCOUNTS_ROUTE
 import com.balanz.feature.settings.navigation.SETTINGS_ROUTE
@@ -115,6 +116,7 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
                     onOpen = { navController.navigate("$TXN?txnId=$it") },
                     onBack = navController::popBackStack,
                     onAddAccount = navController::navigateToNewAccount,
+                    onAnalyse = navController::navigateToSenderAnalysis,
                 )
             }
             composable(BUDGET) {

@@ -7,6 +7,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.balanz.feature.rules.RuleEditorRoute
+import com.balanz.feature.rules.SenderAnalysisRoute
+import com.balanz.feature.rules.SenderAnalysisViewModel
 import com.balanz.feature.rules.RuleEditorViewModel.Companion.RULE_ID_ARG
 import com.balanz.feature.rules.RuleEditorViewModel.Companion.SAMPLE_ARG
 import com.balanz.feature.rules.RuleEditorViewModel.Companion.SENDER_ARG
@@ -16,6 +18,10 @@ import com.balanz.feature.rules.RulesRoute
 
 const val RULES_ROUTE = "rules"
 private const val TESTER_ROUTE = "rules/tester"
+private const val ANALYSIS_ROUTE = "rules/analyse?${SenderAnalysisViewModel.SENDER_ARG}={${SenderAnalysisViewModel.SENDER_ARG}}"
+
+fun NavController.navigateToSenderAnalysis(sender: String) =
+    navigate("rules/analyse?${SenderAnalysisViewModel.SENDER_ARG}=${Uri.encode(sender)}")
 private const val EDITOR_ROUTE =
     "rules/edit?$RULE_ID_ARG={$RULE_ID_ARG}&$UNMATCHED_ID_ARG={$UNMATCHED_ID_ARG}&$SENDER_ARG={$SENDER_ARG}&$SAMPLE_ARG={$SAMPLE_ARG}"
 
@@ -44,6 +50,15 @@ fun NavGraphBuilder.rulesScreens(navController: NavController) {
         ),
     ) {
         RuleEditorRoute(onDone = navController::popBackStack)
+    }
+    composable(
+        ANALYSIS_ROUTE,
+        arguments = listOf(navArgument(SenderAnalysisViewModel.SENDER_ARG) { type = NavType.StringType; defaultValue = "" }),
+    ) {
+        SenderAnalysisRoute(
+            onBack = navController::popBackStack,
+            onTeach = { sender, body -> navController.navigateToRuleEditor(sender = sender, sample = body) },
+        )
     }
     composable(TESTER_ROUTE) {
         RuleTesterRoute(

@@ -1,0 +1,68 @@
+package com.balanz.feature.rules
+
+import androidx.lifecycle.SavedStateHandle
+import com.balanz.core.model.Direction
+import com.balanz.core.model.SenderCount
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.rules.RulePacks
+import com.balanz.core.sms.InboxSms
+import com.balanz.core.sms.PastSms
+import com.balanz.core.sms.SmsInbox
+import com.balanz.core.sms.TestGraph
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class SenderAnalysisViewModelTest {
+
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val graph by lazy { TestGraph(tmp.root) }
+    private var messages = emptyList<InboxSms>()
+    private val inbox = object : SmsInbox {
+        override suspend fun senderCounts() = emptyList<SenderCount>()
+        override suspend fun messagesFrom(senders: Collection<String>) = messages
+    }
+
+    @After fun tearDown() = graph.close()
+
+    private fun vm() = SenderAnalysisViewModel(SavedStateHandle(mapOf(SenderAnalysisViewModel.SENDER_ARG to "BOC")), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline)
+
+    private fun debit(a: String, b: String) = "Loan installment of LKR $a recovered from your account no 001XXXXXX487 today. Account Balance - Rs. $b"
+
+    @Test fun groupsWhatNoRuleReadsAndAddsRulesThatReadTheWaitingMessages() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(RulePacks.boc())
+        val pos = "POS/ATM Transaction Rs 10.00 From A/C No XXXXXXXXXX487. Balance available Rs 90.00 - Thank you for banking with BOC"
+        graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", debit("1,000.00", "5,000.00"), 10_000, 10_000))
+        graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", debit("2,000.00", "3,000.00"), 20_000, 20_000))
+        messages = listOf(InboxSms("BOC", pos, 5_000, 5_000))
+
+        val vm = vm()
+        val s = withTimeout(5_000) { vm.state.first { !it.loading } }
+        assertEquals(3, s.read)
+        assertEquals(1, s.covered)
+        val row = s.rows.single()
+        assertEquals(Direction.OUT, row.direction)
+        assertTrue(row.selected)
+
+        vm.create()
+        val done = withTimeout(5_000) { vm.state.first { it.result != null } }
+        assertTrue(done.result!!.contains("2 waiting messages"))
+        val added = graph.transactions.all().filter { it.amountCents in setOf(1_000_00L, 2_000_00L) }
+        assertEquals(2, added.size)
+        assertTrue(added.all { it.status == TxnStatus.PENDING })
+        assertTrue(graph.unmatched.forSenderOldestFirst("BOC").isEmpty())
+    }
+}
