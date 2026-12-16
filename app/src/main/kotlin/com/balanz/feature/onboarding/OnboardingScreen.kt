@@ -4,17 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,22 +20,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -51,11 +49,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -84,11 +83,13 @@ import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
+import com.balanz.core.domain.ImportPeriod
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.ui.AccountForm
 import com.balanz.core.ui.BalanzPermissions
 import com.balanz.core.ui.DayOfMonthPicker
+import com.balanz.core.ui.ImportPeriodPicker
 import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.SenderScan
@@ -96,6 +97,7 @@ import com.balanz.core.ui.SenderSheet
 import com.balanz.core.ui.accountSubtitle
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
+import kotlinx.coroutines.delay
 
 @Composable
 fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
@@ -114,7 +116,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, viewModel::next)
             OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, viewModel::next)
             OnboardingStep.CYCLE -> CycleStep(state.cycleDay, viewModel::setCycleDay, viewModel::saveCycleDay)
-            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, viewModel::runImport, viewModel::finish)
+            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
         }
     }
 
@@ -390,7 +392,14 @@ private fun CycleStep(day: Int, onDay: (Int) -> Unit, onSave: () -> Unit) {
 }
 
 @Composable
-private fun ImportStep(accounts: List<Account>, import: ImportState, onImport: () -> Unit, onFinish: () -> Unit) {
+private fun ImportStep(
+    accounts: List<Account>,
+    import: ImportState,
+    period: ImportPeriod,
+    onPeriod: (ImportPeriod) -> Unit,
+    onImport: () -> Unit,
+    onFinish: () -> Unit,
+) {
     val context = LocalContext.current
     val canRead = remember { BalanzPermissions.canReadSms(context) }
     val hasSenders = accounts.any { it.sender != null }
@@ -407,11 +416,13 @@ private fun ImportStep(accounts: List<Account>, import: ImportState, onImport: (
     when (import) {
         ImportState.Idle -> StepScaffold(
             "Import past messages",
-            "Balanz can read the bank SMS already on this phone so your history is not empty. Unknown formats wait in the inbox for you to teach.",
+            "Balanz can read the bank SMS already on this phone so your history is not empty. Pick how far back to go, or start fresh from this cycle.",
             "Import",
             onImport,
             secondary = "Skip" to onFinish,
-        )
+        ) {
+            ImportPeriodPicker(period, onPeriod)
+        }
         is ImportState.Running -> StepScaffold("Reading your SMS", "This runs once and can take a minute.", "Importing", {}, primaryEnabled = false) {
             BalanzCard { ImportProgress(import) }
         }

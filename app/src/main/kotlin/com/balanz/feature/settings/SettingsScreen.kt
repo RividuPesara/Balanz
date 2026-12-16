@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,13 +49,15 @@ import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
-import com.balanz.core.designsystem.component.ToggleRow
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatTile
+import com.balanz.core.designsystem.component.ToggleRow
 import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.domain.ImportPeriod
 import com.balanz.core.model.Settings
 import com.balanz.core.ui.BalanzPermissions
 import com.balanz.core.ui.DayOfMonthPicker
+import com.balanz.core.ui.ImportPeriodPicker
 import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.cycleDayHint
@@ -75,7 +78,9 @@ fun SettingsRoute(
     val import by viewModel.import.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var askCycle by remember { mutableStateOf(false) }
-    val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport() }
+    var askPeriod by remember { mutableStateOf(false) }
+    var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
+    val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport(period) }
     val exportMessage by viewModel.exportMessage.collectAsStateWithLifecycle()
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(viewModel::exportCsv) }
 
@@ -87,9 +92,7 @@ fun SettingsRoute(
         onCycle = { askCycle = true },
         onBlockList = onBlockList,
         onRules = onRules,
-        onImport = {
-            if (BalanzPermissions.canReadSms(context)) viewModel.runImport() else launcher.launch(BalanzPermissions.sms.toTypedArray())
-        },
+        onImport = { askPeriod = true },
         onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
         onCategoryRules = onCategoryRules,
         onRollover = viewModel::setRollover,
@@ -97,6 +100,31 @@ fun SettingsRoute(
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
     ImportDialog(import, viewModel::dismissImport)
+    if (askPeriod) {
+        AlertDialog(
+            onDismissRequest = { askPeriod = false },
+            containerColor = Color.White,
+            title = { Text("Import messages from") },
+            text = {
+                Column {
+                    Text(
+                        "Older messages are left out, so you can start fresh. Payments already in Balanz are skipped.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Balanz.colors.muted,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    ImportPeriodPicker(period, { period = it })
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    askPeriod = false
+                    if (BalanzPermissions.canReadSms(context)) viewModel.runImport(period) else launcher.launch(BalanzPermissions.sms.toTypedArray())
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton({ askPeriod = false }) { Text("Cancel") } },
+        )
+    }
     exportMessage?.let { msg ->
         AlertDialog(
             onDismissRequest = viewModel::dismissExport,

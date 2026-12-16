@@ -58,6 +58,23 @@ class SmsImporterTest {
         assertTrue(graph.transactions.observeRecent(10).first().none { it.type == TxnType.UNKNOWN_IN || it.type == TxnType.UNKNOWN_OUT })
     }
 
+    @Test fun periodLeavesOlderMessagesOut() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(RulePacks.boc())
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(d: java.time.LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(java.time.LocalDate.of(2026, 12, 16))
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "1,900.00"), date = at(java.time.LocalDate.of(2026, 1, 5)), dateSent = 0),
+            InboxSms("BOC", card("100.00", "1,800.00"), date = at(java.time.LocalDate.of(2026, 11, 20)), dateSent = 0),
+            InboxSms("BOC", card("100.00", "1,700.00"), date = at(java.time.LocalDate.of(2026, 12, 3)), dateSent = 0),
+        )
+        assertEquals(2, (importer.import(com.balanz.core.domain.ImportPeriod.MONTH) as ImportResult.Done).read)
+        graph.settings.setCycleStartDay(1)
+        assertEquals(1, (importer.import(com.balanz.core.domain.ImportPeriod.CYCLE) as ImportResult.Done).read)
+        assertEquals(3, (importer.import(com.balanz.core.domain.ImportPeriod.ALL) as ImportResult.Done).read)
+    }
+
     @Test fun rerunSkipsEverythingAlreadyStored() = runBlocking<Unit> {
         graph.addAccount("BOC Main", "BOC", "487")
         graph.rules.addPack(RulePacks.boc())

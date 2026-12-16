@@ -6,6 +6,7 @@ import com.balanz.core.common.toCents
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.SettingsRepo
+import com.balanz.core.domain.ImportPeriod
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
@@ -13,8 +14,8 @@ import com.balanz.core.sms.ImportResult
 import com.balanz.core.sms.PackOffer
 import com.balanz.core.sms.PackOffers
 import com.balanz.core.sms.SmsImporter
-import com.balanz.core.sms.summary
 import com.balanz.core.sms.SmsInbox
+import com.balanz.core.sms.summary
 import com.balanz.core.ui.AccountDraft
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.SenderScan
@@ -43,6 +44,7 @@ data class OnboardingState(
     val budgets: Map<Long, String> = emptyMap(),
     val cycleDay: Int = 1,
     val import: ImportState = ImportState.Idle,
+    val importPeriod: ImportPeriod = ImportPeriod.DEFAULT,
 )
 
 @HiltViewModel
@@ -158,11 +160,13 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
+    fun setImportPeriod(period: ImportPeriod) = _state.update { it.copy(importPeriod = period) }
+
     fun runImport() {
         if (_state.value.import is ImportState.Running) return
         _state.update { it.copy(import = ImportState.Running(0, 0)) }
         viewModelScope.launch {
-            val result = importer.import { done, total -> _state.update { it.copy(import = ImportState.Running(done, total)) } }
+            val result = importer.import(_state.value.importPeriod) { done, total -> _state.update { it.copy(import = ImportState.Running(done, total)) } }
             _state.update { it.copy(import = ImportState.Finished(result is ImportResult.Done, result.summary())) }
         }
     }
