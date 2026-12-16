@@ -80,7 +80,8 @@ fun SettingsRoute(
     var askCycle by remember { mutableStateOf(false) }
     var askPeriod by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
-    val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport(period) }
+    var from by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport(period, from) }
     val exportMessage by viewModel.exportMessage.collectAsStateWithLifecycle()
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(viewModel::exportCsv) }
 
@@ -113,13 +114,13 @@ fun SettingsRoute(
                         color = Balanz.colors.muted,
                     )
                     Spacer(Modifier.height(14.dp))
-                    ImportPeriodPicker(period, { period = it })
+                    ImportPeriodPicker(period, from, { p, d -> period = p; from = d })
                 }
             },
             confirmButton = {
                 TextButton({
                     askPeriod = false
-                    if (BalanzPermissions.canReadSms(context)) viewModel.runImport(period) else launcher.launch(BalanzPermissions.sms.toTypedArray())
+                    if (BalanzPermissions.canReadSms(context)) viewModel.runImport(period, from) else launcher.launch(BalanzPermissions.sms.toTypedArray())
                 }) { Text("Import") }
             },
             dismissButton = { TextButton({ askPeriod = false }) { Text("Cancel") } },

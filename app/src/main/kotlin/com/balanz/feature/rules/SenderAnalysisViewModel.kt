@@ -59,8 +59,11 @@ class SenderAnalysisViewModel @Inject constructor(
     private suspend fun analyse() {
         val messages = past.load(listOf(sender)).map { it.body }
         val engine = pipeline.buildEngine()
-        val loose = messages.filter { engine.evaluate(sender, it) is RuleResult.NoMatch }
-        val types = withContext(Dispatchers.Default) { TemplateMiner.mine(loose) }
+        // a big inbox takes a while to match, so it stays off the main thread with the mining
+        val (loose, types) = withContext(Dispatchers.Default) {
+            val loose = messages.filter { engine.evaluate(sender, it) is RuleResult.NoMatch }
+            loose to TemplateMiner.mine(loose)
+        }
         _state.update {
             it.copy(
                 loading = false,

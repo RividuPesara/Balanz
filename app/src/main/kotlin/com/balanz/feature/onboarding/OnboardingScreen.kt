@@ -98,6 +98,7 @@ import com.balanz.core.ui.accountSubtitle
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 @Composable
 fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
@@ -116,7 +117,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, viewModel::next)
             OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, viewModel::next)
             OnboardingStep.CYCLE -> CycleStep(state.cycleDay, viewModel::setCycleDay, viewModel::saveCycleDay)
-            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
+            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
         }
     }
 
@@ -396,7 +397,8 @@ private fun ImportStep(
     accounts: List<Account>,
     import: ImportState,
     period: ImportPeriod,
-    onPeriod: (ImportPeriod) -> Unit,
+    from: LocalDate?,
+    onPeriod: (ImportPeriod, LocalDate?) -> Unit,
     onImport: () -> Unit,
     onFinish: () -> Unit,
 ) {
@@ -421,7 +423,7 @@ private fun ImportStep(
             onImport,
             secondary = "Skip" to onFinish,
         ) {
-            ImportPeriodPicker(period, onPeriod)
+            ImportPeriodPicker(period, from, onPeriod)
         }
         is ImportState.Running -> StepScaffold("Reading your SMS", "This runs once and can take a minute.", "Importing", {}, primaryEnabled = false) {
             BalanzCard { ImportProgress(import) }

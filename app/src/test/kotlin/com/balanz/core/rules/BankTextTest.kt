@@ -14,6 +14,7 @@ class BankTextTest {
         assertFalse(BankText.looksLikeBank("Mega sale, get Rs 500 off your next order"))
         assertFalse(BankText.looksLikeBank("Your OTP is 482913"))
         assertFalse(BankText.looksLikeBank("Paid Rs 500.00 for the bread"))
+        assertFalse(BankText.looksLikeBank("Payment of Rs 2,000.00 from A/C No XXXXXXXXXX487 was declined"))
     }
 
     @Test fun accountDigitsComeFromMaskedOrSpelledOutNumbers() {

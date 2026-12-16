@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 @HiltViewModel
@@ -40,11 +41,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setCycleStartDay(day) }
     }
 
-    fun runImport(period: ImportPeriod) {
+    fun runImport(period: ImportPeriod, from: LocalDate? = null) {
         if (_import.value is ImportState.Running) return
         _import.value = ImportState.Running(0, 0)
         viewModelScope.launch {
-            val result = importer.import(period) { done, total -> _import.value = ImportState.Running(done, total) }
+            val result = importer.import(period, from) { done, total -> _import.value = ImportState.Running(done, total) }
             _import.value = ImportState.Finished(result is ImportResult.Done, result.summary())
         }
     }

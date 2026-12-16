@@ -3,16 +3,57 @@ package com.balanz.core.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.domain.ImportPeriod
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+private val pickedDay = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ImportPeriodPicker(selected: ImportPeriod, onSelect: (ImportPeriod) -> Unit, modifier: Modifier = Modifier) {
+fun ImportPeriodPicker(selected: ImportPeriod, from: LocalDate?, onSelect: (ImportPeriod, LocalDate?) -> Unit, modifier: Modifier = Modifier) {
+    var pickDate by remember { mutableStateOf(false) }
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ImportPeriod.entries.forEach { p -> SoftChip(p.label, { onSelect(p) }, selected = p == selected) }
+        ImportPeriod.entries.filter { it != ImportPeriod.DATE }.forEach { p -> SoftChip(p.label, { onSelect(p, null) }, selected = p == selected) }
+        val picked = selected == ImportPeriod.DATE && from != null
+        SoftChip(if (picked) "From ${from?.format(pickedDay)}" else ImportPeriod.DATE.label, { pickDate = true }, selected = picked)
     }
+    if (pickDate) ImportDateDialog(from ?: LocalDate.now().minusMonths(1), { onSelect(ImportPeriod.DATE, it); pickDate = false }, { pickDate = false })
+}
+
+// the material picker works in utc midnight so the date is converted at the edges, and nothing after today can be picked
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImportDateDialog(current: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val today = remember { LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = current.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton({ picker.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } ?: onDismiss() }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    ) { DatePicker(picker) }
 }
