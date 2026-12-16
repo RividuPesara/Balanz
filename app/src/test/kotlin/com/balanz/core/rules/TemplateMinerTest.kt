@@ -64,6 +64,29 @@ class TemplateMinerTest {
         assertTrue(engineFor(listOf(t)).evaluate("BOC", pos("5,000.00", "7.00")) is RuleResult.Matched)
     }
 
+    @Test fun declinedAndReminderMessagesAreDraftedAsIgnore() {
+        val declined = TemplateMiner.mine(listOf("Transaction of Rs 2,500.00 from A/C No XXXXXXXXXX487 was declined", "Transaction of Rs 90.00 from A/C No XXXXXXXXXX487 was declined"))
+        assertEquals(Direction.IGNORE, declined.single().direction)
+        val reminder = TemplateMiner.mine(listOf("Your bill of Rs 3,450.00 is due on 20/12/2026. Please pay to avoid disconnection"))
+        assertEquals(Direction.IGNORE, reminder.single().direction)
+    }
+
+    @Test fun aLooseCreditWordIsNotMoneyIn() {
+        val t = TemplateMiner.mine(listOf("Your credit limit is now Rs 5,000.00 on number 0771234567 from today")).single()
+        assertEquals(Direction.IGNORE, t.direction)
+    }
+
+    @Test fun aBillerReceiptIsMoneyOut() {
+        val t = TemplateMiner.mine(listOf("We have received your payment of Rs 3,450.00 for account 0771234567. Thank you")).single()
+        assertEquals(Direction.OUT, t.direction)
+    }
+
+    @Test fun aBalanceYouArePayingIsTheAmountNotTheAccountBalance() {
+        val t = TemplateMiner.mine(listOf("Thank you. Kindly settle the remaining balance of Rs 1,500.00 on your account 0771234567")).single()
+        assertTrue(t.template, "{amount}" in t.template)
+        assertTrue(t.template, "{balance}" !in t.template)
+    }
+
     @Test fun anUnlabelledSecondAmountIsFlagged() {
         val t = TemplateMiner.mine(listOf("Paid Rs 100.00 plus Rs 5.00 at the counter today for you")).single()
         assertEquals(MinedType.Problem.MANY_AMOUNTS, t.problem)
