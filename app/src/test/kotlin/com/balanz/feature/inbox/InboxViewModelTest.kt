@@ -64,7 +64,8 @@ class InboxViewModelTest {
         val ids = listOf(1L, 31L, 61L).map { d ->
             graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 45_000_00, status = if (d == 61L) TxnStatus.PENDING else TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = d * day))
         }
-        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() } }
+        // categories are seeded on their own, so wait for them as well as the card
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() && it.expense.any { c -> c.iconKey == "rent" } } }
         val rent = s.expense.first { it.iconKey == "rent" }
 
         vm.fileRecurring(s.recurring.single(), rent)
