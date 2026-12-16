@@ -120,8 +120,9 @@ fun SpendLineChart(
     days: Int,
     modifier: Modifier = Modifier,
     description: String = "",
+    lineColor: Color = Balanz.colors.primary,
 ) {
-    val line = Balanz.colors.primary
+    val line = lineColor
     val ghost = Balanz.colors.muted.copy(alpha = 0.6f)
     val grid = Balanz.colors.divider
     Canvas(modifier.semantics { contentDescription = description }) {

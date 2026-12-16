@@ -71,7 +71,7 @@ data class BudgetState(
     val countedAccounts: Int get() = accounts.count { it.id !in excludedAccounts }
 
     val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
-    val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents }
+    val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents } + summary.archivedSpentCents
 
     // what can still be spent each day so the budget lasts to the end of the cycle
     val perDayCents: Long? get() {

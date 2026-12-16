@@ -32,19 +32,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -53,18 +55,19 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.common.formatLkr
+import com.balanz.core.designsystem.component.ArchivedRow
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.CardShape
-import com.balanz.core.designsystem.component.RowDivider
-import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.QuietButton
+import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SegmentedToggle
+import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
@@ -105,6 +108,7 @@ fun CategoriesScreen(
     onReorder: (List<Long>) -> Unit,
     onNew: () -> Unit,
     onEdit: (Category) -> Unit,
+    startShowingArchived: Boolean = false,
 ) {
     // local copy so rows move instantly while dragging and the database is written once on drop
     var rows by remember { mutableStateOf(state.active) }
@@ -116,6 +120,7 @@ fun CategoriesScreen(
         if (fromIndex >= 0 && toIndex >= 0) rows = rows.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
     }
 
+    var showArchived by rememberSaveable { mutableStateOf(startShowingArchived) }
     SheetScaffold(header = { BalanzTopBar("Categories", onBack = onBack) }) {
         Column(Modifier.fillMaxSize()) {
             SegmentedToggle(
@@ -171,9 +176,11 @@ fun CategoriesScreen(
                     }
                 }
                 if (state.archived.isNotEmpty()) {
-                    item(key = "archived-title") { SectionTitle("Archived") }
+                    item(key = "archived-title") { ArchivedRow(state.archived.size, showArchived) { showArchived = !showArchived } }
+                }
+                if (showArchived && state.archived.isNotEmpty()) {
                     item(key = "archived") {
-                        BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                        BalanzCard(contentPadding = PaddingValues(0.dp), modifier = Modifier.alpha(0.6f)) {
                             state.archived.forEachIndexed { i, category ->
                                 if (i > 0) RowDivider()
                                 ListRow(category.name, subtitle = "Hidden from the inbox", leading = { CategoryBadge(category) }, onClick = { onEdit(category) })

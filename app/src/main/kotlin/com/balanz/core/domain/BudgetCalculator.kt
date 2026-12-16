@@ -32,6 +32,7 @@ data class CategorySpend(
 data class BudgetSummary(
     val budgeted: List<CategorySpend>,
     val noBudget: List<CategorySpend>,
+    val archivedSpentCents: Long = 0,
 ) {
     val totalBudgetCents: Long = budgeted.sumOf { it.budgetCents ?: 0 }
     val spentInBudgetedCents: Long = budgeted.sumOf { it.spentCents }
@@ -49,7 +50,7 @@ object BudgetCalculator {
         val spentBefore = previousCycle?.let(::spent)
 
         val spends = categories
-            .filter { it.kind == CategoryKind.EXPENSE && (!it.isArchived || it.id in spentByCategory) }
+            .filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }
             .sortedBy { it.sortOrder }
             .map { c ->
                 val base = c.monthlyBudgetCents
@@ -61,6 +62,8 @@ object BudgetCalculator {
         return BudgetSummary(
             budgeted = spends.filter { it.budgetCents != null },
             noBudget = spends.filter { it.budgetCents == null },
+            // an archived category leaves the lists but its old spending still happened
+            archivedSpentCents = categories.filter { it.isArchived }.sumOf { spentByCategory[it.id] ?: 0 },
         )
     }
 

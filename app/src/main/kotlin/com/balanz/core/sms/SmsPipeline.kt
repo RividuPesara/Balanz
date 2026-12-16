@@ -93,7 +93,8 @@ class SmsPipeline @Inject constructor(
 
     private suspend fun processLocked(sms: IncomingSms, engine: RuleEngine): ProcessResult {
         val candidates = accounts.forSender(sms.sender)
-        if (candidates.isEmpty() && engine.isIgnoredSender(sms.sender)) return ProcessResult.UnknownSender
+        // a bank whose only account was archived is not offered again as a new bank
+        if (candidates.isEmpty() && (engine.isIgnoredSender(sms.sender) || accounts.isArchivedSender(sms.sender))) return ProcessResult.UnknownSender
 
         val hash = smsHash(sms.sender, sms.sentAt, sms.body)
         if (transactions.hashExists(hash) || unmatched.hashExists(hash)) return ProcessResult.Duplicate

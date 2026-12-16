@@ -80,9 +80,10 @@ class BudgetCalculatorTest {
         assertNull(BudgetCalculator.summarise(listOf(misc), listOf(txn(3, 100))).leftThisCycleCents)
     }
 
-    @Test fun archivedCategoryShowsOnlyWhenUsed() {
+    @Test fun archivedCategoryIsNeverListedButItsSpendingStillCounts() {
         val old = cat(9, "Old", archived = true)
-        assertEquals(emptyList<String>(), BudgetCalculator.summarise(listOf(old), emptyList()).noBudget.map { it.category.name })
-        assertEquals(listOf("Old"), BudgetCalculator.summarise(listOf(old), listOf(txn(9, 1))).noBudget.map { it.category.name })
+        val s = BudgetCalculator.summarise(listOf(old), listOf(txn(9, 1)))
+        assertEquals(emptyList<String>(), (s.noBudget + s.budgeted).map { it.category.name })
+        assertEquals(txn(9, 1).amountCents, s.archivedSpentCents)
     }
 }
