@@ -111,7 +111,7 @@ fun HomeScreen(
             BalanceCard(state, shown, { shown = !shown }, { choosing = true })
 
             SectionTitle("This cycle")
-            CycleCard(state, onBudget)
+            CycleCard(state, onBudget, onInbox)
 
             SectionTitle("Accounts")
             if (state.accounts.isEmpty() && !state.loading) {
@@ -183,12 +183,21 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
 }
 
 @Composable
-private fun CycleCard(state: HomeState, onBudget: () -> Unit) {
+private fun CycleCard(state: HomeState, onBudget: () -> Unit, onInbox: () -> Unit) {
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row {
             Figure("Money in", state.inCents, Balanz.colors.income, Modifier.weight(1f))
             Figure("Money out", state.spentCents, Balanz.colors.expense, Modifier.weight(1f))
             Figure("Saved", state.savedCents, if (state.savedCents < 0) Balanz.colors.expense else Balanz.colors.ink, Modifier.weight(1f))
+        }
+        if (state.toReviewCount > 0) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Not counting ${state.toReviewCount} to review",
+                style = MaterialTheme.typography.bodySmall,
+                color = Balanz.colors.primary,
+                modifier = Modifier.clickable(onClick = onInbox),
+            )
         }
         if (state.cumulative.isNotEmpty() && state.cycleDays > 1) {
             Spacer(Modifier.height(18.dp))
