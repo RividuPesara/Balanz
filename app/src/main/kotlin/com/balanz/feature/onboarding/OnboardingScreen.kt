@@ -117,7 +117,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, viewModel::next)
             OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, viewModel::next)
             OnboardingStep.CYCLE -> CycleStep(state.cycleDay, viewModel::setCycleDay, viewModel::saveCycleDay)
-            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
+            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, state.cycleDay, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
         }
     }
 
@@ -398,6 +398,7 @@ private fun ImportStep(
     import: ImportState,
     period: ImportPeriod,
     from: LocalDate?,
+    monthStartDay: Int,
     onPeriod: (ImportPeriod, LocalDate?) -> Unit,
     onImport: () -> Unit,
     onFinish: () -> Unit,
@@ -423,7 +424,7 @@ private fun ImportStep(
             onImport,
             secondary = "Skip" to onFinish,
         ) {
-            ImportPeriodPicker(period, from, onPeriod)
+            ImportPeriodPicker(period, from, monthStartDay, onPeriod)
         }
         is ImportState.Running -> StepScaffold("Reading your SMS", "This runs once and can take a minute.", "Importing", {}, primaryEnabled = false) {
             BalanzCard { ImportProgress(import) }

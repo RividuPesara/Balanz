@@ -115,7 +115,7 @@ fun HomeScreen(
 
             BalanceCard(state, shown, { shown = !shown }, { choosing = true })
 
-            SectionTitle("This cycle")
+            SectionTitle("This month")
             CycleCard(state, onBudget)
 
             SectionTitle("Accounts")
@@ -220,9 +220,9 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit) {
             DateAxis(cycle, pace.line.lastIndex, state.cycleDays)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Legend(if (pace.byBudget) "Budgeted spending" else "This cycle", lineColor)
+                Legend(if (pace.byBudget) "Budgeted spending" else "This month", lineColor)
                 Spacer(Modifier.width(14.dp))
-                Legend(if (pace.byBudget) "Budget pace" else "Last cycle", Balanz.colors.muted)
+                Legend(if (pace.byBudget) "Budget pace" else "Last month", Balanz.colors.muted)
             }
         }
         state.budget?.takeIf { it.budgeted.isNotEmpty() }?.let { b ->
@@ -249,14 +249,14 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit) {
 }
 
 private fun versusText(pace: SpendPace, spentCents: Long): String {
-    val diff = pace.diffCents ?: return "LKR ${formatMoney(spentCents)} spent this cycle"
+    val diff = pace.diffCents ?: return "LKR ${formatMoney(spentCents)} spent this month"
     return when {
         pace.byBudget && diff > 0 -> "LKR ${formatMoney(diff)} over your budget pace"
         pace.byBudget && diff < 0 -> "LKR ${formatMoney(-diff)} under your budget pace"
         pace.byBudget -> "Right on your budget pace"
-        diff > 0 -> "LKR ${formatMoney(diff)} more than this point last cycle"
-        diff < 0 -> "LKR ${formatMoney(-diff)} less than this point last cycle"
-        else -> "The same as this point last cycle"
+        diff > 0 -> "LKR ${formatMoney(diff)} more than this point last month"
+        diff < 0 -> "LKR ${formatMoney(-diff)} less than this point last month"
+        else -> "The same as this point last month"
     }
 }
 

@@ -78,9 +78,9 @@ class BudgetWidget : GlanceAppWidget() {
             val over = left != null && left < 0
             Text(
                 when {
-                    left == null -> "Spent this cycle"
+                    left == null -> "Spent this month"
                     over -> "Over budget by"
-                    else -> "Left this cycle"
+                    else -> "Left this month"
                 },
                 style = TextStyle(color = muted, fontSize = 13.sp, fontWeight = FontWeight.Medium),
             )

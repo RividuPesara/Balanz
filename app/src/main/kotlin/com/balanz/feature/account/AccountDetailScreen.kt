@@ -81,7 +81,7 @@ fun AccountDetailScreen(state: AccountDetailState, onBack: () -> Unit, onEdit: (
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 StatusPill(formatMoney(state.inThisCycle), Balanz.colors.income, icon = Icons.AutoMirrored.Rounded.TrendingUp)
                                 StatusPill("-" + formatMoney(state.outThisCycle), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
-                                Text("this cycle", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.align(Alignment.CenterVertically))
+                                Text("this month", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.align(Alignment.CenterVertically))
                             }
                         }
                     }

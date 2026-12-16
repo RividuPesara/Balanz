@@ -386,7 +386,7 @@ private fun OlderNotice(state: InboxState, onKeep: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "${state.olderCount} are from before this cycle",
+            "${state.olderCount} are from before this month",
             style = MaterialTheme.typography.bodyMedium,
             color = Balanz.colors.ink,
             modifier = Modifier.weight(1f),

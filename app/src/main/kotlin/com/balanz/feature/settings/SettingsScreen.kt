@@ -114,7 +114,7 @@ fun SettingsRoute(
                         color = Balanz.colors.muted,
                     )
                     Spacer(Modifier.height(14.dp))
-                    ImportPeriodPicker(period, from, { p, d -> period = p; from = d })
+                    ImportPeriodPicker(period, from, settings.cycleStartDay, { p, d -> period = p; from = d })
                 }
             },
             confirmButton = {
@@ -158,7 +158,7 @@ fun SettingsScreen(
         ) {
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(
-                    "Cycle starts",
+                    "Month starts",
                     ordinal(settings.cycleStartDay),
                     Modifier.weight(1f),
                     unit = "of month",
@@ -184,13 +184,13 @@ fun SettingsScreen(
                 RowDivider()
                 NavRow("Category rules", "File payments by amount, day, account or SMS text", Icons.Outlined.AutoAwesome, onCategoryRules)
                 RowDivider()
-                NavRow("Budget cycle", cycleDayHint(settings.cycleStartDay), Icons.Outlined.CalendarMonth, onCycle)
+                NavRow("Month starts on", cycleDayHint(settings.cycleStartDay), Icons.Outlined.CalendarMonth, onCycle)
                 RowDivider()
                 ToggleRow(
                     "Carry over leftover budget",
                     settings.rollover,
                     onRollover,
-                    subtitle = "What a budget didn't use last cycle is added to this one, up to one extra cycle's worth",
+                    subtitle = "What a budget didn't use last month is added to this one, up to one extra month's worth",
                 )
             }
             SectionTitle("SMS")
@@ -227,7 +227,7 @@ fun CycleDayDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
-        title = { Text("Budget cycle starts on") },
+        title = { Text("Your month starts on") },
         text = {
             Column {
                 DayOfMonthPicker(day, { day = it })

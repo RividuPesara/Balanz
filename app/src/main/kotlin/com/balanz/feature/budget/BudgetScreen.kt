@@ -125,7 +125,7 @@ fun BudgetRoute(
             title = { Text(if (e.category.monthlyBudgetCents == null) "Budget for ${e.category.name}" else "Change ${e.category.name} budget") },
             text = {
                 BalanzTextField(
-                    e.text, viewModel::onEditText, "Each cycle",
+                    e.text, viewModel::onEditText, "Each month",
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,
                     isError = e.showError,
@@ -232,7 +232,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                 item(key = "where") { WhereItWent(spends, state.insights) }
             }
             if (state.trend.any { it.spentCents > 0 }) {
-                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} cycles") }
+                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} months") }
                 item(key = "trend") { TrendCard(state.trend) }
             }
 
@@ -261,7 +261,7 @@ private fun CycleRow(state: BudgetState, actions: BudgetActions) {
                 color = Balanz.colors.ink,
             )
             Text(
-                if (state.isCurrent) "${state.daysLeft} ${if (state.daysLeft == 1) "day" else "days"} left" else "Earlier cycle",
+                if (state.isCurrent) "${state.daysLeft} ${if (state.daysLeft == 1) "day" else "days"} left" else "Earlier month",
                 style = MaterialTheme.typography.bodySmall,
                 color = Balanz.colors.muted,
             )
@@ -278,7 +278,7 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit, onAccounts: (
     Spacer(Modifier.height(12.dp))
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         if (left == null) {
-            Text("Spent this cycle", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+            Text("Spent this month", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
             MoneyText(state.noBudgetSpentCents, MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(6.dp))
             Text(
@@ -295,7 +295,7 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit, onAccounts: (
         }
 
         val over = left < 0
-        Text(if (over) "Over budget by" else "Left this cycle", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+        Text(if (over) "Over budget by" else "Left this month", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
         MoneyText(if (over) -left else left, MaterialTheme.typography.displaySmall, color = if (over) Balanz.colors.expense else Balanz.colors.ink)
         Spacer(Modifier.height(12.dp))
         LevelBar(summary.ratio, levelColor(BudgetLevel.of(summary.ratio)), Modifier.height(10.dp))
@@ -407,7 +407,7 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         Text(
             if (income != null) {
-                "Drafts from about ${formatMoney(income)} coming in each cycle and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
+                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
             } else {
                 "Drafts from what you usually spend. Nothing counts until you accept it."
             },
@@ -562,7 +562,7 @@ private fun WeekdayBars(insights: SpendingInsights) {
 @Composable
 private fun Ranked(groups: List<SpendGroup>) {
     if (groups.isEmpty()) {
-        Text("Nothing spent yet this cycle.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
+        Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
         return
     }
     val max = groups.first().cents.coerceAtLeast(1)
@@ -592,7 +592,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Text("This cycle", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                Text("This month", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 MoneyText(viewed.spentCents, MaterialTheme.typography.titleLarge)
             }
             average?.let {
@@ -609,7 +609,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
             description = trend.joinToString { "${it.start.format(trendMonth)} ${formatMoney(it.spentCents)}" },
         )
     }
-    SectionTitle("Saved each cycle")
+    SectionTitle("Saved each month")
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         trend.reversed().forEachIndexed { i, t ->
             if (i > 0) RowDivider()

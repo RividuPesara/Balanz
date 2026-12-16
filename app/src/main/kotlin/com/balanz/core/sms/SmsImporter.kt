@@ -47,7 +47,8 @@ class SmsImporter @Inject constructor(
         }
 
         // oldest first so balances move forward and gaps reconcile in order
-        val sorted = messages.filter { since == null || it.sentAt >= since }.sortedBy { it.sentAt }
+        // a message that landed before the date stays out even if its sent time claims later
+        val sorted = messages.filter { since == null || minOf(it.date, it.sentAt) >= since }.sortedBy { it.sentAt }
         val engine = pipeline.buildEngine()
         var recorded = 0
         var unmatched = 0
