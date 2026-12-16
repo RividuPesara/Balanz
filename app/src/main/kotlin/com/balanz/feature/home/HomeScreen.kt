@@ -31,6 +31,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import com.balanz.core.domain.SpendPace
+import com.balanz.core.domain.PaceLevel
+import com.balanz.core.domain.Cycle
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -111,7 +116,7 @@ fun HomeScreen(
             BalanceCard(state, shown, { shown = !shown }, { choosing = true })
 
             SectionTitle("This cycle")
-            CycleCard(state, onBudget, onInbox)
+            CycleCard(state, onBudget)
 
             SectionTitle("Accounts")
             if (state.accounts.isEmpty() && !state.loading) {
@@ -183,39 +188,41 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
 }
 
 @Composable
-private fun CycleCard(state: HomeState, onBudget: () -> Unit, onInbox: () -> Unit) {
+private fun CycleCard(state: HomeState, onBudget: () -> Unit) {
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row {
             Figure("Money in", state.inCents, Balanz.colors.income, Modifier.weight(1f))
             Figure("Money out", state.spentCents, Balanz.colors.expense, Modifier.weight(1f))
             Figure("Saved", state.savedCents, if (state.savedCents < 0) Balanz.colors.expense else Balanz.colors.ink, Modifier.weight(1f))
         }
-        if (state.toReviewCount > 0) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Not counting ${state.toReviewCount} to review",
-                style = MaterialTheme.typography.bodySmall,
-                color = Balanz.colors.primary,
-                modifier = Modifier.clickable(onClick = onInbox),
-            )
-        }
-        if (state.cumulative.isNotEmpty() && state.cycleDays > 1) {
+        val pace = state.pace
+        val cycle = state.cycle
+        if (pace != null && cycle != null) {
+            val lineColor = when (pace.level) {
+                PaceLevel.AHEAD -> Balanz.colors.expense
+                PaceLevel.SLIGHTLY_AHEAD -> Balanz.colors.warning
+                else -> Balanz.colors.primary
+            }
+            val said = versusText(pace, state.spentCents)
             Spacer(Modifier.height(18.dp))
             Text("Spending so far", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
-            Text(versusText(state), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+            Text(said, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
             Spacer(Modifier.height(12.dp))
             SpendLineChart(
-                state.cumulative,
-                state.previousCumulative,
+                pace.line,
+                pace.reference,
                 state.cycleDays,
                 Modifier.fillMaxWidth().height(110.dp),
-                description = versusText(state),
+                description = said,
+                lineColor = lineColor,
             )
+            Spacer(Modifier.height(6.dp))
+            DateAxis(cycle, pace.line.lastIndex, state.cycleDays)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Legend("This cycle", Balanz.colors.primary)
+                Legend(if (pace.byBudget) "Budgeted spending" else "This cycle", lineColor)
                 Spacer(Modifier.width(14.dp))
-                Legend("Last cycle", Balanz.colors.muted)
+                Legend(if (pace.byBudget) "Budget pace" else "Last cycle", Balanz.colors.muted)
             }
         }
         state.budget?.takeIf { it.budgeted.isNotEmpty() }?.let { b ->
@@ -241,12 +248,29 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit, onInbox: () -> Uni
     }
 }
 
-private fun versusText(state: HomeState): String {
-    val diff = state.versusLastCents ?: return "LKR ${formatMoney(state.spentCents)} spent this cycle"
+private fun versusText(pace: SpendPace, spentCents: Long): String {
+    val diff = pace.diffCents ?: return "LKR ${formatMoney(spentCents)} spent this cycle"
     return when {
+        pace.byBudget && diff > 0 -> "LKR ${formatMoney(diff)} over your budget pace"
+        pace.byBudget && diff < 0 -> "LKR ${formatMoney(-diff)} under your budget pace"
+        pace.byBudget -> "Right on your budget pace"
         diff > 0 -> "LKR ${formatMoney(diff)} more than this point last cycle"
         diff < 0 -> "LKR ${formatMoney(-diff)} less than this point last cycle"
         else -> "The same as this point last cycle"
+    }
+}
+
+// start and end of the cycle with today under the dot, today is left out near the ends so labels never overlap
+@Composable
+private fun DateAxis(cycle: Cycle, todayIndex: Int, days: Int) {
+    val style = MaterialTheme.typography.labelSmall
+    val fraction = if (days > 1) todayIndex.toFloat() / (days - 1) else 0f
+    Box(Modifier.fillMaxWidth()) {
+        Text(cycle.start.format(dayMonth), style = style, color = Balanz.colors.muted, modifier = Modifier.align(Alignment.CenterStart))
+        if (fraction in 0.18f..0.82f) {
+            Text("Today", style = style, color = Balanz.colors.inkSecondary, modifier = Modifier.align(BiasAlignment(fraction * 2 - 1, 0f)))
+        }
+        Text(cycle.endExclusive.minusDays(1).format(dayMonth), style = style, color = Balanz.colors.muted, modifier = Modifier.align(Alignment.CenterEnd))
     }
 }
 

@@ -5,6 +5,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -108,5 +114,20 @@ fun BalanzTopBar(
             modifier = Modifier.padding(horizontal = 52.dp),
         )
         Box(Modifier.align(Alignment.CenterEnd)) { actions() }
+    }
+}
+
+// archived rows stay folded away under one quiet row until asked for
+@Composable
+fun ArchivedRow(count: Int, showing: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(CircleShape).clickable(onClickLabel = if (showing) "Hide archived" else "Show archived", onClick = onToggle)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (showing) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null, tint = Balanz.colors.muted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("$count archived", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted, modifier = Modifier.weight(1f))
+        Icon(if (showing) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Balanz.colors.muted)
     }
 }

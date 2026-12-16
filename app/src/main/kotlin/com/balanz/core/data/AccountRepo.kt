@@ -36,5 +36,7 @@ class AccountRepo @Inject constructor(
 
     suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
 
+    suspend fun isArchivedSender(sender: String): Boolean = dao.archivedSenderExists(sender)
+
     suspend fun updateBalance(id: Long, cents: Long, at: Long) = dao.updateBalance(id, cents, at)
 }

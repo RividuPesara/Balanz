@@ -11,6 +11,7 @@ import com.balanz.core.domain.BudgetCalculator
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.SpendPace
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
@@ -42,10 +43,10 @@ data class HomeState(
     val spentCents: Long = 0,
     val cumulative: List<Float> = emptyList(),
     val previousCumulative: List<Float> = emptyList(),
+    val budgetedCumulative: List<Float> = emptyList(),
     val cycleDays: Int = 0,
     val budget: BudgetSummary? = null,
     val pendingCount: Int = 0,
-    val toReviewCount: Int = 0,
     val recent: List<Transaction> = emptyList(),
     val categories: Map<Long, Category> = emptyMap(),
 ) {
@@ -53,6 +54,17 @@ data class HomeState(
     val totalBalanceCents: Long get() = counted.sumOf { it.balanceCents ?: 0 }
     val hasBalances: Boolean get() = counted.any { it.balanceCents != null }
     val savedCents: Long get() = inCents - spentCents
+
+    // with budgets set the chart follows budgeted spending against an even pace, otherwise all spending against last cycle
+    val pace: SpendPace? get() {
+        if (cycleDays <= 1) return null
+        val total = budget?.totalBudgetCents?.takeIf { it > 0 }
+        return when {
+            total != null && budgetedCumulative.isNotEmpty() -> SpendPace(budgetedCumulative, SpendPace.budgetLine(total, cycleDays), true)
+            cumulative.isNotEmpty() -> SpendPace(cumulative, previousCumulative, false)
+            else -> null
+        }
+    }
 
     // spending so far against the same day of the last cycle, null when there is nothing to compare
     val versusLastCents: Long? get() {
@@ -108,10 +120,11 @@ class HomeViewModel @Inject constructor(
         val c = w.cycle
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         // unreviewed items stay out of the figures so a half seen transfer never shows as both in and out
-        val (confirmed, waiting) = w.txns.partition { it.status == TxnStatus.CONFIRMED }
+        val confirmed = w.txns.filter { it.status == TxnStatus.CONFIRMED }
         val now = confirmed.filter { it.occurredAt >= c.startMillis(zone) }
         val before = confirmed.filter { it.occurredAt < c.startMillis(zone) }
         val todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt()
+        val budgetedIds = expenseCategories.filter { it.monthlyBudgetCents != null }.map { it.id }.toSet()
         HomeState(
             loading = false,
             accounts = accountList,
@@ -122,6 +135,8 @@ class HomeViewModel @Inject constructor(
             spentCents = now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
+            // the same rows as left to spend so the chart and the bar never disagree
+            budgetedCumulative = cumulative(c, w.txns.filter { it.categoryId in budgetedIds && it.counts(budgetExcluded) }).take(todayIndex + 1),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
             // left to spend matches the budget tab, which still counts what waits for review
             budget = BudgetCalculator.summarise(
@@ -130,7 +145,6 @@ class HomeViewModel @Inject constructor(
                 w.txns.filter { it.occurredAt < c.startMillis(zone) && it.counts(budgetExcluded) }.takeIf { rollover },
             ),
             pendingCount = pending,
-            toReviewCount = waiting.count { it.occurredAt >= c.startMillis(zone) },
             recent = latest,
             categories = categoryById,
         )

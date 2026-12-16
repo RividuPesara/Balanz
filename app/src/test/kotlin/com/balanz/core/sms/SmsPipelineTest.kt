@@ -86,6 +86,14 @@ class SmsPipelineTest {
         assertEquals(ProcessResult.Duplicate, sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521 at KEELLS. Avl Bal Rs 40,000.00", 10_000))
     }
 
+    @Test fun messagesFromAnArchivedBankAreSkipped() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        accounts.setArchived(boc, true)
+        assertEquals(ProcessResult.UnknownSender, sms("BOC", card("100.00", "1,900.00"), 1_000))
+        assertTrue(allTxns().isEmpty())
+    }
+
     @Test fun otherMessagesFromUnknownSendersAreDropped() = runBlocking<Unit> {
         assertEquals(ProcessResult.UnknownSender, sms("Daraz", "Mega sale, get Rs 500 off your next order", 10_000))
         assertEquals(ProcessResult.UnknownSender, sms("Mom", "Paid Rs 500.00 for the bread", 20_000))

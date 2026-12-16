@@ -13,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import com.balanz.core.domain.PaceLevel
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -109,10 +111,39 @@ class HomeViewModelTest {
         add(TxnType.EXPENSE, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
         add(TxnType.INCOME, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
 
-        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.toReviewCount == 2 } }
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 1_000_00L } }
         assertEquals(0L, s.inCents)
         assertEquals(1_000_00L, s.spentCents)
         assertEquals(1_000_00f, s.cumulative.last())
+    }
+
+    @Test fun anArchivedAccountLeavesEveryFigure() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val old = graph.addAccount("Old card", "OLD")
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        graph.transactions.insert(Transaction(accountId = old, type = TxnType.EXPENSE, amountCents = 9_000_00, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 3))))
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
+
+        graph.accounts.setArchived(old, true)
+        // each part of home refreshes on its own so wait until all of them have dropped the account
+        withTimeout(5_000) { vm.state.first { st -> st.spentCents == 1_000_00L && st.accounts.none { it.id == old } && st.recent.none { it.accountId == old } } }
+
+        graph.accounts.setArchived(old, false)
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
+    }
+
+    @Test fun withBudgetsTheChartFollowsBudgetedSpendingAgainstAnEvenPace() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first()
+        categories.setBudget(food.id, 31_000_00)
+        add(TxnType.EXPENSE, 2_000_00, LocalDate.of(2026, 3, 2), categoryId = food.id)
+        add(TxnType.EXPENSE, 50_000_00, LocalDate.of(2026, 3, 2))
+
+        val s = withTimeout(5_000) { vm.state.first { st -> st.pace?.byBudget == true && st.spentCents == 52_000_00L } }
+        val pace = s.pace!!
+        assertEquals(2_000_00f, pace.line.last())
+        assertEquals(10 * 1_000_00L, pace.reference[pace.line.lastIndex].toLong())
+        assertEquals(PaceLevel.ON_TRACK, pace.level)
     }
 
     @Test fun balanceIsUnknownUntilAnAccountReportsOne() = runBlocking<Unit> {
