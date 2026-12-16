@@ -3,6 +3,8 @@ package com.balanz.feature.inbox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,16 +18,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +81,7 @@ fun InboxRoute(
     onOpen: (Long) -> Unit,
     onBack: () -> Unit = {},
     onAddAccount: (String, String?) -> Unit = { _, _ -> },
+    onAnalyse: (String) -> Unit = {},
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -102,6 +106,7 @@ fun InboxRoute(
             keepOlder = viewModel::keepOlderUncategorised,
             addAccount = onAddAccount,
             ignoreSender = viewModel::ignoreSender,
+            analyse = onAnalyse,
         ),
     )
     suggestion?.let { sug ->
@@ -131,6 +136,7 @@ class InboxActions(
     val keepOlder: () -> Unit = {},
     val addAccount: (String, String?) -> Unit = { _, _ -> },
     val ignoreSender: (String) -> Unit = {},
+    val analyse: (String) -> Unit = {},
 )
 
 @Composable
@@ -162,7 +168,7 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
                         }
                     }
                     InboxTab.UNMATCHED -> {
-                        items(state.changed, key = { "c${it.sender}" }) { FormatChangedNotice(it) }
+                        items(state.changed, key = { "c${it.sender}" }) { FormatChangedNotice(it) { actions.analyse(it.sender) } }
                         items(state.newSenders, key = { "n${it.sender}" }) { NewSenderCard(it, actions) }
                         if (!state.loading && state.unmatched.isEmpty() && state.newSenders.isEmpty()) {
                             item { EmptyState("Nothing unmatched", "Bank messages that no rule understands show up here so you can teach Balanz.", icon = Icons.Outlined.Inbox, modifier = Modifier.padding(top = 40.dp)) }
@@ -241,6 +247,7 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UnmatchedCard(sms: UnmatchedSms, actions: InboxActions) {
     BalanzCard(contentPadding = PaddingValues(14.dp)) {
@@ -256,15 +263,16 @@ private fun UnmatchedCard(sms: UnmatchedSms, actions: InboxActions) {
             modifier = Modifier.fillMaxWidth().background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(12.dp),
         )
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SoftChip("Teach a rule", { actions.teach(sms.id) }, icon = Icons.Rounded.School, selected = true)
+            SoftChip("Find all ${sms.sender} types", { actions.analyse(sms.sender) }, icon = Icons.Outlined.AutoAwesome)
             SoftChip("Dismiss", { actions.dismiss(sms.id) }, icon = Icons.Rounded.Close, accent = Balanz.colors.inkSecondary)
         }
     }
 }
 
 @Composable
-private fun FormatChangedNotice(c: ChangedSender) {
+private fun FormatChangedNotice(c: ChangedSender, onAnalyse: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(14.dp),
         verticalAlignment = Alignment.Top,
@@ -273,10 +281,11 @@ private fun FormatChangedNotice(c: ChangedSender) {
         Column {
             Text("${c.sender} may have changed its messages", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
             Text(
-                "${if (c.count == 1) "A payment message" else "${c.count} payment messages"} since ${formatWhen(c.since)} didn't fit your rules. Teach the new wording below so they're tracked again.",
+                "${if (c.count == 1) "A payment message" else "${c.count} payment messages"} since ${formatWhen(c.since)} didn't fit your rules. Teach the new wording so they're tracked again.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Balanz.colors.inkSecondary,
             )
+            TextButton(onAnalyse, contentPadding = PaddingValues(0.dp)) { Text("Find the new types", style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
