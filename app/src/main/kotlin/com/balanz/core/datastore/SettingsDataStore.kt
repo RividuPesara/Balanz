@@ -29,6 +29,9 @@ class SettingsDataStore @Inject constructor(
         val totalExcludedAccounts = stringSetPreferencesKey("totalExcludedAccounts")
         val ignoredSenders = stringSetPreferencesKey("ignoredSenders")
         val rollover = booleanPreferencesKey("rollover")
+        val budgetExcludedAccounts = stringSetPreferencesKey("budgetExcludedAccounts")
+        val budgetAccountsChosen = booleanPreferencesKey("budgetAccountsChosen")
+        val dismissedRecurring = stringSetPreferencesKey("dismissedRecurring")
     }
 
     val settings: Flow<Settings> = store.data.map { p ->
@@ -40,6 +43,9 @@ class SettingsDataStore @Inject constructor(
             totalExcludedAccounts = p[Keys.totalExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             ignoredSenders = p[Keys.ignoredSenders].orEmpty(),
             rollover = p[Keys.rollover] ?: false,
+            budgetExcludedAccounts = p[Keys.budgetExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
+            budgetAccountsChosen = p[Keys.budgetAccountsChosen] ?: false,
+            dismissedRecurring = p[Keys.dismissedRecurring].orEmpty(),
         )
     }
 
@@ -70,6 +76,17 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setTotalExcludedAccounts(ids: Set<Long>) {
         store.edit { it[Keys.totalExcludedAccounts] = ids.map { id -> id.toString() }.toSet() }
+    }
+
+    suspend fun setBudgetAccounts(excluded: Set<Long>) {
+        store.edit {
+            it[Keys.budgetExcludedAccounts] = excluded.map { id -> id.toString() }.toSet()
+            it[Keys.budgetAccountsChosen] = true
+        }
+    }
+
+    suspend fun dismissRecurring(key: String) {
+        store.edit { it[Keys.dismissedRecurring] = it[Keys.dismissedRecurring].orEmpty() + key }
     }
 
     suspend fun setRollover(on: Boolean) {

@@ -16,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,6 +56,33 @@ class InboxViewModelTest {
         withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
         assertEquals(TxnType.TRANSFER_OUT, graph.transactions.get(out)!!.type)
         assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inn)!!.type)
+    }
+
+    @Test fun aMonthlyPaymentIsFiledInOneTapPastAndFuture() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val day = 24 * 60 * 60 * 1000L
+        val ids = listOf(1L, 31L, 61L).map { d ->
+            graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 45_000_00, status = if (d == 61L) TxnStatus.PENDING else TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = d * day))
+        }
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() } }
+        val rent = s.expense.first { it.iconKey == "rent" }
+
+        vm.fileRecurring(s.recurring.single(), rent)
+        withTimeout(5_000) { vm.state.first { it.recurring.isEmpty() && it.pending.isEmpty() } }
+        assertTrue(ids.all { graph.transactions.get(it)!!.categoryId == rent.id })
+        assertEquals(rent.id, graph.categoryRules.all().single { it.name.startsWith("About LKR") }.categoryId)
+    }
+
+    @Test fun dismissedMonthlyPaymentStaysHidden() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val day = 24 * 60 * 60 * 1000L
+        listOf(1L, 31L, 61L).forEach { d ->
+            graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 3_000_00, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = d * day))
+        }
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() } }
+        vm.dismissRecurring(s.recurring.single())
+        withTimeout(5_000) { vm.state.first { it.recurring.isEmpty() } }
+        assertEquals(1, graph.settings.current().dismissedRecurring.size)
     }
 
     @Test fun pickingACategoryClearsTheItem() = runBlocking<Unit> {

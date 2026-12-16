@@ -2,6 +2,10 @@ package com.balanz.core.domain
 
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnType
+
+data class FixedCosts(val perCategory: Map<Long, Long>, val txnIds: Set<Long>)
 
 data class PlanLine(val category: Category, val suggestedCents: Long, val fromHistory: Boolean)
 
@@ -33,30 +37,44 @@ object BudgetPlanner {
     // the median keeps one bonus month from inflating every budget
     fun income(incomes: List<Long>): Long? = incomes.filter { it > 0 }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
 
-    fun plan(categories: List<Category>, incomes: List<Long>, spends: List<Map<Long, Long>>): BudgetPlan {
+    // a payment that repeats every month is a fixed cost and its latest amount beats an average that lags a price rise
+    fun fixedCosts(txns: List<Transaction>): FixedCosts {
+        val groups = txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null }.groupBy { it.categoryId!! }
+            .mapValues { (_, list) -> RecurringFinder.clusters(list).filter { RecurringFinder.isMonthly(it) } }
+            .filterValues { it.isNotEmpty() }
+        return FixedCosts(
+            groups.mapValues { (_, gs) -> gs.sumOf { g -> g.maxBy { it.occurredAt }.amountCents } },
+            groups.values.flatten().flatten().map { it.id }.toSet(),
+        )
+    }
+
+    fun plan(categories: List<Category>, incomes: List<Long>, spends: List<Map<Long, Long>>, fixed: Map<Long, Long> = emptyMap()): BudgetPlan {
         val income = income(incomes)
         val raw = categories.filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }.sortedBy { it.sortOrder }.mapNotNull { c ->
             val average = if (spends.isEmpty()) 0L else spends.sumOf { it[c.id] ?: 0L } / spends.size
+            val set = fixed[c.id] ?: 0L
             val benchmark = benchmarks[c.iconKey]
             when {
-                average > 0 -> Triple(c, average.toDouble(), true)
-                income != null && benchmark != null -> Triple(c, income * benchmark, false)
+                average > 0 || set > 0 -> Raw(c, average.toDouble(), set, true)
+                income != null && benchmark != null -> Raw(c, income * benchmark, 0, false)
                 else -> null
             }
         }
-        // needs are kept as they are and wants shrink so at least a fifth of income is left to save
+        // needs and fixed costs are kept as they are and wants shrink so at least a fifth of income is left to save
         val scale = income?.let { i ->
-            val needTotal = raw.filter { it.first.iconKey in needs }.sumOf { it.second }
-            val wantTotal = raw.filter { it.first.iconKey !in needs }.sumOf { it.second }
+            val needTotal = raw.sumOf { it.fixed.toDouble() + if (it.category.iconKey in needs) it.variable else 0.0 }
+            val wantTotal = raw.filter { it.category.iconKey !in needs }.sumOf { it.variable }
             val cap = minOf(i * WANTS_SHARE, (i * (1 - SAVINGS_SHARE) - needTotal).coerceAtLeast(0.0))
             if (wantTotal > cap && wantTotal > 0) cap / wantTotal else 1.0
         } ?: 1.0
-        val lines = raw.map { (c, amount, history) ->
-            val scaled = if (c.iconKey in needs) amount else amount * scale
-            PlanLine(c, roundUp(scaled), history)
+        val lines = raw.map { r ->
+            val variable = if (r.category.iconKey in needs) r.variable else r.variable * scale
+            PlanLine(r.category, roundUp(r.fixed + variable), r.history)
         }.filter { it.suggestedCents > 0 }
         return BudgetPlan(income, lines)
     }
+
+    private data class Raw(val category: Category, val variable: Double, val fixed: Long, val history: Boolean)
 
     private fun roundUp(cents: Double): Long {
         val c = kotlin.math.ceil(cents).toLong()

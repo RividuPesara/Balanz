@@ -418,7 +418,7 @@ private fun ImportStep(
     when (import) {
         ImportState.Idle -> StepScaffold(
             "Import past messages",
-            "Balanz can read the bank SMS already on this phone so your history is not empty. Pick how far back to go, or start fresh from this cycle.",
+            "Balanz can read the bank SMS already on this phone so your history is not empty. Pick how far back to go, or choose From today to start fresh with nothing old.",
             "Import",
             onImport,
             secondary = "Skip" to onFinish,

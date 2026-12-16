@@ -19,8 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +52,7 @@ import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.model.Account
+import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.TransactionRow
 import com.balanz.core.ui.accountSubtitle
@@ -152,7 +151,13 @@ fun HomeScreen(
             Spacer(Modifier.width(1.dp))
         }
     }
-    if (choosing) CountedDialog(state.accounts, state.excluded, onCounted) { choosing = false }
+    if (choosing) {
+        AccountChecklistDialog(
+            "Accounts in the total",
+            "Leave out savings so the total shows only what you spend from.",
+            state.accounts, state.excluded, onCounted, onDone = { choosing = false },
+        )
+    }
 }
 
 @Composable
@@ -252,27 +257,4 @@ private fun Legend(text: String, color: Color) {
         Spacer(Modifier.width(6.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
     }
-}
-
-@Composable
-private fun CountedDialog(accounts: List<Account>, excluded: Set<Long>, onCounted: (Long, Boolean) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color.White,
-        title = { Text("Accounts in the total") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Leave out savings so the total shows only what you spend from.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
-                Spacer(Modifier.height(6.dp))
-                accounts.forEach { a ->
-                    val counted = a.id !in excluded
-                    Row(Modifier.fillMaxWidth().clickable { onCounted(a.id, !counted) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(counted, { onCounted(a.id, it) })
-                        Text(a.name, style = MaterialTheme.typography.bodyLarge, color = Balanz.colors.ink)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onDismiss) { Text("Done") } },
-    )
 }

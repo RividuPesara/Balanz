@@ -118,7 +118,8 @@ class BudgetViewModelTest {
             income(150_000_00, month.plusDays(1))
             spend(40_000_00, month.plusDays(2), rent.id)
         }
-        withTimeout(5_000) { vm.state.first { !it.loading } }
+        graph.settings.setBudgetAccounts(emptySet())
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
         vm.suggest()
         val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
         assertEquals(150_000_00L, s.incomeCents)
@@ -146,12 +147,51 @@ class BudgetViewModelTest {
         val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
         income(150_000_00, LocalDate.of(2026, 2, 2))
         spend(40_000_00, LocalDate.of(2026, 2, 3), rent.id)
-        withTimeout(5_000) { vm.state.first { !it.loading } }
+        graph.settings.setBudgetAccounts(emptySet())
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
         vm.suggest()
         val drafts = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }.suggestions
         vm.acceptAllSuggestions()
         val s = withTimeout(5_000) { vm.state.first { it.suggestions.isEmpty() && it.summary.budgeted.size == drafts.size } }
         assertEquals(drafts.map { it.suggestedBudgetCents }.toSet(), s.summary.budgeted.map { it.budgetCents }.toSet())
+    }
+
+    @Test fun firstSuggestAsksWhichAccountsThenSuggestsFromThoseOnly() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val spending = graph.addAccount("BOC Main", "BOC", "487")
+        val savings = graph.addAccount("Savings", "DF-Alert", "132")
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        listOf(1L, 2L, 3L).forEach { back ->
+            val day = LocalDate.of(2026, 3, 1).minusMonths(back).plusDays(4)
+            graph.transactions.insert(Transaction(accountId = spending, type = TxnType.EXPENSE, amountCents = 10_000_00, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(day)))
+            graph.transactions.insert(Transaction(accountId = savings, type = TxnType.EXPENSE, amountCents = 90_000_00, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(day)))
+        }
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accounts.size == 2 } }
+
+        vm.suggest()
+        withTimeout(5_000) { vm.state.first { it.choosingAccounts == emptySet<Long>() } }
+        vm.toggleAccount(savings, false)
+        vm.saveAccounts()
+
+        val s = withTimeout(5_000) { vm.state.first { it.accountsChosen && it.suggestions.isNotEmpty() } }
+        assertEquals(null, s.choosingAccounts)
+        assertEquals(setOf(savings), s.excludedAccounts)
+        assertEquals(10_000_00L, s.suggestions.single { it.id == food.id }.suggestedBudgetCents)
+    }
+
+    @Test fun leftOutAccountsAreNotInTheBudget() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val spending = graph.addAccount("BOC Main", "BOC", "487")
+        val savings = graph.addAccount("Savings", "DF-Alert", "132")
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        categories.setBudget(food.id, 20_000_00)
+        graph.settings.setBudgetAccounts(setOf(savings))
+        listOf(spending to 5_000_00L, savings to 50_000_00L).forEach { (acc, cents) ->
+            graph.transactions.insert(Transaction(accountId = acc, type = TxnType.EXPENSE, amountCents = cents, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 5))))
+        }
+        val s = withTimeout(5_000) { vm.state.first { st -> st.summary.budgeted.any { it.spentCents > 0 } } }
+        assertEquals(5_000_00L, s.summary.budgeted.single().spentCents)
+        assertEquals(1, s.countedAccounts)
     }
 
     @Test fun rolloverAddsLastCyclesLeftoverOnlyWhenSwitchedOn() = runBlocking<Unit> {

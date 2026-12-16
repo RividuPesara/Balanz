@@ -62,6 +62,11 @@ data class HomeState(
     }
 }
 
+private data class HomeSettings(val accounts: List<Account>, val excluded: Set<Long>, val rollover: Boolean, val budgetExcluded: Set<Long>)
+
+// a budget only follows the accounts chosen for it
+private fun Transaction.counts(budgetExcluded: Set<Long>) = accountId == null || accountId !in budgetExcluded
+
 private data class Window(val cycle: Cycle, val previous: Cycle, val txns: List<Transaction>)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,8 +93,8 @@ class HomeViewModel @Inject constructor(
 
     private val accountsAndExcluded = combine(
         accounts.observeActive(),
-        settings.settings.map { it.totalExcludedAccounts to it.rollover }.distinctUntilChanged(),
-    ) { a, (e, r) -> Triple(a, e, r) }
+        settings.settings.map { Triple(it.totalExcludedAccounts, it.rollover, it.budgetExcludedAccounts) }.distinctUntilChanged(),
+    ) { a, (e, r, b) -> HomeSettings(a, e, r, b) }
 
     val state: StateFlow<HomeState> = combine(
         accountsAndExcluded,
@@ -97,7 +102,7 @@ class HomeViewModel @Inject constructor(
         window,
         transactions.observePendingCount(),
         recent,
-    ) { (accountList, excluded, rollover), expenseCategories, w, pending, (latest, categoryById) ->
+    ) { (accountList, excluded, rollover, budgetExcluded), expenseCategories, w, pending, (latest, categoryById) ->
         val c = w.cycle
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val now = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
@@ -114,7 +119,7 @@ class HomeViewModel @Inject constructor(
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
-            budget = BudgetCalculator.summarise(expenseCategories, now, before.takeIf { rollover }),
+            budget = BudgetCalculator.summarise(expenseCategories, now.filter { it.counts(budgetExcluded) }, before.filter { it.counts(budgetExcluded) }.takeIf { rollover }),
             pendingCount = pending,
             recent = latest,
             categories = categoryById,

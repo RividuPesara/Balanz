@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 enum class ImportPeriod(val label: String, val months: Long?) {
+    TODAY("From today", null),
     CYCLE("This cycle", null),
     MONTH("1 month", 1),
     THREE_MONTHS("3 months", 3),
@@ -17,6 +18,7 @@ enum class ImportPeriod(val label: String, val months: Long?) {
     fun since(now: Long, cycleStartDay: Int, zone: ZoneId, from: LocalDate? = null): Long? = when (this) {
         ALL -> null
         DATE -> from?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        TODAY -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         CYCLE -> CycleCalculator(cycleStartDay, zone).cycleAt(now).startMillis(zone)
         else -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusMonths(requireNotNull(months)).atStartOfDay(zone).toInstant().toEpochMilli()
     }
