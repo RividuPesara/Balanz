@@ -147,6 +147,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE status = :status ORDER BY occurredAt DESC")
     fun observeByStatus(status: TxnStatus): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE categoryId IS NULL AND accountId IS NOT NULL AND type IN ('EXPENSE', 'INCOME') ORDER BY occurredAt")
+    fun observeUncategorised(): Flow<List<TransactionEntity>>
+
     @Query("SELECT COUNT(*) FROM transactions WHERE status = :status")
     fun observeCount(status: TxnStatus): Flow<Int>
 

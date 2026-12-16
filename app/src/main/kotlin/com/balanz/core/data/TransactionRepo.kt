@@ -23,6 +23,8 @@ class TransactionRepo @Inject constructor(
 
     fun observePendingCount(): Flow<Int> = dao.observeCount(TxnStatus.PENDING)
 
+    fun observeUncategorised(): Flow<List<Transaction>> = dao.observeUncategorised().map(::models)
+
     fun observeBetween(start: Long, end: Long): Flow<List<Transaction>> = dao.observeBetween(start, end).map(::models)
 
     fun observeForAccount(accountId: Long): Flow<List<Transaction>> = dao.observeForAccount(accountId).map(::models)

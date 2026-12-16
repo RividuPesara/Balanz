@@ -13,6 +13,8 @@ import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.RecurringFinder
+import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
@@ -61,6 +63,7 @@ data class InboxState(
     val cycleStartMillis: Long = 0,
     val newSenders: List<NewSenderGroup> = emptyList(),
     val changed: List<ChangedSender> = emptyList(),
+    val recurring: List<RecurringGroup> = emptyList(),
 ) {
     val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis }
 }
@@ -95,13 +98,18 @@ class InboxViewModel @Inject constructor(
         rules.observeAll().map { list -> list.filter { it.isEnabled && it.direction != Direction.IGNORE }.map { it.sender.uppercase() }.toSet() },
     ) { expense, income, accountList, start, moneySenders -> Lists(expense, income, accountList, start, moneySenders) }
 
+    private val recurring = combine(
+        transactions.observeUncategorised(),
+        settings.settings.map { it.dismissedRecurring }.distinctUntilChanged(),
+    ) { loose, dismissed -> RecurringFinder.find(loose).filter { it.key !in dismissed } }
+
     val state: StateFlow<InboxState> = combine(
-        tab,
+        combine(tab, recurring) { t, r -> t to r },
         transactions.observePending(),
         transactions.observeRecent(RECENT_FOR_TRANSFERS),
         unmatchedRepo.observeAll(),
         lists,
-    ) { t, pending, recent, unmatched, (expense, income, accountList, start, moneySenders) ->
+    ) { (t, regular), pending, recent, unmatched, (expense, income, accountList, start, moneySenders) ->
         val known = accountList.mapNotNull { it.sender?.uppercase() }.toSet()
         val (fromKnown, fromNew) = unmatched.sortedByDescending { it.receivedAt }.partition { it.sender.uppercase() in known }
         val byId = accountList.associateBy { it.id }
@@ -131,6 +139,7 @@ class InboxViewModel @Inject constructor(
             accounts = accountList,
             cycleStart = start,
             cycleStartMillis = start.atStartOfDay(zone).toInstant().toEpochMilli(),
+            recurring = regular,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 
@@ -156,6 +165,18 @@ class InboxViewModel @Inject constructor(
     fun keepOlderUncategorised() {
         val before = state.value.cycleStartMillis
         if (before > 0) viewModelScope.launch { transactions.confirmPendingBefore(before) }
+    }
+
+    // files every past payment in the group and keeps a rule so the next one is filed too
+    fun fileRecurring(group: RecurringGroup, category: Category) {
+        viewModelScope.launch {
+            group.txns.forEach { transactions.confirmCategory(it.id, category) }
+            autoFiler.addRule(RecurringFinder.ruleFor(group, category.id))
+        }
+    }
+
+    fun dismissRecurring(group: RecurringGroup) {
+        viewModelScope.launch { settings.dismissRecurring(group.key) }
     }
 
     fun dismissSuggestion() {

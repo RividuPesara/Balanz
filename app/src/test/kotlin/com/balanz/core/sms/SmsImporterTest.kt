@@ -72,6 +72,7 @@ class SmsImporterTest {
         assertEquals(2, (importer.import(com.balanz.core.domain.ImportPeriod.MONTH) as ImportResult.Done).read)
         graph.settings.setCycleStartDay(1)
         assertEquals(1, (importer.import(com.balanz.core.domain.ImportPeriod.CYCLE) as ImportResult.Done).read)
+        assertEquals(0, (importer.import(com.balanz.core.domain.ImportPeriod.TODAY) as ImportResult.Done).read)
         assertEquals(3, (importer.import(com.balanz.core.domain.ImportPeriod.ALL) as ImportResult.Done).read)
         assertEquals(2, (importer.import(com.balanz.core.domain.ImportPeriod.DATE, java.time.LocalDate.of(2026, 11, 20)) as ImportResult.Done).read)
         assertEquals(1, (importer.import(com.balanz.core.domain.ImportPeriod.DATE, java.time.LocalDate.of(2026, 11, 21)) as ImportResult.Done).read)

@@ -2,6 +2,10 @@ package com.balanz.core.domain
 
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,5 +46,26 @@ class BudgetPlannerTest {
     @Test fun incomeIsTheMiddleCycleNotTheAverage() {
         val plan = BudgetPlanner.plan(listOf(food), listOf(100_000_00, 400_000_00, 110_000_00, 0), emptyList())
         assertEquals(110_000_00L, plan.incomeCents)
+    }
+
+    private val day = 24 * 60 * 60 * 1000L
+    private fun paid(id: Long, category: Long?, cents: Long, onDay: Long) =
+        Transaction(id = id, accountId = 1, type = TxnType.EXPENSE, amountCents = cents, categoryId = category, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = onDay * day)
+
+    @Test fun rentThatWentUpIsSuggestedAtItsLatestAmount() {
+        val fixed = BudgetPlanner.fixedCosts(listOf(
+            paid(1, 1, 40_000_00, 0), paid(2, 1, 40_000_00, 30), paid(3, 1, 42_000_00, 61),
+            paid(4, 2, 900_00, 3), paid(5, 2, 900_00, 4), paid(6, 2, 900_00, 5),
+        ))
+        assertEquals(mapOf(1L to 42_000_00L), fixed.perCategory)
+        assertEquals(setOf(1L, 2L, 3L), fixed.txnIds)
+
+        val plan = BudgetPlanner.plan(listOf(rent), emptyList(), emptyList(), fixed.perCategory)
+        assertEquals(42_000_00L, plan.lines.single().suggestedCents)
+    }
+
+    @Test fun fixedCostsAreNeverShrunkToSave() {
+        val plan = BudgetPlanner.plan(listOf(fun_), listOf(100_000_00), listOf(mapOf(3L to 10_000_00L)), mapOf(3L to 60_000_00L))
+        assertTrue(plan.lines.single().suggestedCents >= 60_000_00L)
     }
 }

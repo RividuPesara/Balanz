@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
@@ -50,8 +51,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.common.formatLkr
+import com.balanz.core.common.formatMoney
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.CircleIconButton
 import com.balanz.core.designsystem.component.EmptyState
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.SegmentedToggle
@@ -60,6 +63,7 @@ import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.UnmatchedSms
@@ -107,6 +111,8 @@ fun InboxRoute(
             addAccount = onAddAccount,
             ignoreSender = viewModel::ignoreSender,
             analyse = onAnalyse,
+            fileRecurring = viewModel::fileRecurring,
+            dismissRecurring = viewModel::dismissRecurring,
         ),
     )
     suggestion?.let { sug ->
@@ -137,6 +143,8 @@ class InboxActions(
     val addAccount: (String, String?) -> Unit = { _, _ -> },
     val ignoreSender: (String) -> Unit = {},
     val analyse: (String) -> Unit = {},
+    val fileRecurring: (RecurringGroup, Category) -> Unit = { _, _ -> },
+    val dismissRecurring: (RecurringGroup) -> Unit = {},
 )
 
 @Composable
@@ -160,7 +168,10 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
             ) {
                 when (state.tab) {
                     InboxTab.PENDING -> {
-                        if (!state.loading && state.pending.isEmpty()) {
+                        items(state.recurring, key = { "r${it.key}" }) { g ->
+                            RecurringCard(g, state.accounts.firstOrNull { it.id == g.accountId }, if (g.type.isOutflow) state.expense else state.income, actions)
+                        }
+                        if (!state.loading && state.pending.isEmpty() && state.recurring.isEmpty()) {
                             item { EmptyState("You're all caught up", "New payments from your bank SMS wait here until you pick a category.", icon = Icons.Outlined.MarkEmailRead, modifier = Modifier.padding(top = 40.dp)) }
                         }
                         items(state.pending, key = { it.txn.id }) { item ->
@@ -182,6 +193,38 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
 }
 
 private val CARD_INSET = 14.dp
+private val monthDay = DateTimeFormatter.ofPattern("d MMM")
+
+@Composable
+private fun RecurringCard(group: RecurringGroup, account: Account?, categories: List<Category>, actions: InboxActions) {
+    val amount = "LKR ${formatMoney(group.latestCents, alwaysShowCents = false)}"
+    BalanzCard(contentPadding = PaddingValues(start = CARD_INSET, end = CARD_INSET, top = 14.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.EventRepeat, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (if (group.minCents == group.maxCents) "" else "About ") + "$amount every month",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Balanz.colors.ink,
+                )
+                val last = java.time.Instant.ofEpochMilli(group.txns.last().occurredAt).atZone(java.time.ZoneId.systemDefault()).format(monthDay)
+                Text(
+                    listOfNotNull(account?.name, "${group.txns.size} payments", "last $last").joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
+                    color = Balanz.colors.muted,
+                )
+            }
+            CircleIconButton(Icons.Rounded.Close, "Not a regular payment", { actions.dismissRecurring(group) }, container = Balanz.colors.surfaceMuted, tint = Balanz.colors.inkSecondary)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("What is it? Every one of them is filed and the next one too.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+        Spacer(Modifier.height(8.dp))
+        LazyRow(Modifier.bleed(CARD_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = CARD_INSET)) {
+            items(categories, key = { it.id }) { c -> CategoryChip(c, { actions.fileRecurring(group, c) }) }
+        }
+    }
+}
 
 @Composable
 private fun PendingCard(item: PendingItem, categories: List<Category>, accounts: List<Account>, actions: InboxActions) {

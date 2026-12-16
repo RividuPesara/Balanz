@@ -71,6 +71,7 @@ import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
 import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
+import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -97,9 +98,17 @@ fun BudgetRoute(
             dismissAll = viewModel::dismissAllSuggestions,
             newGoal = goalsViewModel::startNew,
             openGoal = goalsViewModel::open,
+            chooseAccounts = viewModel::chooseAccounts,
         ),
         goals.goals,
     )
+    state.choosingAccounts?.let { left ->
+        AccountChecklistDialog(
+            "Which accounts are for spending?",
+            "Budgets and suggestions follow only the ticked accounts. Leave out savings, fixed deposits and anything you do not spend from.",
+            state.accounts, left, viewModel::toggleAccount, viewModel::saveAccounts, viewModel::cancelAccounts,
+        )
+    }
     if (state.noHistory) {
         AlertDialog(
             onDismissRequest = viewModel::dismissNoHistory,
@@ -147,6 +156,7 @@ class BudgetActions(
     val dismissAll: () -> Unit = {},
     val newGoal: () -> Unit = {},
     val openGoal: (Goal) -> Unit = {},
+    val chooseAccounts: () -> Unit = {},
 )
 
 private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
@@ -157,7 +167,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
             item(key = "cycle") { CycleRow(state, actions) }
-            item(key = "summary") { SummaryCard(state, actions.suggest) }
+            item(key = "summary") { SummaryCard(state, actions.suggest, actions.chooseAccounts) }
 
             if (state.uncategorisedCount > 0) {
                 item(key = "loose") {
@@ -262,7 +272,7 @@ private fun CycleRow(state: BudgetState, actions: BudgetActions) {
 }
 
 @Composable
-private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
+private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit, onAccounts: () -> Unit) {
     val summary = state.summary
     val left = summary.leftThisCycleCents
     Spacer(Modifier.height(12.dp))
@@ -280,6 +290,7 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 PrimaryButton("Suggest budgets", onSuggest, icon = Icons.Outlined.AutoAwesome)
             }
+            AccountsLine(state, onAccounts)
             return@BalanzCard
         }
 
@@ -303,6 +314,22 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text("Plus ${formatMoney(outside)} spent outside budgets", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }
+        AccountsLine(state, onAccounts)
+    }
+}
+
+@Composable
+private fun AccountsLine(state: BudgetState, onAccounts: () -> Unit) {
+    if (state.accounts.size < 2) return
+    Spacer(Modifier.height(4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (state.accountsChosen) "From ${state.countedAccounts} of ${state.accounts.size} accounts" else "From all ${state.accounts.size} accounts",
+            style = MaterialTheme.typography.bodySmall,
+            color = Balanz.colors.muted,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onAccounts) { Text("Change", style = MaterialTheme.typography.labelLarge) }
     }
 }
 

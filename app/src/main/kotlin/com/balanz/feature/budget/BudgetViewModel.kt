@@ -15,6 +15,7 @@ import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.SpendingInsights
+import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
@@ -62,7 +63,13 @@ data class BudgetState(
     val incomeCents: Long? = null,
     val noHistory: Boolean = false,
     val insights: SpendingInsights = SpendingInsights(),
+    val accounts: List<Account> = emptyList(),
+    val excludedAccounts: Set<Long> = emptySet(),
+    val accountsChosen: Boolean = false,
+    val choosingAccounts: Set<Long>? = null,
 ) {
+    val countedAccounts: Int get() = accounts.count { it.id !in excludedAccounts }
+
     val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
     val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents }
 
@@ -87,6 +94,9 @@ class BudgetViewModel @Inject constructor(
     private val offset = MutableStateFlow(0)
     private val edit = MutableStateFlow<BudgetEdit?>(null)
     private val noHistory = MutableStateFlow(false)
+    // the left out accounts while the picker is open, null when it is closed
+    private val choosing = MutableStateFlow<Set<Long>?>(null)
+    private val budgetAccounts = settings.settings.map { Triple(it.budgetExcludedAccounts, it.budgetAccountsChosen, it.rollover) }.distinctUntilChanged()
 
     private val cycle = combine(settings.settings.map { it.cycleStartDay }.distinctUntilChanged(), offset) { day, back ->
         val calc = CycleCalculator(day, zone)
@@ -103,11 +113,13 @@ class BudgetViewModel @Inject constructor(
 
     val state: StateFlow<BudgetState> = combine(
         window,
-        combine(categories.observeAll(), accounts.observeAll()) { c, a -> c to a.associate { it.id to it.name } },
-        edit,
-        noHistory,
-        settings.settings.map { it.rollover }.distinctUntilChanged(),
-    ) { w, (cats, accountNames), e, empty, rollover ->
+        combine(categories.observeAll(), accounts.observeAll()) { c, a -> c to a },
+        combine(edit, noHistory, choosing) { e, empty, pick -> Triple(e, empty, pick) },
+        budgetAccounts,
+    ) { all, (cats, accountList), (e, empty, pick), (excluded, chosen, rollover) ->
+        val accountNames = accountList.associate { it.id to it.name }
+        // a budget only follows the accounts it is for, so a savings account never eats into it
+        val w = all.copy(txns = all.txns.filter { it.accountId == null || it.accountId !in excluded })
         val c = w.cycle
         val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
@@ -132,6 +144,10 @@ class BudgetViewModel @Inject constructor(
             incomeCents = BudgetPlanner.income(trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES).map { it.inCents }),
             noHistory = empty,
             insights = SpendingInsights.of(txns, accountNames, zone),
+            accounts = accountList.filter { !it.isArchived },
+            excludedAccounts = excluded,
+            accountsChosen = chosen,
+            choosingAccounts = pick,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetState())
 
@@ -174,25 +190,55 @@ class BudgetViewModel @Inject constructor(
         }
     }
 
-    // the last few finished cycles stand for a normal month better than the one still running
+    // the first time, the user says which accounts a budget is for before anything is suggested
     fun suggest() {
-        viewModelScope.launch {
-            val calc = CycleCalculator(settings.current().cycleStartDay, zone)
-            val past = generateSequence(calc.previous(calc.cycleAt(clock.now()))) { calc.previous(it) }.take(PLAN_CYCLES).toList()
-            val windows = past.map { transactions.between(it.startMillis(zone), it.endMillis(zone)) }
-            val incomes = windows.map { txns -> txns.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents } }
-            val spends = windows.filter { txns -> txns.any { it.type == TxnType.EXPENSE } }.map { txns ->
-                txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null }.groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
-            }
-            val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends)
-            // a suggestion equal to the budget already set needs no decision
-            val changed = result.lines.filter { it.suggestedCents != it.category.monthlyBudgetCents }
-            categories.setSuggestions(changed.associate { it.category.id to it.suggestedCents })
-            noHistory.value = result.lines.isEmpty()
+        if (!state.value.accountsChosen) {
+            chooseAccounts()
+            return
         }
+        viewModelScope.launch { plan() }
+    }
+
+    // the last few finished cycles stand for a normal month better than the one still running
+    private suspend fun plan() {
+        val current = settings.current()
+        val counted = { t: Transaction -> t.accountId == null || t.accountId !in current.budgetExcludedAccounts }
+        val calc = CycleCalculator(current.cycleStartDay, zone)
+        val now = calc.cycleAt(clock.now())
+        val past = generateSequence(calc.previous(now)) { calc.previous(it) }.take(PLAN_CYCLES).toList()
+        val windows = past.map { cycle -> transactions.between(cycle.startMillis(zone), cycle.endMillis(zone)).filter(counted) }
+        // this cycle is included so a rent that just went up is already seen
+        val fixed = BudgetPlanner.fixedCosts((windows.flatten() + transactions.between(now.startMillis(zone), now.endMillis(zone)).filter(counted)).distinctBy { it.id })
+        val incomes = windows.map { txns -> txns.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents } }
+        val spends = windows.filter { txns -> txns.any { it.type == TxnType.EXPENSE } }.map { txns ->
+            txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null && it.id !in fixed.txnIds }
+                .groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
+        }
+        val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends, fixed.perCategory)
+        // a suggestion equal to the budget already set needs no decision
+        val changed = result.lines.filter { it.suggestedCents != it.category.monthlyBudgetCents }
+        categories.setSuggestions(changed.associate { it.category.id to it.suggestedCents })
+        noHistory.value = result.lines.isEmpty()
     }
 
     fun dismissNoHistory() = noHistory.update { false }
+
+    fun chooseAccounts() = choosing.update { state.value.excludedAccounts }
+
+    fun toggleAccount(id: Long, counted: Boolean) = choosing.update { it?.let { set -> if (counted) set - id else set + id } }
+
+    fun cancelAccounts() = choosing.update { null }
+
+    // the first pick goes straight on to the suggestions it was asked for
+    fun saveAccounts() {
+        val picked = choosing.value ?: return
+        val first = !state.value.accountsChosen
+        choosing.update { null }
+        viewModelScope.launch {
+            settings.setBudgetAccounts(picked)
+            if (first) plan()
+        }
+    }
 
     fun acceptSuggestion(category: Category) {
         viewModelScope.launch { categories.acceptSuggestion(category.id) }
