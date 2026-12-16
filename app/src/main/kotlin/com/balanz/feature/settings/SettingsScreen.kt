@@ -48,6 +48,7 @@ import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.ToggleRow
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatTile
 import com.balanz.core.designsystem.theme.Balanz
@@ -91,6 +92,7 @@ fun SettingsRoute(
         },
         onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
         onCategoryRules = onCategoryRules,
+        onRollover = viewModel::setRollover,
     )
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
@@ -118,6 +120,7 @@ fun SettingsScreen(
     onRules: () -> Unit = {},
     onExport: () -> Unit = {},
     onCategoryRules: () -> Unit = {},
+    onRollover: (Boolean) -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -150,9 +153,16 @@ fun SettingsScreen(
                 RowDivider()
                 NavRow("Categories and budgets", "Names, icons, order and monthly limits", Icons.Outlined.Category, onCategories)
                 RowDivider()
-                NavRow("Category rules", "File payments by shop name or exact amount", Icons.Outlined.AutoAwesome, onCategoryRules)
+                NavRow("Category rules", "File payments by amount, day, account or SMS text", Icons.Outlined.AutoAwesome, onCategoryRules)
                 RowDivider()
                 NavRow("Budget cycle", cycleDayHint(settings.cycleStartDay), Icons.Outlined.CalendarMonth, onCycle)
+                RowDivider()
+                ToggleRow(
+                    "Carry over leftover budget",
+                    settings.rollover,
+                    onRollover,
+                    subtitle = "What a budget didn't use last cycle is added to this one, up to one extra cycle's worth",
+                )
             }
             SectionTitle("SMS")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {

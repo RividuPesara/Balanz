@@ -32,7 +32,7 @@ class HistoryViewModelTest {
     private fun millis(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
     private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = millis(LocalDate.of(2026, 3, 10)) } }
-    private val vm by lazy { HistoryViewModel(graph.transactions, graph.accounts, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock) }
+    private val vm by lazy { HistoryViewModel(graph.transactions, graph.accounts, CategoryRepo(graph.db, graph.clock), graph.settings, graph.tags, graph.clock) }
 
     @After fun tearDown() = graph.close()
 
@@ -68,5 +68,13 @@ class HistoryViewModelTest {
         vm.next()
         vm.next()
         assertTrue(withTimeout(5_000) { vm.state.first { it.isCurrent } }.isCurrent)
+    }
+
+    @Test fun tagFilterShowsOnlyTaggedTransactions() {
+        val txn = com.balanz.core.model.Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 100, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1)
+        val f = HistoryFilters(tagId = 7)
+        assertTrue(HistoryViewModel.matches(txn, f, setOf(7, 8)))
+        assertFalse(HistoryViewModel.matches(txn, f, setOf(8)))
+        assertTrue(HistoryViewModel.matches(txn, HistoryFilters()))
     }
 }

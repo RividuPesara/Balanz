@@ -14,12 +14,15 @@ Most banks text you for every card payment, transfer or deposit. Balanz reads th
 ## Features
 
 - **Reads bank SMS automatically.** New alerts become transactions as they arrive, and past messages can be imported during setup.
-- **Rules for any bank.** Built-in rules cover Bank of Ceylon and Dialog Finance. For other banks, you can teach Balanz from a real message, edit the pattern and test it before saving. Rules can be exported to a file and imported on another phone.
-- **Inbox.** New payments wait in the Inbox for a category. They can also be matched up as transfers between your own accounts. Messages that no rule understood are kept there for review.
-- **Category rules.** Payments can be filed automatically by shop name or by exact amount. Balanz offers to make a rule when you keep filing the same payment the same way.
-- **Budgets.** Set a monthly limit per category, choose the day your cycle starts and see what's left per day. A donut chart shows where the money went and a column chart compares recent cycles.
+- **Rules for any bank.** Built-in rules cover Bank of Ceylon and Dialog Finance. For other banks, you can teach Balanz from a real message, edit the pattern and test it before saving. A taught rule keeps its payments waiting in the Inbox until you have confirmed three of them, and a skipped part of a message can never hide another amount. Rules can be exported to a file and imported on another phone.
+- **Home.** Shows the total balance (hidden until you tap the eye, and you choose which accounts count) and this cycle's money in, money out and savings. A chart compares spending so far with the same point last cycle.
+- **Inbox.** Opened from the bell on Home. New payments wait there for a category, or can be marked as a transfer between your own accounts. Older payments can be cleared in one go, and messages no rule understood are kept for review. Payment messages from a bank you haven't added yet are kept with an offer to add the account, and a warning appears when a bank you track changes its wording.
+- **Category rules.** File payments automatically with conditions on amount (=, >, ≥, <, ≤, between), account, day of the month, SMS text or shop name, combined with "all of these" or "any of these". Two examples come switched off, and Balanz offers a rule when you keep filing the same payment the same way.
+- **Budgets.** Balanz suggests a budget for each category from your income and past spending, following the 50/30/20 guide. Suggestions are drafts you accept, edit or remove. Choose the day your cycle starts, optionally carry leftover budget into the next cycle, see what's left per day, and see where the money went by category, weekday, account or shop.
+- **Savings goals.** Set a target, note what you've already put aside and send payments to a goal from the transaction screen. Each cycle's savings (money in minus money out) are listed too.
+- **Tags and widget.** Tag transactions and filter History by tag. A home screen widget shows what's left to spend this cycle.
 - **Notifications.** Each new payment comes with quick category buttons, and an alert fires when a budget reaches 80% or runs out.
-- **History and accounts.** Browse transactions cycle by cycle and filter them by money in, money out, transfers or account. Open an account to see its activity, and add or edit transactions by hand.
+- **History and accounts.** Browse transactions cycle by cycle and filter them by money in, money out, transfers or account. Open an account to see its activity, and add or edit transactions by hand, including transfers between two of your accounts.
 - **Your data.** Export transactions to CSV and block messages by keyword (OTPs and PINs are blocked by default). If the database ever fails to open, a recovery screen lets you save a backup or restore one.
 
 ## Tech

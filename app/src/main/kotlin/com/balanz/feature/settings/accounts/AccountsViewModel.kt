@@ -53,6 +53,10 @@ class AccountEditViewModel @Inject constructor(
     val state: StateFlow<AccountEditState> = _state.asStateFlow()
 
     init {
+        val sender = savedState.get<String>(SENDER_ARG).orEmpty()
+        if (accountId == null && sender.isNotBlank()) {
+            _state.update { it.copy(draft = it.draft.copy(name = sender, sender = sender, suffix = savedState.get<String>(SUFFIX_ARG).orEmpty())) }
+        }
         if (accountId != null) {
             viewModelScope.launch {
                 val a = accounts.get(accountId) ?: return@launch
@@ -148,5 +152,7 @@ class AccountEditViewModel @Inject constructor(
 
     companion object {
         const val ACCOUNT_ID_ARG = "accountId"
+        const val SENDER_ARG = "sender"
+        const val SUFFIX_ARG = "suffix"
     }
 }

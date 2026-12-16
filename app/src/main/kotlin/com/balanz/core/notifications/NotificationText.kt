@@ -54,6 +54,18 @@ object NotificationText {
         "New message from $sender. Teach Balanz to read it?",
     )
 
+    fun formatChanged(sender: String) = Alert(
+        AlertChannel.UNMATCHED,
+        "$sender changed its messages",
+        "A $sender payment didn't fit your rules. The bank may have changed its wording. Tap to teach the new one",
+    )
+
+    fun newSender(sender: String) = Alert(
+        AlertChannel.UNMATCHED,
+        "New bank: $sender",
+        "$sender sent a payment message. Add it as an account so Balanz can track it",
+    )
+
     fun budget(categoryName: String, spentCents: Long, budgetCents: Long) = Alert(
         AlertChannel.BUDGET,
         if (spentCents >= budgetCents) "$categoryName budget used up" else "$categoryName budget almost used",

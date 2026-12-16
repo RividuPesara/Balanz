@@ -16,6 +16,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.rounded.Check
@@ -31,6 +34,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -61,6 +67,7 @@ import com.balanz.core.ui.signedCents
 import com.balanz.core.ui.title
 import com.balanz.core.ui.txnIcon
 import com.balanz.core.ui.windowText
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun InboxRoute(
@@ -69,6 +76,8 @@ fun InboxRoute(
     onTabConsumed: () -> Unit,
     onTeach: (Long) -> Unit,
     onOpen: (Long) -> Unit,
+    onBack: () -> Unit = {},
+    onAddAccount: (String, String?) -> Unit = { _, _ -> },
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -89,6 +98,10 @@ fun InboxRoute(
             teach = onTeach,
             dismiss = viewModel::dismissUnmatched,
             open = onOpen,
+            back = onBack,
+            keepOlder = viewModel::keepOlderUncategorised,
+            addAccount = onAddAccount,
+            ignoreSender = viewModel::ignoreSender,
         ),
     )
     suggestion?.let { sug ->
@@ -97,7 +110,7 @@ fun InboxRoute(
             containerColor = Color.White,
             title = { Text("File this automatically?") },
             text = {
-                Text("You've filed ${formatLkr(sug.rule.amountCents ?: 0)} from ${sug.accountName} as ${sug.categoryName} before. Always do this for that exact amount?")
+                Text("You've filed ${formatLkr(sug.amountCents)} from ${sug.accountName} as ${sug.categoryName} before. Always do this for that exact amount?")
             },
             confirmButton = { TextButton(viewModel::acceptSuggestion) { Text("Always") } },
             dismissButton = { TextButton(viewModel::dismissSuggestion) { Text("Not now") } },
@@ -114,21 +127,26 @@ class InboxActions(
     val teach: (Long) -> Unit = {},
     val dismiss: (Long) -> Unit = {},
     val open: (Long) -> Unit = {},
+    val back: (() -> Unit)? = null,
+    val keepOlder: () -> Unit = {},
+    val addAccount: (String, String?) -> Unit = { _, _ -> },
+    val ignoreSender: (String) -> Unit = {},
 )
 
 @Composable
 fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
-    SheetScaffold(header = { BalanzTopBar("Inbox") }) {
+    SheetScaffold(header = { BalanzTopBar("Inbox", onBack = actions.back) }) {
         Column(Modifier.fillMaxSize()) {
             SegmentedToggle(
                 listOf(
                     "To review" + state.pending.size.takeIf { it > 0 }?.let { " $it" }.orEmpty(),
-                    "Unmatched" + state.unmatched.size.takeIf { it > 0 }?.let { " $it" }.orEmpty(),
+                    "Unmatched" + (state.unmatched.size + state.newSenders.size).takeIf { it > 0 }?.let { " $it" }.orEmpty(),
                 ),
                 state.tab.ordinal,
                 { actions.tab(InboxTab.entries[it]) },
                 Modifier.padding(horizontal = 12.dp),
             )
+            if (state.tab == InboxTab.PENDING && state.olderCount > 0) OlderNotice(state, actions.keepOlder)
             LazyColumn(
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = bottomPadding),
@@ -144,7 +162,9 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
                         }
                     }
                     InboxTab.UNMATCHED -> {
-                        if (!state.loading && state.unmatched.isEmpty()) {
+                        items(state.changed, key = { "c${it.sender}" }) { FormatChangedNotice(it) }
+                        items(state.newSenders, key = { "n${it.sender}" }) { NewSenderCard(it, actions) }
+                        if (!state.loading && state.unmatched.isEmpty() && state.newSenders.isEmpty()) {
                             item { EmptyState("Nothing unmatched", "Bank messages that no rule understands show up here so you can teach Balanz.", icon = Icons.Outlined.Inbox, modifier = Modifier.padding(top = 40.dp)) }
                         }
                         items(state.unmatched, key = { "u${it.id}" }) { UnmatchedCard(it, actions) }
@@ -215,8 +235,8 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             item.category?.let { suggested ->
                 item(key = "confirm") { SoftChip("Confirm ${suggested.name}", { actions.category(txn.id, suggested) }, icon = Icons.Rounded.Check, selected = true) }
             }
+            item(key = "transfer") { SoftChip("Between my accounts", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
             items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
-            item(key = "transfer") { SoftChip("Transfer", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
         }
     }
 }
@@ -244,9 +264,92 @@ private fun UnmatchedCard(sms: UnmatchedSms, actions: InboxActions) {
 }
 
 @Composable
+private fun FormatChangedNotice(c: ChangedSender) {
+    Row(
+        Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Rounded.WarningAmber, null, tint = Balanz.colors.warning, modifier = Modifier.padding(end = 10.dp))
+        Column {
+            Text("${c.sender} may have changed its messages", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+            Text(
+                "${if (c.count == 1) "A payment message" else "${c.count} payment messages"} since ${formatWhen(c.since)} didn't fit your rules. Teach the new wording below so they're tracked again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Balanz.colors.inkSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NewSenderCard(g: NewSenderGroup, actions: InboxActions) {
+    BalanzCard(contentPadding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.AccountBalance, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("New bank: ${g.sender}", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                Text(
+                    listOfNotNull(
+                        if (g.count == 1) "1 payment message" else "${g.count} payment messages",
+                        g.accountDigits?.let { "account ending $it" },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Balanz.colors.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            g.latest.body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.inkSecondary,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(12.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftChip("Add account", { actions.addAccount(g.sender, g.accountDigits) }, icon = Icons.Rounded.Add, selected = true)
+            SoftChip("Not a bank", { actions.ignoreSender(g.sender) }, icon = Icons.Rounded.Close, accent = Balanz.colors.inkSecondary)
+        }
+    }
+}
+
+@Composable
 private fun Hint(icon: ImageVector, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Balanz.colors.muted, modifier = Modifier.padding(end = 6.dp))
         Text(text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Balanz.colors.muted)
     }
 }
+
+private val noticeDate = DateTimeFormatter.ofPattern("d MMM")
+
+@Composable
+private fun OlderNotice(state: InboxState, onKeep: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    val since = state.cycleStart?.format(noticeDate).orEmpty()
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).fillMaxWidth()
+            .background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${state.olderCount} are from before this cycle",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.ink,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton({ asking = true }) { Text("Clear them", style = MaterialTheme.typography.labelLarge) }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            containerColor = Color.White,
+            title = { Text("Clear older payments?") },
+            text = { Text("${state.olderCount} payments from before $since leave the inbox without a category. They stay in History and you can still file any of them later.") },
+            confirmButton = { TextButton({ asking = false; onKeep() }) { Text("Clear") } },
+            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
+        )
+    }
+}
+

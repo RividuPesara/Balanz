@@ -36,6 +36,7 @@ fun RuleValidator.Issue.message(): String = when (this) {
     RuleValidator.Issue.TooGeneric -> "Too little fixed text, so it could match almost anything. Mark fewer parts"
     RuleValidator.Issue.DoesNotMatchSample -> "The template no longer matches the sample message"
     RuleValidator.Issue.InvalidPattern -> "The template can't be read"
+    RuleValidator.Issue.LooseWildcard -> "A skipped part hides an amount or a word like credited. Mark it instead of skipping it"
     RuleValidator.Issue.AutoConfirmNeedsCategory -> "Auto-confirm needs a default category"
 }
 

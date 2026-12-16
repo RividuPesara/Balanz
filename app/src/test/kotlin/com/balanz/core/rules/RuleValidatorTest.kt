@@ -61,6 +61,11 @@ class RuleValidatorTest {
         assertTrue(RuleValidator.validate(t, Direction.OUT, "Txn (POS) [ok] Rs 10.00 + fee? *done* now").isEmpty())
     }
 
+    @Test fun wildcardOverAnAmountInTheSampleIsFlagged() {
+        val issues = RuleValidator.validate("Paid Rs {amount} at the shop.{*}", Direction.OUT, "Paid Rs 100.00 at the shop. Bal Rs 5,000.00")
+        assertTrue(Issue.LooseWildcard in issues)
+    }
+
     @Test fun autoConfirmNeedsCategory() {
         assertTrue(Issue.AutoConfirmNeedsCategory in RuleValidator.validate(good, Direction.OUT, null, autoConfirm = true))
         assertTrue(RuleValidator.validate(good, Direction.OUT, null, autoConfirm = true, defaultCategoryId = 3).isEmpty())

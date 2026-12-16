@@ -31,6 +31,10 @@ class SettingsViewModel @Inject constructor(
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
     val import: StateFlow<ImportState> = _import.asStateFlow()
 
+    fun setRollover(on: Boolean) {
+        viewModelScope.launch { settings.setRollover(on) }
+    }
+
     fun setCycleDay(day: Int) {
         viewModelScope.launch { settings.setCycleStartDay(day) }
     }

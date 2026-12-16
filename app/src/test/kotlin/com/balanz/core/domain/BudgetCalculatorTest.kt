@@ -35,6 +35,23 @@ class BudgetCalculatorTest {
         assertEquals(999_00L, s.noBudget.single().spentCents)
     }
 
+    @Test fun leftoverCarriesOverUpToOneCycleOfBudget() {
+        val s = BudgetCalculator.summarise(
+            listOf(food, rent, misc),
+            listOf(txn(1, 2_000_00)),
+            previousCycle = listOf(txn(1, 15_000_00), txn(2, 45_000_00), txn(3, 1_000_00)),
+        )
+        val byName = s.budgeted.associateBy { it.category.name }
+        assertEquals(10_000_00L, byName.getValue("Food").carriedCents)
+        assertEquals(35_000_00L, byName.getValue("Food").budgetCents)
+        // overspending last cycle carries nothing rather than a debt
+        assertEquals(0L, byName.getValue("Rent").carriedCents)
+        assertEquals(40_000_00L, byName.getValue("Rent").budgetCents)
+
+        val idle = BudgetCalculator.summarise(listOf(food), emptyList(), previousCycle = emptyList())
+        assertEquals(50_000_00L, idle.budgeted.single().budgetCents)
+    }
+
     @Test fun transfersUnknownsAndUncategorisedAreNotSpending() {
         val s = BudgetCalculator.summarise(
             listOf(food),

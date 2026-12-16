@@ -6,11 +6,13 @@ import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
+import com.balanz.core.data.TagRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
+import com.balanz.core.model.Tag
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import com.balanz.core.ui.isTransfer
@@ -36,6 +38,7 @@ data class HistoryFilters(
     val type: TypeFilter = TypeFilter.ALL,
     val accountId: Long? = null,
     val categoryId: Long? = null,
+    val tagId: Long? = null,
 )
 
 data class DayGroup(val date: LocalDate, val items: List<Transaction>)
@@ -50,6 +53,7 @@ data class HistoryState(
     val outCents: Long = 0,
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val tags: List<Tag> = emptyList(),
     val today: LocalDate = LocalDate.now(),
 ) {
     val accountNames: Map<Long, String> = accounts.associate { it.id to it.name }
@@ -63,6 +67,7 @@ class HistoryViewModel @Inject constructor(
     accounts: AccountRepo,
     categories: CategoryRepo,
     settings: SettingsRepo,
+    tags: TagRepo,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -87,8 +92,9 @@ class HistoryViewModel @Inject constructor(
         filters,
         accounts.observeAll(),
         categories.observeAll(),
-    ) { (c, current, txns), f, accountList, cats ->
-        val shown = txns.filter { matches(it, f) }
+        combine(tags.observeAll(), tags.observeLinks()) { t, l -> t to l },
+    ) { (c, current, txns), f, accountList, cats, (tagList, links) ->
+        val shown = txns.filter { matches(it, f, links[it.id].orEmpty()) }
         HistoryState(
             loading = false,
             cycle = c,
@@ -99,6 +105,7 @@ class HistoryViewModel @Inject constructor(
             outCents = shown.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
             accounts = accountList,
             categories = cats,
+            tags = tagList,
             today = day(clock.now()),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryState())
@@ -113,18 +120,21 @@ class HistoryViewModel @Inject constructor(
 
     fun setCategory(id: Long?) = filters.update { it.copy(categoryId = id) }
 
+    fun setTag(id: Long?) = filters.update { it.copy(tagId = id) }
+
     private fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
 
     companion object {
         // unexplained gaps count with their side so a money out filter still shows them
-        fun matches(t: Transaction, f: HistoryFilters): Boolean {
+        fun matches(t: Transaction, f: HistoryFilters, tagIds: Set<Long> = emptySet()): Boolean {
             val typeOk = when (f.type) {
                 TypeFilter.ALL -> true
                 TypeFilter.OUT -> t.type == TxnType.EXPENSE || t.type == TxnType.UNKNOWN_OUT
                 TypeFilter.IN -> t.type == TxnType.INCOME || t.type == TxnType.UNKNOWN_IN
                 TypeFilter.TRANSFER -> t.type.isTransfer
             }
-            return typeOk && (f.accountId == null || t.accountId == f.accountId) && (f.categoryId == null || t.categoryId == f.categoryId)
+            return typeOk && (f.accountId == null || t.accountId == f.accountId) && (f.categoryId == null || t.categoryId == f.categoryId) &&
+                (f.tagId == null || f.tagId in tagIds)
         }
     }
 }

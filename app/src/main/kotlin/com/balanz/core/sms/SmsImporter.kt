@@ -55,7 +55,7 @@ class SmsImporter @Inject constructor(
             }
             when (result.getOrNull()) {
                 is ProcessResult.Recorded -> recorded++
-                is ProcessResult.Unmatched -> unmatched++
+                is ProcessResult.Unmatched, is ProcessResult.NewSender -> unmatched++
                 null -> failed++
                 else -> skipped++
             }

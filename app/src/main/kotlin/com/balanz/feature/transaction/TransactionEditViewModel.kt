@@ -8,12 +8,16 @@ import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.Clock
+import com.balanz.core.data.GoalRepo
 import com.balanz.core.data.ManualLedger
 import com.balanz.core.data.RuleRepo
+import com.balanz.core.data.TagRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.Goal
+import com.balanz.core.model.Tag
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -37,9 +41,13 @@ data class TxnDraft(
     val amount: String = "",
     val flow: MoneyFlow = MoneyFlow.OUT,
     val accountId: Long? = null,
+    val toAccountId: Long? = null,
     val categoryId: Long? = null,
     val date: LocalDate = LocalDate.now(),
     val note: String = "",
+    val goalId: Long? = null,
+    val tagIds: Set<Long> = emptySet(),
+    val newTag: String = "",
 ) {
     val amountCents: Long? get() = amount.toCentsOrNull()?.takeIf { it > 0 }
     val amountError: Boolean get() = amountCents == null
@@ -53,6 +61,8 @@ data class TxnEditState(
     val expense: List<Category> = emptyList(),
     val income: List<Category> = emptyList(),
     val ruleName: String? = null,
+    val goals: List<Goal> = emptyList(),
+    val tags: List<Tag> = emptyList(),
     val showErrors: Boolean = false,
     val confirmDelete: Boolean = false,
     val done: Boolean = false,
@@ -73,6 +83,8 @@ class TransactionEditViewModel @Inject constructor(
     private val accounts: AccountRepo,
     private val categories: CategoryRepo,
     private val rules: RuleRepo,
+    private val goals: GoalRepo,
+    private val tags: TagRepo,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -103,6 +115,8 @@ class TransactionEditViewModel @Inject constructor(
                 categoryId = it.categoryId,
                 date = Instant.ofEpochMilli(it.occurredAt).atZone(zone).toLocalDate(),
                 note = it.note.orEmpty(),
+                goalId = it.goalId,
+                tagIds = tags.tagIdsFor(it.id),
             )
         } ?: TxnDraft(accountId = accountId ?: accountList.singleOrNull()?.id, date = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate())
         _state.update {
@@ -114,6 +128,8 @@ class TransactionEditViewModel @Inject constructor(
                 expense = expense,
                 income = income,
                 ruleName = txn?.ruleId?.let { r -> rules.get(r)?.name },
+                goals = goals.observeProgress().first().map { g -> g.goal },
+                tags = tags.observeAll().first(),
             )
         }
     }
@@ -125,13 +141,35 @@ class TransactionEditViewModel @Inject constructor(
     // a category only fits one side so switching sides drops it
     fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null) }
 
-    fun onAccount(id: Long?) = edit { it.copy(accountId = id) }
+    fun onAccount(id: Long?) = edit { it.copy(accountId = id, toAccountId = it.toAccountId.takeIf { to -> to != id }) }
+
+    fun onToAccount(id: Long?) = edit { it.copy(toAccountId = id) }
 
     fun onCategory(id: Long?) = edit { it.copy(categoryId = if (it.categoryId == id) null else id) }
 
     fun onDate(date: LocalDate) = edit { it.copy(date = date) }
 
     fun onNote(text: String) = edit { it.copy(note = text) }
+
+    fun onGoal(id: Long?) = edit { it.copy(goalId = if (it.goalId == id) null else id) }
+
+    fun onTag(id: Long) = edit { it.copy(tagIds = if (id in it.tagIds) it.tagIds - id else it.tagIds + id) }
+
+    fun onNewTag(text: String) = edit { it.copy(newTag = text) }
+
+    fun addTag() {
+        val name = _state.value.draft.newTag.trim()
+        if (name.isEmpty()) return
+        viewModelScope.launch {
+            val tag = tags.findOrCreate(name)
+            _state.update { s ->
+                s.copy(
+                    tags = (s.tags + tag).distinctBy { it.id }.sortedBy { it.name.lowercase() },
+                    draft = s.draft.copy(tagIds = s.draft.tagIds + tag.id, newTag = ""),
+                )
+            }
+        }
+    }
 
     fun save() {
         val s = _state.value
@@ -141,7 +179,10 @@ class TransactionEditViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            ledger.save(build(s, cents))
+            val txn = build(s, cents)
+            val to = s.draft.toAccountId
+            val id = if (s.isNew && s.draft.flow == MoneyFlow.TRANSFER && to != null && to != s.draft.accountId) ledger.saveTransfer(txn, to) else ledger.save(txn)
+            tags.setTags(id, s.draft.tagIds)
             _state.update { it.copy(done = true) }
         }
     }
@@ -166,6 +207,7 @@ class TransactionEditViewModel @Inject constructor(
             status = status,
             occurredAt = occurredAt(d.date, old),
             note = d.note.trim().ifEmpty { null },
+            goalId = d.goalId,
             // leaving a transfer breaks the pair so the other side is not left pointing at it
             transferGroupId = old?.transferGroupId.takeIf { type.isTransfer },
         )

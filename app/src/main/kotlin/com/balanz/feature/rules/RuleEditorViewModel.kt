@@ -7,6 +7,7 @@ import com.balanz.core.common.normalize
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.RuleRepo
+import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
@@ -106,6 +107,7 @@ data class EditorState(
     val report: DraftReport? = null,
     val after: AfterSave? = null,
     val confirmDelete: Boolean = false,
+    val confirmedCount: Int = 0,
     val done: Boolean = false,
 )
 
@@ -118,6 +120,7 @@ class RuleEditorViewModel @Inject constructor(
     private val past: PastSms,
     private val pipeline: SmsPipeline,
     categories: CategoryRepo,
+    private val transactions: TransactionRepo,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EditorState())
@@ -153,7 +156,8 @@ class RuleEditorViewModel @Inject constructor(
             }
         }
         val allSenders = (senders + listOfNotNull(draft.sender.takeIf { it.isNotBlank() })).distinctBy { it.uppercase() }
-        _state.update { it.copy(loading = false, isNew = rule == null, draft = draft, senders = allSenders) }
+        val confirmed = rule?.let { transactions.confirmedFromRule(it.id) } ?: 0
+        _state.update { it.copy(loading = false, isNew = rule == null, draft = draft, senders = allSenders, confirmedCount = confirmed) }
     }
 
     private fun edit(block: (RuleDraft) -> RuleDraft) = _state.update { it.copy(draft = block(it.draft), report = null) }

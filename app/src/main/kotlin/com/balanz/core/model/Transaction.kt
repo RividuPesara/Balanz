@@ -17,4 +17,5 @@ data class Transaction(
     val note: String? = null,
     val rawSms: String? = null,
     val smsHash: String? = null,
+    val goalId: Long? = null,
 )

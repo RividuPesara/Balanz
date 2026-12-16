@@ -1,5 +1,6 @@
 package com.balanz.feature.settings.navigation
 
+import android.net.Uri
 import androidx.compose.ui.unit.Dp
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -19,10 +20,14 @@ const val ACCOUNTS_ROUTE = "settings/accounts"
 const val CATEGORIES_ROUTE = "settings/categories"
 const val BLOCK_LIST_ROUTE = "settings/blocklist"
 const val CATEGORY_RULES_ROUTE = "settings/category-rules"
-private const val ACCOUNT_EDIT_ROUTE = "settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}={${AccountEditViewModel.ACCOUNT_ID_ARG}}"
+private const val ACCOUNT_EDIT_ROUTE = "settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}={${AccountEditViewModel.ACCOUNT_ID_ARG}}" +
+    "&${AccountEditViewModel.SENDER_ARG}={${AccountEditViewModel.SENDER_ARG}}&${AccountEditViewModel.SUFFIX_ARG}={${AccountEditViewModel.SUFFIX_ARG}}"
 
 fun NavController.navigateToAccountEdit(id: Long?) =
     navigate("settings/accounts/edit?${AccountEditViewModel.ACCOUNT_ID_ARG}=${id ?: -1}")
+
+fun NavController.navigateToNewAccount(sender: String, suffix: String?) =
+    navigate("settings/accounts/edit?${AccountEditViewModel.SENDER_ARG}=${Uri.encode(sender)}&${AccountEditViewModel.SUFFIX_ARG}=${Uri.encode(suffix.orEmpty())}")
 
 fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding: Dp, onRules: () -> Unit) {
     composable(SETTINGS_ROUTE) {
@@ -40,7 +45,11 @@ fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding:
     }
     composable(
         ACCOUNT_EDIT_ROUTE,
-        arguments = listOf(navArgument(AccountEditViewModel.ACCOUNT_ID_ARG) { type = NavType.LongType; defaultValue = -1L }),
+        arguments = listOf(
+            navArgument(AccountEditViewModel.ACCOUNT_ID_ARG) { type = NavType.LongType; defaultValue = -1L },
+            navArgument(AccountEditViewModel.SENDER_ARG) { type = NavType.StringType; defaultValue = "" },
+            navArgument(AccountEditViewModel.SUFFIX_ARG) { type = NavType.StringType; defaultValue = "" },
+        ),
     ) {
         AccountEditRoute(onDone = navController::popBackStack)
     }

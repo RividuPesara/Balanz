@@ -15,8 +15,10 @@ import com.balanz.core.datastore.SettingsDataStore
 import com.balanz.core.model.Account
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.CategoryRule
-import com.balanz.core.model.CategoryRuleType
 import com.balanz.core.model.Direction
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -77,9 +80,21 @@ class SmsPipelineTest {
 
     private suspend fun allTxns() = txns.observeRecent(100).first()
 
-    @Test fun unknownSenderStops() = runBlocking<Unit> {
-        assertEquals(ProcessResult.UnknownSender, sms("BOC", card("216.48", "2457.24"), 10_000))
+    @Test fun bankMessageFromANewSenderIsKeptToBecomeAnAccount() = runBlocking<Unit> {
+        val r = sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521 at KEELLS. Avl Bal Rs 40,000.00", 10_000) as ProcessResult.NewSender
+        assertEquals("HNB", unmatched.get(r.id)!!.sender)
+        assertEquals(ProcessResult.Duplicate, sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521 at KEELLS. Avl Bal Rs 40,000.00", 10_000))
+    }
+
+    @Test fun otherMessagesFromUnknownSendersAreDropped() = runBlocking<Unit> {
+        assertEquals(ProcessResult.UnknownSender, sms("Daraz", "Mega sale, get Rs 500 off your next order", 10_000))
+        assertEquals(ProcessResult.UnknownSender, sms("Mom", "Paid Rs 500.00 for the bread", 20_000))
         assertTrue(unmatched.observeAll().first().isEmpty())
+    }
+
+    @Test fun ignoredSenderIsNeverKept() = runBlocking<Unit> {
+        settings.ignoreSender("hnb")
+        assertEquals(ProcessResult.UnknownSender, sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521. Avl Bal Rs 40,000.00", 10_000))
     }
 
     @Test fun cardSmsCreatesPendingExpenseAndSeedsBalance() = runBlocking<Unit> {
@@ -159,9 +174,17 @@ class SmsPipelineTest {
         assertTrue(allTxns().isEmpty())
     }
 
+    @Test fun moneyMessageThatFitsNoRuleFromAKnownBankIsFlagged() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        val r = sms("BOC", "Dear customer, Rs 1,000.00 was debited from your account 487 for a standing order", 10_000) as ProcessResult.Unmatched
+        assertTrue(r.formatChanged)
+    }
+
     @Test fun unknownWordingGoesToUnmatched() = runBlocking<Unit> {
         addAccount("BOC Main", "BOC", "487")
         val r = sms("BOC", "Your e-statement for November is ready", 10_000) as ProcessResult.Unmatched
+        assertFalse(r.formatChanged)
         val row = unmatched.get(r.id)!!
         assertEquals(10_000L, row.sentAt)
         assertEquals(10_050L, row.receivedAt)
@@ -222,6 +245,18 @@ class SmsPipelineTest {
         assertEquals(main, txns.get(r.transaction.id)!!.accountId)
         assertEquals(50_00L, accounts.get(main)!!.balanceCents)
         assertEquals(10_000L, accounts.get(main)!!.balanceUpdatedAt)
+    }
+
+    @Test fun taughtRuleAutoConfirmsOnlyAfterThreeConfirmedPayments() = runBlocking<Unit> {
+        addAccount("Sampath", "Sampath", "921")
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!.id
+        rules.save(SmsRule(name = "debit", sender = "Sampath", template = "Debit Rs {amount} from AC {account} ref {*}", direction = Direction.OUT, defaultCategoryId = food, autoConfirm = true))
+        val statuses = (1..4).map { i ->
+            val r = sms("Sampath", "Debit Rs $i,000.00 from AC XXXX921 ref $i", i * 10_000L) as ProcessResult.Recorded
+            if (r.transaction.status == TxnStatus.PENDING) txns.setCategory(r.transaction.id, food, confirm = true)
+            r.transaction.status
+        }
+        assertEquals(listOf(TxnStatus.PENDING, TxnStatus.PENDING, TxnStatus.PENDING, TxnStatus.CONFIRMED), statuses)
     }
 
     @Test fun reprocessConsumesMessagesTheNewRuleReads() = runBlocking<Unit> {
@@ -295,7 +330,7 @@ class SmsPipelineTest {
         val boc = addAccount("BOC Main", "BOC", "487")
         rules.addPack(RulePacks.boc())
         val rent = categories.observeActive(CategoryKind.EXPENSE).first().first().id
-        categoryRules.add(CategoryRule(type = CategoryRuleType.AMOUNT, direction = Direction.OUT, categoryId = rent, accountId = boc, amountCents = 21648))
+        categoryRules.add(CategoryRule(name = "Rent", categoryId = rent, conditions = listOf(RuleCondition(RuleField.AMOUNT, RuleOp.EQ, 21648), RuleCondition(RuleField.ACCOUNT, RuleOp.IS, boc))))
 
         val hit = sms("BOC", card("216.48", "2,457.24"), 10_000) as ProcessResult.Recorded
         assertEquals(rent, hit.transaction.categoryId)
@@ -310,7 +345,7 @@ class SmsPipelineTest {
         addAccount("DF", "DF-Alert")
         rules.addPack(RulePacks.dialogFinance())
         val food = categories.observeActive(CategoryKind.EXPENSE).first().first().id
-        categoryRules.add(CategoryRule(type = CategoryRuleType.AMOUNT, direction = Direction.OUT, categoryId = food, amountCents = 5_000_00))
+        categoryRules.add(CategoryRule(name = "Food", categoryId = food, conditions = listOf(RuleCondition(RuleField.AMOUNT, RuleOp.EQ, 5_000_00))))
         val r = sms("DF-Alert", dfOut("5,000.00", "10,000.00"), 10_000) as ProcessResult.Recorded
         assertEquals(null, r.transaction.categoryId)
         assertEquals(TxnStatus.PENDING, r.transaction.status)

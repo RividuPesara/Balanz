@@ -18,6 +18,12 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
 
     suspend fun setLastImportAt(at: Long) = store.setLastImportAt(at)
 
+    suspend fun setTotalExcludedAccounts(ids: Set<Long>) = store.setTotalExcludedAccounts(ids)
+
+    suspend fun ignoreSender(sender: String) = store.ignoreSender(sender)
+
+    suspend fun setRollover(on: Boolean) = store.setRollover(on)
+
     suspend fun budgetAlertsSent(): Set<String> = store.budgetAlertsSent()
 
     suspend fun setBudgetAlertsSent(keys: Set<String>) = store.setBudgetAlertsSent(keys)

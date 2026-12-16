@@ -37,11 +37,12 @@ class BudgetAlertWatcher @Inject constructor(
     fun start() {
         scope.launch {
             opener.state.first { it == DatabaseOpener.State.Ready }
-            val cycle = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
-                .map { CycleCalculator(it, zone).cycleAt(clock.now()) }
-            cycle.flatMapLatest { c ->
-                combine(transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { txns, cats ->
-                    c to BudgetCalculator.summarise(cats, txns)
+            val cycle = settings.settings.map { it.cycleStartDay to it.rollover }.distinctUntilChanged()
+                .map { (day, rollover) -> CycleCalculator(day, zone).let { calc -> calc.cycleAt(clock.now()).let { c -> Triple(c, calc.previous(c), rollover) } } }
+            cycle.flatMapLatest { (c, before, rollover) ->
+                combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { txns, cats ->
+                    val start = c.startMillis(zone)
+                    c to BudgetCalculator.summarise(cats, txns.filter { it.occurredAt >= start }, txns.filter { it.occurredAt < start }.takeIf { rollover })
                 }
             }.collect { (c, summary) ->
                 val plan = BudgetAlertPlanner.plan(c.start, summary, settings.budgetAlertsSent())

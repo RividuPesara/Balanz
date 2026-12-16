@@ -28,6 +28,8 @@ class TestGraph(dir: File) {
     val unmatched = UnmatchedSmsRepo(db.unmatchedSmsDao())
     val settings = SettingsRepo(SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "s.preferences_pb") }))
     val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
+    val goals = com.balanz.core.data.GoalRepo(db, clock)
+    val tags = com.balanz.core.data.TagRepo(db, clock)
     val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db), categoryRules)
 
     suspend fun addAccount(name: String, sender: String?, suffix: String? = null, balance: Long? = null): Long =

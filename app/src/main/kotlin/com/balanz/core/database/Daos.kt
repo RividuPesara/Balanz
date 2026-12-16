@@ -2,6 +2,7 @@ package com.balanz.core.database
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.balanz.core.model.CategoryKind
@@ -66,8 +67,18 @@ interface CategoryDao {
     @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: Long, sortOrder: Int)
 
-    @Query("UPDATE categories SET monthlyBudgetCents = :cents WHERE id = :id")
+    // setting a budget by hand settles any draft for that category
+    @Query("UPDATE categories SET monthlyBudgetCents = :cents, suggestedBudgetCents = NULL WHERE id = :id")
     suspend fun setBudget(id: Long, cents: Long?)
+
+    @Query("UPDATE categories SET suggestedBudgetCents = :cents WHERE id = :id")
+    suspend fun setSuggestion(id: Long, cents: Long?)
+
+    @Query("UPDATE categories SET suggestedBudgetCents = NULL")
+    suspend fun clearSuggestions()
+
+    @Query("UPDATE categories SET monthlyBudgetCents = suggestedBudgetCents, suggestedBudgetCents = NULL WHERE suggestedBudgetCents IS NOT NULL AND (:id IS NULL OR id = :id)")
+    suspend fun acceptSuggestions(id: Long?)
 
     @Query("UPDATE categories SET isArchived = :archived WHERE id = :id")
     suspend fun setArchived(id: Long, archived: Boolean)
@@ -167,6 +178,15 @@ interface TransactionDao {
     @Query("UPDATE transactions SET categoryId = :to WHERE categoryId = :from")
     suspend fun moveCategory(from: Long, to: Long)
 
+    @Query("UPDATE transactions SET goalId = :goalId WHERE id = :id")
+    suspend fun setGoal(id: Long, goalId: Long?)
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE ruleId = :ruleId AND status = 'CONFIRMED' AND categoryId IS NOT NULL")
+    suspend fun countConfirmedFromRule(ruleId: Long): Int
+
+    @Query("UPDATE transactions SET status = 'CONFIRMED' WHERE status = 'PENDING' AND occurredAt < :before")
+    suspend fun confirmPendingBefore(before: Long): Int
+
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
     suspend fun setAccount(id: Long, accountId: Long)
 
@@ -203,11 +223,29 @@ interface CategoryRuleDao {
     @Insert
     suspend fun insert(rule: CategoryRuleEntity): Long
 
-    @Query("SELECT * FROM category_rules ORDER BY createdAt DESC")
+    @Update
+    suspend fun update(rule: CategoryRuleEntity)
+
+    @Query("SELECT * FROM category_rules ORDER BY sortOrder, id")
     fun observeAll(): Flow<List<CategoryRuleEntity>>
 
-    @Query("SELECT * FROM category_rules")
+    @Query("SELECT * FROM category_rules ORDER BY sortOrder, id")
     suspend fun getAll(): List<CategoryRuleEntity>
+
+    @Query("SELECT * FROM category_rules WHERE id = :id")
+    suspend fun get(id: Long): CategoryRuleEntity?
+
+    @Query(
+        "SELECT r.*, c.kind AS kind FROM category_rules r JOIN categories c ON c.id = r.categoryId " +
+            "WHERE r.enabled = 1 AND c.isArchived = 0 ORDER BY r.sortOrder, r.id",
+    )
+    suspend fun getActive(): List<ActiveCategoryRule>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM category_rules")
+    suspend fun nextSortOrder(): Int
+
+    @Query("UPDATE category_rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
 
     @Query("DELETE FROM category_rules WHERE id = :id")
     suspend fun delete(id: Long)
@@ -217,4 +255,60 @@ interface CategoryRuleDao {
 
     @Query("DELETE FROM category_rules WHERE categoryId = :categoryId")
     suspend fun deleteForCategory(categoryId: Long)
+}
+
+data class GoalSum(val goalId: Long, val total: Long)
+
+@Dao
+interface GoalDao {
+    @Query("SELECT * FROM goals WHERE isArchived = 0 ORDER BY createdAt, id")
+    fun observeActive(): Flow<List<GoalEntity>>
+
+    @Query("SELECT goalId, SUM(amountCents) AS total FROM transactions WHERE goalId IS NOT NULL GROUP BY goalId")
+    fun observeSums(): Flow<List<GoalSum>>
+
+    @Query("SELECT * FROM goals WHERE id = :id")
+    suspend fun get(id: Long): GoalEntity?
+
+    @Insert
+    suspend fun insert(goal: GoalEntity): Long
+
+    @Update
+    suspend fun update(goal: GoalEntity)
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE transactions SET goalId = NULL WHERE goalId = :id")
+    suspend fun unlinkTransactions(id: Long)
+}
+
+@Dao
+interface TagDao {
+    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<TagEntity>>
+
+    @Query("SELECT * FROM transaction_tags")
+    fun observeLinks(): Flow<List<TransactionTagEntity>>
+
+    @Query("SELECT tagId FROM transaction_tags WHERE transactionId = :transactionId")
+    suspend fun tagIdsFor(transactionId: Long): List<Long>
+
+    @Query("SELECT * FROM tags WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun findByName(name: String): TagEntity?
+
+    @Insert
+    suspend fun insert(tag: TagEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun link(links: List<TransactionTagEntity>)
+
+    @Query("DELETE FROM transaction_tags WHERE transactionId = :transactionId")
+    suspend fun clearFor(transactionId: Long)
+
+    @Query("DELETE FROM transaction_tags WHERE tagId = :tagId")
+    suspend fun unlinkTag(tagId: Long)
+
+    @Query("DELETE FROM tags WHERE id = :id")
+    suspend fun delete(id: Long)
 }

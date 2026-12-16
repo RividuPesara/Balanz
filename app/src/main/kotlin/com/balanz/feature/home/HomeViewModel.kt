@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -33,20 +34,35 @@ import javax.inject.Inject
 data class HomeState(
     val loading: Boolean = true,
     val accounts: List<Account> = emptyList(),
+    val excluded: Set<Long> = emptySet(),
     val cycle: Cycle? = null,
     val daysLeft: Int = 0,
     val inCents: Long = 0,
     val spentCents: Long = 0,
-    val dailySpend: List<Float> = emptyList(),
-    val todayIndex: Int = 0,
+    val cumulative: List<Float> = emptyList(),
+    val previousCumulative: List<Float> = emptyList(),
+    val cycleDays: Int = 0,
     val budget: BudgetSummary? = null,
     val pendingCount: Int = 0,
     val recent: List<Transaction> = emptyList(),
     val categories: Map<Long, Category> = emptyMap(),
 ) {
-    val totalBalanceCents: Long = accounts.sumOf { it.balanceCents ?: 0 }
-    val hasBalances: Boolean = accounts.any { it.balanceCents != null }
+    val counted: List<Account> get() = accounts.filter { it.id !in excluded }
+    val totalBalanceCents: Long get() = counted.sumOf { it.balanceCents ?: 0 }
+    val hasBalances: Boolean get() = counted.any { it.balanceCents != null }
+    val savedCents: Long get() = inCents - spentCents
+
+    // spending so far against the same day of the last cycle, null when there is nothing to compare
+    val versusLastCents: Long? get() {
+        val today = cumulative.lastIndex
+        if (today < 0 || previousCumulative.isEmpty()) return null
+        val before = previousCumulative[today.coerceAtMost(previousCumulative.lastIndex)]
+        if (before <= 0f) return null
+        return cumulative[today].toLong() - before.toLong()
+    }
 }
+
+private data class Window(val cycle: Cycle, val previous: Cycle, val txns: List<Transaction>)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -54,54 +70,70 @@ class HomeViewModel @Inject constructor(
     accounts: AccountRepo,
     categories: CategoryRepo,
     transactions: TransactionRepo,
-    settings: SettingsRepo,
+    private val settings: SettingsRepo,
     private val clock: Clock,
 ) : ViewModel() {
 
     private val zone: ZoneId = ZoneId.systemDefault()
 
-    private val cycle = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
-        .map { CycleCalculator(it, zone).cycleAt(clock.now()) }
-
-    private val cycleTxns = cycle.flatMapLatest { c ->
-        transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { c to it }
-    }
+    private val window = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
+        .map { day -> CycleCalculator(day, zone).let { calc -> calc.cycleAt(clock.now()).let { it to calc.previous(it) } } }
+        .flatMapLatest { (c, prev) ->
+            transactions.observeBetween(prev.startMillis(zone), c.endMillis(zone)).map { Window(c, prev, it) }
+        }
 
     private val recent = combine(transactions.observeRecent(RECENT), categories.observeAll()) { txns, cats ->
         txns to cats.associateBy { it.id }
     }
 
-    val state: StateFlow<HomeState> = combine(
+    private val accountsAndExcluded = combine(
         accounts.observeActive(),
+        settings.settings.map { it.totalExcludedAccounts to it.rollover }.distinctUntilChanged(),
+    ) { a, (e, r) -> Triple(a, e, r) }
+
+    val state: StateFlow<HomeState> = combine(
+        accountsAndExcluded,
         categories.observeActive(CategoryKind.EXPENSE),
-        cycleTxns,
+        window,
         transactions.observePendingCount(),
         recent,
-    ) { accountList, expenseCategories, (c, txns), pending, (latest, categoryById) ->
+    ) { (accountList, excluded, rollover), expenseCategories, w, pending, (latest, categoryById) ->
+        val c = w.cycle
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
+        val now = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
+        val before = w.txns.filter { it.occurredAt < c.startMillis(zone) }
+        val todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt()
         HomeState(
             loading = false,
             accounts = accountList,
+            excluded = excluded,
             cycle = c,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
-            inCents = txns.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
-            spentCents = txns.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
-            dailySpend = dailySpend(c, txns),
-            todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt(),
-            budget = BudgetCalculator.summarise(expenseCategories, txns),
+            inCents = now.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
+            spentCents = now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
+            cumulative = cumulative(c, now).take(todayIndex + 1),
+            previousCumulative = cumulative(w.previous, before),
+            cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
+            budget = BudgetCalculator.summarise(expenseCategories, now, before.takeIf { rollover }),
             pendingCount = pending,
             recent = latest,
             categories = categoryById,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
-    private fun dailySpend(c: Cycle, txns: List<Transaction>): List<Float> {
+    fun setCounted(accountId: Long, counted: Boolean) {
+        val excluded = state.value.excluded
+        viewModelScope.launch { settings.setTotalExcludedAccounts(if (counted) excluded - accountId else excluded + accountId) }
+    }
+
+    private fun cumulative(c: Cycle, txns: List<Transaction>): List<Float> {
         val days = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt()
         val totals = FloatArray(days)
         txns.filter { it.type == TxnType.EXPENSE }.forEach { t ->
             val day = ChronoUnit.DAYS.between(c.start, Instant.ofEpochMilli(t.occurredAt).atZone(zone).toLocalDate()).toInt()
             if (day in 0 until days) totals[day] += t.amountCents.toFloat()
         }
+        for (i in 1 until days) totals[i] += totals[i - 1]
         return totals.toList()
     }
 

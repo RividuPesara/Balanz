@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Balanz</string>
+    <string name="widget_label">Budget left</string>
+    <string name="widget_description">What is left to spend this cycle and how much a day</string>
 </resources>

@@ -1,13 +1,16 @@
 package com.balanz.core.sms
 
+import com.balanz.core.common.formatMoney
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.CategoryRuleMatcher
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.CategoryRule
-import com.balanz.core.model.CategoryRuleType
-import com.balanz.core.model.Direction
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import kotlinx.coroutines.flow.first
@@ -19,26 +22,40 @@ class AutoFiler @Inject constructor(
     private val categories: CategoryRepo,
     private val tx: DbTransaction,
 ) {
-    // a new rule also files what is already waiting so the inbox empties straight away
     suspend fun addRule(rule: CategoryRule): Int = tx {
         val id = rules.add(rule)
-        val category = categories.get(rule.categoryId) ?: return@tx 0
-        val waiting = transactions.observePending().first().filter { CategoryRuleMatcher.match(listOf(rule.copy(id = id)), it) != null }
+        fileWaiting(rule.copy(id = id))
+    }
+
+    suspend fun updateRule(rule: CategoryRule): Int = tx {
+        rules.update(rule)
+        fileWaiting(rule)
+    }
+
+    // a new or changed rule also files what is already waiting so the inbox empties straight away
+    private suspend fun fileWaiting(rule: CategoryRule): Int {
+        if (!rule.enabled) return 0
+        val category = categories.get(rule.categoryId)?.takeIf { !it.isArchived } ?: return 0
+        val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
+        val waiting = transactions.observePending().first().filter { it.type == type && CategoryRuleMatcher.matches(rule, it) }
         waiting.forEach { transactions.confirmCategory(it.id, category) }
-        waiting.size
+        return waiting.size
     }
 
     // the second time the same amount on the same account gets the same category it looks like a habit worth a rule
     suspend fun suggestion(txn: Transaction, categoryId: Long): CategoryRule? {
-        val direction = when (txn.type) {
-            TxnType.EXPENSE -> Direction.OUT
-            TxnType.INCOME -> Direction.IN
-            else -> return null
-        }
+        if (txn.type != TxnType.EXPENSE && txn.type != TxnType.INCOME) return null
         val accountId = txn.accountId ?: return null
-        if (CategoryRuleMatcher.match(rules.all(), txn) != null) return null
+        if (CategoryRuleMatcher.match(rules.active(), txn) != null) return null
         if (transactions.countSame(categoryId, accountId, txn.type, txn.amountCents) < SUGGEST_AFTER) return null
-        return CategoryRule(type = CategoryRuleType.AMOUNT, direction = direction, categoryId = categoryId, accountId = accountId, amountCents = txn.amountCents)
+        return CategoryRule(
+            name = "LKR ${formatMoney(txn.amountCents)} exactly",
+            categoryId = categoryId,
+            conditions = listOf(
+                RuleCondition(RuleField.AMOUNT, RuleOp.EQ, number = txn.amountCents),
+                RuleCondition(RuleField.ACCOUNT, RuleOp.IS, number = accountId),
+            ),
+        )
     }
 
     private companion object {

@@ -21,6 +21,8 @@ data class CategorySpend(
     val category: Category,
     val spentCents: Long,
     val budgetCents: Long?,
+    // already included in budgetCents
+    val carriedCents: Long = 0,
 ) {
     val ratio: Double? get() = budgetCents?.let { spentCents.toDouble() / it }
 
@@ -41,20 +43,29 @@ data class BudgetSummary(
 
 object BudgetCalculator {
     // pending expenses count too so the number does not jump when the user categorises them
-    fun summarise(categories: List<Category>, cycleTransactions: List<Transaction>): BudgetSummary {
-        val spentByCategory = cycleTransactions
-            .filter { it.type == TxnType.EXPENSE && it.categoryId != null }
-            .groupBy { it.categoryId!! }
-            .mapValues { (_, txns) -> txns.sumOf { it.amountCents } }
+    // the previous cycle is only passed when leftover budget carries over
+    fun summarise(categories: List<Category>, cycleTransactions: List<Transaction>, previousCycle: List<Transaction>? = null): BudgetSummary {
+        val spentByCategory = spent(cycleTransactions)
+        val spentBefore = previousCycle?.let(::spent)
 
         val spends = categories
             .filter { it.kind == CategoryKind.EXPENSE && (!it.isArchived || it.id in spentByCategory) }
             .sortedBy { it.sortOrder }
-            .map { CategorySpend(it, spentByCategory[it.id] ?: 0, it.monthlyBudgetCents) }
+            .map { c ->
+                val base = c.monthlyBudgetCents
+                // capped at one cycle's budget so a forgotten category cannot pile up months of leftovers
+                val carried = if (base == null || spentBefore == null) 0 else (base - (spentBefore[c.id] ?: 0)).coerceIn(0, base)
+                CategorySpend(c, spentByCategory[c.id] ?: 0, base?.plus(carried), carried)
+            }
 
         return BudgetSummary(
             budgeted = spends.filter { it.budgetCents != null },
             noBudget = spends.filter { it.budgetCents == null },
         )
     }
+
+    private fun spent(txns: List<Transaction>): Map<Long, Long> = txns
+        .filter { it.type == TxnType.EXPENSE && it.categoryId != null }
+        .groupBy { it.categoryId!! }
+        .mapValues { (_, list) -> list.sumOf { it.amountCents } }
 }

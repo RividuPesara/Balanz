@@ -12,6 +12,7 @@ object RuleValidator {
         data object TooGeneric : Issue
         data object DoesNotMatchSample : Issue
         data object InvalidPattern : Issue
+        data object LooseWildcard : Issue
         data object AutoConfirmNeedsCategory : Issue
     }
 
@@ -43,8 +44,13 @@ object RuleValidator {
         // the engine matches normalised text so the sample must be checked the same way
         if (compiled == null) {
             issues += Issue.InvalidPattern
-        } else if (sample != null && compiled.regex.matchEntire(normalize(sample)) == null) {
-            issues += Issue.DoesNotMatchSample
+        } else if (sample != null) {
+            val m = compiled.regex.matchEntire(normalize(sample))
+            if (m == null) {
+                issues += Issue.DoesNotMatchSample
+            } else if (!TemplateCompiler.shapeHolds(template, compiled, m.groupValues)) {
+                issues += Issue.LooseWildcard
+            }
         }
         return issues
     }

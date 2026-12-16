@@ -1,10 +1,10 @@
 package com.balanz.core.database
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.balanz.core.model.CategoryKind
-import com.balanz.core.model.CategoryRuleType
 import com.balanz.core.model.Direction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -32,6 +32,8 @@ data class CategoryEntity(
     val monthlyBudgetCents: Long? = null,
     val sortOrder: Int,
     val isArchived: Boolean = false,
+    // a draft the user has not accepted yet so it never counts as a budget
+    val suggestedBudgetCents: Long? = null,
 )
 
 @Entity(tableName = "sms_rules", indices = [Index("sender")])
@@ -57,6 +59,8 @@ data class SmsRuleEntity(
         Index("accountId"),
         Index("categoryId"),
         Index("occurredAt"),
+        Index("goalId"),
+        Index("ruleId"),
     ],
 )
 data class TransactionEntity(
@@ -78,7 +82,29 @@ data class TransactionEntity(
     val rawSms: String? = null,
     // sqlite allows many nulls under a unique index so manual entries never collide
     val smsHash: String? = null,
+    val goalId: Long? = null,
 )
+
+@Entity(tableName = "goals")
+data class GoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val targetCents: Long,
+    // money put aside by hand, on top of the payments sent to the goal
+    val manualCents: Long = 0,
+    val createdAt: Long,
+    val isArchived: Boolean = false,
+)
+
+@Entity(tableName = "tags", indices = [Index(value = ["name"], unique = true)])
+data class TagEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "transaction_tags", primaryKeys = ["transactionId", "tagId"], indices = [Index("tagId")])
+data class TransactionTagEntity(val transactionId: Long, val tagId: Long)
 
 @Entity(tableName = "unmatched_sms", indices = [Index(value = ["smsHash"], unique = true)])
 data class UnmatchedSmsEntity(
@@ -94,11 +120,17 @@ data class UnmatchedSmsEntity(
 @Entity(tableName = "category_rules", indices = [Index("categoryId")])
 data class CategoryRuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val type: CategoryRuleType,
-    val direction: Direction,
+    val name: String,
     val categoryId: Long,
-    val accountId: Long?,
-    val amountCents: Long?,
-    val merchantText: String?,
+    // conditions are a json list so new kinds of condition need no schema change
+    val conditions: String,
+    val matchAll: Boolean,
+    val enabled: Boolean,
+    val sortOrder: Int,
     val createdAt: Long,
+)
+
+data class ActiveCategoryRule(
+    @Embedded val rule: CategoryRuleEntity,
+    val kind: CategoryKind,
 )

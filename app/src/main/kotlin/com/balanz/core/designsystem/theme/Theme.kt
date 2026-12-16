@@ -53,7 +53,7 @@ private val scheme = lightColorScheme(
 private fun interTight(weight: Int) =
     Font(R.font.inter_tight, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
-val InterTight = FontFamily(interTight(400), interTight(500), interTight(600))
+val InterTight = FontFamily(interTight(400), interTight(500), interTight(600), interTight(700))
 
 private fun style(size: Int, line: Int, weight: Int = 400, tracking: TextUnit = (-0.01).em) = TextStyle(
     fontFamily = InterTight,
@@ -63,23 +63,23 @@ private fun style(size: Int, line: Int, weight: Int = 400, tracking: TextUnit = 
     letterSpacing = tracking,
 )
 
-// the mockups set every size tight and never go bolder than medium
+// bold carries headings and key numbers while body text stays regular and a step smaller
 private val typography = Typography(
-    displayLarge = style(48, 52, tracking = (-0.04).em),
-    displayMedium = style(42, 46, tracking = (-0.04).em),
-    displaySmall = style(34, 40, tracking = (-0.03).em),
-    headlineLarge = style(32, 38, tracking = (-0.03).em),
-    headlineMedium = style(26, 32, tracking = (-0.03).em),
-    headlineSmall = style(22, 28, tracking = (-0.02).em),
-    titleLarge = style(20, 26, 500, (-0.02).em),
-    titleMedium = style(17, 22, 500),
-    titleSmall = style(16, 21, 500),
-    bodyLarge = style(17, 24),
-    bodyMedium = style(15, 21),
-    bodySmall = style(13, 18, tracking = 0.em),
-    labelLarge = style(16, 20, 500),
-    labelMedium = style(13, 17, 500, 0.em),
-    labelSmall = style(12, 15, 500, 0.em),
+    displayLarge = style(44, 48, 700, (-0.04).em),
+    displayMedium = style(38, 42, 700, (-0.04).em),
+    displaySmall = style(32, 38, 700, (-0.03).em),
+    headlineLarge = style(28, 34, 700, (-0.03).em),
+    headlineMedium = style(24, 30, 700, (-0.02).em),
+    headlineSmall = style(21, 27, 700, (-0.02).em),
+    titleLarge = style(19, 25, 700, (-0.01).em),
+    titleMedium = style(16, 21, 700),
+    titleSmall = style(15, 20, 600),
+    bodyLarge = style(16, 22),
+    bodyMedium = style(14, 20),
+    bodySmall = style(12, 16, tracking = 0.em),
+    labelLarge = style(15, 19, 600),
+    labelMedium = style(13, 17, 600, 0.em),
+    labelSmall = style(11, 14, 600, 0.em),
 )
 
 private val shapes = Shapes(

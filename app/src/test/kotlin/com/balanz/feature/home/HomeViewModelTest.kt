@@ -57,17 +57,40 @@ class HomeViewModelTest {
         assertEquals(80_000_00L, s.inCents)
         assertEquals(LocalDate.of(2026, 3, 1), s.cycle!!.start)
         assertEquals(22, s.daysLeft)
-        assertEquals(9, s.todayIndex)
-        assertEquals(31, s.dailySpend.size)
-        assertEquals(1_000_00f, s.dailySpend[1])
-        assertEquals(500_00f, s.dailySpend[8])
+        assertEquals(31, s.cycleDays)
+        assertEquals(10, s.cumulative.size)
+        assertEquals(1_000_00f, s.cumulative[1])
+        assertEquals(1_500_00f, s.cumulative[9])
+        assertEquals(80_000_00L - 1_500_00L, s.savedCents)
+    }
+
+    @Test fun spendingIsComparedWithTheSameDayLastCycle() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 4_000_00, LocalDate.of(2026, 2, 3))
+        add(TxnType.EXPENSE, 7_000_00, LocalDate.of(2026, 2, 20))
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+
+        val s = withTimeout(5_000) { vm.state.first { it.spentCents == 1_000_00L && it.previousCumulative.isNotEmpty() } }
+        assertEquals(28, s.previousCumulative.size)
+        assertEquals(11_000_00f, s.previousCumulative.last())
+        assertEquals(-3_000_00L, s.versusLastCents)
+    }
+
+    @Test fun leftOutAccountsAreNotInTheTotal() = runBlocking<Unit> {
+        graph.addAccount("Spending", sender = "A", balance = 10_000_00)
+        val savings = graph.addAccount("Savings", sender = "B", balance = 500_000_00)
+        withTimeout(5_000) { vm.state.first { it.accounts.size == 2 } }
+        vm.setCounted(savings, false)
+        val s = withTimeout(5_000) { vm.state.first { it.excluded.isNotEmpty() } }
+        assertEquals(10_000_00L, s.totalBalanceCents)
+        assertEquals(1, s.counted.size)
     }
 
     @Test fun cycleFollowsTheChosenStartDay() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(25)
         val s = withTimeout(5_000) { vm.state.first { it.cycle?.start == LocalDate.of(2026, 2, 25) } }
         assertEquals(15, s.daysLeft)
-        assertEquals(28, s.dailySpend.size)
+        assertEquals(28, s.cycleDays)
     }
 
     @Test fun pendingCountAndBudgetLeftAreShown() = runBlocking<Unit> {

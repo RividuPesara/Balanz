@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +53,7 @@ fun HistoryRoute(bottomPadding: Dp, onOpen: (Long) -> Unit, onAdd: () -> Unit, v
     val state by viewModel.state.collectAsStateWithLifecycle()
     HistoryScreen(
         state, bottomPadding,
-        HistoryActions(viewModel::previous, viewModel::next, viewModel::setType, viewModel::setAccount, viewModel::setCategory, onOpen, onAdd),
+        HistoryActions(viewModel::previous, viewModel::next, viewModel::setType, viewModel::setAccount, viewModel::setCategory, onOpen, onAdd, viewModel::setTag),
     )
 }
 
@@ -64,6 +65,7 @@ class HistoryActions(
     val category: (Long?) -> Unit = {},
     val open: (Long) -> Unit = {},
     val add: () -> Unit = {},
+    val tag: (Long?) -> Unit = {},
 )
 
 private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
@@ -151,6 +153,13 @@ private fun Filters(state: HistoryState, actions: HistoryActions) {
             val cats = state.categories.filter { !it.isArchived }
             LazyRow(Modifier.padding(top = 8.dp).bleed(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
                 items(cats, key = { it.id }) { c -> CategoryChip(c, { actions.category(if (f.categoryId == c.id) null else c.id) }, selected = f.categoryId == c.id) }
+            }
+        }
+        if (state.tags.isNotEmpty()) {
+            LazyRow(Modifier.padding(top = 8.dp).bleed(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                items(state.tags, key = { it.id }) { t ->
+                    SoftChip(t.name, { actions.tag(if (f.tagId == t.id) null else t.id) }, icon = Icons.Outlined.Sell, selected = f.tagId == t.id)
+                }
             }
         }
     }

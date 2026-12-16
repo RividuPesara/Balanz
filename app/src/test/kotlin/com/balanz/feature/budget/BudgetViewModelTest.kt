@@ -34,7 +34,7 @@ class BudgetViewModelTest {
 
     private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = millis(LocalDate.of(2026, 3, 21)) } }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
-    private val vm by lazy { BudgetViewModel(graph.transactions, categories, graph.settings, graph.clock) }
+    private val vm by lazy { BudgetViewModel(graph.transactions, categories, graph.accounts, graph.settings, graph.clock) }
 
     @After fun tearDown() = graph.close()
 
@@ -43,6 +43,10 @@ class BudgetViewModelTest {
             accountId = null, type = TxnType.EXPENSE, amountCents = cents, categoryId = categoryId,
             status = if (categoryId == null) TxnStatus.PENDING else TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = millis(date),
         ),
+    )
+
+    private suspend fun income(cents: Long, date: LocalDate) = graph.transactions.insert(
+        Transaction(accountId = null, type = TxnType.INCOME, amountCents = cents, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = millis(date)),
     )
 
     @Test fun summaryCoversTheCycleAndSplitsBudgeted() = runBlocking<Unit> {
@@ -102,5 +106,64 @@ class BudgetViewModelTest {
         assertEquals((5L downTo 0L).map { LocalDate.of(2026, 3, 1).minusMonths(it) }, s.trend.map { it.start })
         assertEquals(listOf(0L, 0L, 0L, 2_000_00L, 0L, 1_500_00L), s.trend.map { it.spentCents })
         assertEquals(1_000_00L, s.summary.budgeted.sumOf { it.spentCents } + s.noBudgetSpentCents)
+    }
+
+    @Test fun suggestionsAreDraftsUntilAccepted() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
+        val rent = expense.first { it.iconKey == "rent" }
+        val food = expense.first { it.iconKey == "food" }
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(150_000_00, month.plusDays(1))
+            spend(40_000_00, month.plusDays(2), rent.id)
+        }
+        withTimeout(5_000) { vm.state.first { !it.loading } }
+        vm.suggest()
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
+        assertEquals(150_000_00L, s.incomeCents)
+        assertEquals(40_000_00L, s.suggestions.first { it.id == rent.id }.suggestedBudgetCents)
+        assertTrue(s.summary.budgeted.isEmpty())
+
+        vm.acceptSuggestion(s.suggestions.first { it.id == rent.id })
+        withTimeout(5_000) { vm.state.first { st -> st.summary.budgeted.any { it.category.id == rent.id && it.budgetCents == 40_000_00L } } }
+
+        vm.startEdit(s.suggestions.first { it.id == food.id })
+        vm.onEditText("9000")
+        vm.saveEdit()
+        withTimeout(5_000) { vm.state.first { st -> st.summary.budgeted.any { it.category.id == food.id && it.budgetCents == 9_000_00L } && st.suggestions.none { it.id == food.id } } }
+
+        val left = vm.state.value.suggestions
+        vm.removeSuggestion(left.first())
+        withTimeout(5_000) { vm.state.first { it.suggestions.size == left.size - 1 } }
+        vm.dismissAllSuggestions()
+        val end = withTimeout(5_000) { vm.state.first { it.suggestions.isEmpty() } }
+        assertEquals(setOf(rent.id, food.id), end.summary.budgeted.map { it.category.id }.toSet())
+    }
+
+    @Test fun acceptAllTurnsEveryDraftIntoABudget() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        income(150_000_00, LocalDate.of(2026, 2, 2))
+        spend(40_000_00, LocalDate.of(2026, 2, 3), rent.id)
+        withTimeout(5_000) { vm.state.first { !it.loading } }
+        vm.suggest()
+        val drafts = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }.suggestions
+        vm.acceptAllSuggestions()
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isEmpty() && it.summary.budgeted.size == drafts.size } }
+        assertEquals(drafts.map { it.suggestedBudgetCents }.toSet(), s.summary.budgeted.map { it.budgetCents }.toSet())
+    }
+
+    @Test fun rolloverAddsLastCyclesLeftoverOnlyWhenSwitchedOn() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        categories.setBudget(rent.id, 40_000_00)
+        spend(30_000_00, LocalDate.of(2026, 2, 3), rent.id)
+        val off = withTimeout(5_000) { vm.state.first { it.summary.budgeted.isNotEmpty() } }
+        assertEquals(40_000_00L, off.summary.budgeted.single().budgetCents)
+
+        graph.settings.setRollover(true)
+        val on = withTimeout(5_000) { vm.state.first { it.summary.budgeted.singleOrNull()?.carriedCents == 10_000_00L } }
+        assertEquals(50_000_00L, on.summary.budgeted.single().budgetCents)
     }
 }

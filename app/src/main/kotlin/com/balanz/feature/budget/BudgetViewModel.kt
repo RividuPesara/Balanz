@@ -4,15 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.common.formatMoney
 import com.balanz.core.common.toCentsOrNull
+import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.BudgetCalculator
+import com.balanz.core.domain.BudgetPlanner
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -37,7 +42,9 @@ data class BudgetEdit(val category: Category, val text: String, val showError: B
     val cents: Long? get() = text.toCentsOrNull()?.takeIf { it > 0 }
 }
 
-data class CycleSpend(val start: LocalDate, val spentCents: Long)
+data class CycleSpend(val start: LocalDate, val spentCents: Long, val inCents: Long = 0) {
+    val savedCents: Long get() = inCents - spentCents
+}
 
 private data class CycleWindow(val cycle: Cycle, val current: Boolean, val trend: List<Cycle>, val txns: List<Transaction>)
 
@@ -51,7 +58,12 @@ data class BudgetState(
     val uncategorisedCents: Long = 0,
     val edit: BudgetEdit? = null,
     val trend: List<CycleSpend> = emptyList(),
+    val suggestions: List<Category> = emptyList(),
+    val incomeCents: Long? = null,
+    val noHistory: Boolean = false,
+    val insights: SpendingInsights = SpendingInsights(),
 ) {
+    val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
     val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents }
 
     // what can still be spent each day so the budget lasts to the end of the cycle
@@ -64,15 +76,17 @@ data class BudgetState(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class BudgetViewModel @Inject constructor(
-    transactions: TransactionRepo,
+    private val transactions: TransactionRepo,
     private val categories: CategoryRepo,
-    settings: SettingsRepo,
+    accounts: AccountRepo,
+    private val settings: SettingsRepo,
     private val clock: Clock,
 ) : ViewModel() {
 
     private val zone = ZoneId.systemDefault()
     private val offset = MutableStateFlow(0)
     private val edit = MutableStateFlow<BudgetEdit?>(null)
+    private val noHistory = MutableStateFlow(false)
 
     private val cycle = combine(settings.settings.map { it.cycleStartDay }.distinctUntilChanged(), offset) { day, back ->
         val calc = CycleCalculator(day, zone)
@@ -87,34 +101,52 @@ class BudgetViewModel @Inject constructor(
         transactions.observeBetween(trend.first().startMillis(zone), c.endMillis(zone)).map { CycleWindow(c, current, trend, it) }
     }
 
-    val state: StateFlow<BudgetState> = combine(window, categories.observeAll(), edit) { w, cats, e ->
+    val state: StateFlow<BudgetState> = combine(
+        window,
+        combine(categories.observeAll(), accounts.observeAll()) { c, a -> c to a.associate { it.id to it.name } },
+        edit,
+        noHistory,
+        settings.settings.map { it.rollover }.distinctUntilChanged(),
+    ) { w, (cats, accountNames), e, empty, rollover ->
         val c = w.cycle
         val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val loose = txns.filter { it.type == TxnType.EXPENSE && it.categoryId == null }
+        val trend = w.trend.map { t ->
+            val from = t.startMillis(zone)
+            val to = t.endMillis(zone)
+            val inCycle = w.txns.filter { it.occurredAt >= from && it.occurredAt < to }
+            CycleSpend(t.start, inCycle.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents }, inCycle.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents })
+        }
         BudgetState(
             loading = false,
             cycle = c,
             isCurrent = w.current,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
-            summary = BudgetCalculator.summarise(cats, txns),
+            summary = BudgetCalculator.summarise(cats, txns, previousCycle(w).takeIf { rollover }),
             uncategorisedCount = loose.size,
             uncategorisedCents = loose.sumOf { it.amountCents },
             edit = e,
-            trend = w.trend.map { t ->
-                val from = t.startMillis(zone)
-                val to = t.endMillis(zone)
-                CycleSpend(t.start, w.txns.filter { it.type == TxnType.EXPENSE && it.occurredAt >= from && it.occurredAt < to }.sumOf { it.amountCents })
-            },
+            trend = trend,
+            suggestions = cats.filter { it.suggestedBudgetCents != null && !it.isArchived && it.kind == CategoryKind.EXPENSE }.sortedBy { it.sortOrder },
+            incomeCents = BudgetPlanner.income(trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES).map { it.inCents }),
+            noHistory = empty,
+            insights = SpendingInsights.of(txns, accountNames, zone),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetState())
+
+    private fun previousCycle(w: CycleWindow): List<Transaction>? {
+        val before = w.trend.getOrNull(w.trend.size - 2) ?: return null
+        return w.txns.filter { it.occurredAt >= before.startMillis(zone) && it.occurredAt < before.endMillis(zone) }
+    }
 
     fun previous() = offset.update { it - 1 }
 
     fun next() = offset.update { minOf(0, it + 1) }
 
+    // a draft opens with its suggested amount so editing it is one step
     fun startEdit(category: Category) = edit.update {
-        BudgetEdit(category, category.monthlyBudgetCents?.let { formatMoney(it, alwaysShowCents = false) }.orEmpty())
+        BudgetEdit(category, (category.suggestedBudgetCents ?: category.monthlyBudgetCents)?.let { formatMoney(it, alwaysShowCents = false) }.orEmpty())
     }
 
     fun onEditText(text: String) = edit.update { it?.copy(text = text, showError = false) }
@@ -142,7 +174,44 @@ class BudgetViewModel @Inject constructor(
         }
     }
 
-    private companion object {
-        const val TREND_CYCLES = 6
+    // the last few finished cycles stand for a normal month better than the one still running
+    fun suggest() {
+        viewModelScope.launch {
+            val calc = CycleCalculator(settings.current().cycleStartDay, zone)
+            val past = generateSequence(calc.previous(calc.cycleAt(clock.now()))) { calc.previous(it) }.take(PLAN_CYCLES).toList()
+            val windows = past.map { transactions.between(it.startMillis(zone), it.endMillis(zone)) }
+            val incomes = windows.map { txns -> txns.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents } }
+            val spends = windows.filter { txns -> txns.any { it.type == TxnType.EXPENSE } }.map { txns ->
+                txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null }.groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
+            }
+            val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends)
+            // a suggestion equal to the budget already set needs no decision
+            val changed = result.lines.filter { it.suggestedCents != it.category.monthlyBudgetCents }
+            categories.setSuggestions(changed.associate { it.category.id to it.suggestedCents })
+            noHistory.value = result.lines.isEmpty()
+        }
+    }
+
+    fun dismissNoHistory() = noHistory.update { false }
+
+    fun acceptSuggestion(category: Category) {
+        viewModelScope.launch { categories.acceptSuggestion(category.id) }
+    }
+
+    fun removeSuggestion(category: Category) {
+        viewModelScope.launch { categories.clearSuggestion(category.id) }
+    }
+
+    fun acceptAllSuggestions() {
+        viewModelScope.launch { categories.acceptAllSuggestions() }
+    }
+
+    fun dismissAllSuggestions() {
+        viewModelScope.launch { categories.clearSuggestions() }
+    }
+
+    companion object {
+        private const val TREND_CYCLES = 6
+        const val PLAN_CYCLES = 3
     }
 }

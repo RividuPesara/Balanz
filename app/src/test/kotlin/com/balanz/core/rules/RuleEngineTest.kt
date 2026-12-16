@@ -115,6 +115,19 @@ class RuleEngineTest {
         assertEquals("generic", r.rule.name)
     }
 
+    @Test fun looseWildcardCannotSwallowAnotherAmountOrMeaning() {
+        val loose = SmsRule(name = "loose", sender = "S", template = "Rs {amount} {*} from your account", direction = Direction.OUT)
+        val engine = RuleEngine(listOf(loose), emptyList())
+        assertTrue(engine.evaluate("S", "Rs 500.00 paid at the shop from your account") is RuleResult.Matched)
+        assertTrue(engine.evaluate("S", "Rs 500.00 credited back from your account") is RuleResult.NoMatch)
+        assertTrue(engine.evaluate("S", "Rs 500.00 and Rs 200.00 fee taken from your account") is RuleResult.NoMatch)
+    }
+
+    @Test fun wordsInTheFixedTextMayAlsoSitInsideAWildcard() {
+        val rule = SmsRule(name = "debit", sender = "S", template = "Your account was debited Rs {amount} {*}", direction = Direction.OUT)
+        assertTrue(RuleEngine(listOf(rule), emptyList()).evaluate("S", "Your account was debited Rs 50.00 debited again by card") is RuleResult.Matched)
+    }
+
     @Test fun ignoreDirectionStoresNothing() {
         val promo = SmsRule(name = "promo", sender = "BOC", template = "Enjoy great offers with BOC cards{*}", direction = Direction.IGNORE, priority = 1)
         assertEquals(RuleResult.Ignored, RuleEngine(listOf(promo), emptyList()).evaluate("BOC", "Enjoy great offers with BOC cards this December"))
