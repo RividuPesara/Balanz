@@ -78,8 +78,8 @@ data class HomeState(
 
 private data class HomeSettings(val accounts: List<Account>, val excluded: Set<Long>, val rollover: Boolean, val budgetExcluded: Set<Long>)
 
-// a budget only follows the accounts chosen for it
-private fun Transaction.counts(budgetExcluded: Set<Long>) = accountId == null || accountId !in budgetExcluded
+// an account left out here is left out of every figure on home, cash added by hand always counts
+private fun Transaction.counts(excluded: Set<Long>) = accountId == null || accountId !in excluded
 
 private data class Window(val cycle: Cycle, val previous: Cycle, val txns: List<Transaction>)
 
@@ -101,7 +101,7 @@ class HomeViewModel @Inject constructor(
             transactions.observeBetween(prev.startMillis(zone), c.endMillis(zone)).map { Window(c, prev, it) }
         }
 
-    private val recent = combine(transactions.observeRecent(RECENT), categories.observeAll()) { txns, cats ->
+    private val recent = combine(transactions.observeRecent(RECENT * 10), categories.observeAll()) { txns, cats ->
         txns to cats.associateBy { it.id }
     }
 
@@ -118,9 +118,10 @@ class HomeViewModel @Inject constructor(
         recent,
     ) { (accountList, excluded, rollover, budgetExcluded), expenseCategories, w, pending, (latest, categoryById) ->
         val c = w.cycle
+        val shown = w.txns.filter { it.counts(excluded) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         // unreviewed items stay out of the figures so a half seen transfer never shows as both in and out
-        val confirmed = w.txns.filter { it.status == TxnStatus.CONFIRMED }
+        val confirmed = shown.filter { it.status == TxnStatus.CONFIRMED }
         val now = confirmed.filter { it.occurredAt >= c.startMillis(zone) }
         val before = confirmed.filter { it.occurredAt < c.startMillis(zone) }
         val todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt()
@@ -136,16 +137,16 @@ class HomeViewModel @Inject constructor(
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
             // the same rows as left to spend so the chart and the bar never disagree
-            budgetedCumulative = cumulative(c, w.txns.filter { it.categoryId in budgetedIds && it.counts(budgetExcluded) }).take(todayIndex + 1),
+            budgetedCumulative = cumulative(c, shown.filter { it.categoryId in budgetedIds && it.counts(budgetExcluded) }).take(todayIndex + 1),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
             // left to spend matches the budget tab, which still counts what waits for review
             budget = BudgetCalculator.summarise(
                 expenseCategories,
-                w.txns.filter { it.occurredAt >= c.startMillis(zone) && it.counts(budgetExcluded) },
-                w.txns.filter { it.occurredAt < c.startMillis(zone) && it.counts(budgetExcluded) }.takeIf { rollover },
+                shown.filter { it.occurredAt >= c.startMillis(zone) && it.counts(budgetExcluded) },
+                shown.filter { it.occurredAt < c.startMillis(zone) && it.counts(budgetExcluded) }.takeIf { rollover },
             ),
             pendingCount = pending,
-            recent = latest,
+            recent = latest.filter { it.counts(excluded) }.take(RECENT),
             categories = categoryById,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())

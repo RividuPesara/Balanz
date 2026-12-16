@@ -14,8 +14,12 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class InboxSms(val address: String, val body: String, val date: Long, val dateSent: Long) {
-    // some phones store date_sent as 0 so the receive time is the only clock left
-    val sentAt: Long get() = if (dateSent > 0) dateSent else date
+    // a sent time of 0 or one after the message landed is a broken clock, so the receive time wins
+    val sentAt: Long get() = if (dateSent in 1..date + CLOCK_SKEW) dateSent else date
+
+    private companion object {
+        const val CLOCK_SKEW = 5 * 60_000L
+    }
 }
 
 interface SmsInbox {

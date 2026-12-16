@@ -196,7 +196,7 @@ fun CategoriesScreen(
 
 private fun budgetLine(c: Category): String? = when {
     c.kind == CategoryKind.INCOME -> null
-    c.monthlyBudgetCents != null -> "Budget ${formatLkr(c.monthlyBudgetCents)} a cycle"
+    c.monthlyBudgetCents != null -> "Budget ${formatLkr(c.monthlyBudgetCents)} a month"
     else -> "No budget set"
 }
 

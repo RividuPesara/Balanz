@@ -18,24 +18,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.balanz.core.designsystem.component.SoftChip
+import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.ImportPeriod
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 private val pickedDay = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val shortDay = DateTimeFormatter.ofPattern("d MMM")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ImportPeriodPicker(selected: ImportPeriod, from: LocalDate?, onSelect: (ImportPeriod, LocalDate?) -> Unit, modifier: Modifier = Modifier) {
+fun ImportPeriodPicker(selected: ImportPeriod, from: LocalDate?, monthStartDay: Int, onSelect: (ImportPeriod, LocalDate?) -> Unit, modifier: Modifier = Modifier) {
     var pickDate by remember { mutableStateOf(false) }
+    // the month starts on payday so the chip names the real day instead of a word to decode
+    val monthStart = remember(monthStartDay) { CycleCalculator(monthStartDay, ZoneId.systemDefault()).cycleAt(System.currentTimeMillis()).start }
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ImportPeriod.entries.filter { it != ImportPeriod.DATE }.forEach { p -> SoftChip(p.label, { onSelect(p, null) }, selected = p == selected) }
+        ImportPeriod.entries.filter { it != ImportPeriod.DATE }.forEach { p ->
+            val label = if (p == ImportPeriod.CYCLE) "Since ${monthStart.format(shortDay)}" else p.label
+            SoftChip(label, { onSelect(p, null) }, selected = p == selected)
+        }
         val picked = selected == ImportPeriod.DATE && from != null
         SoftChip(if (picked) "From ${from?.format(pickedDay)}" else ImportPeriod.DATE.label, { pickDate = true }, selected = picked)
     }
-    if (pickDate) ImportDateDialog(from ?: LocalDate.now().minusMonths(1), { onSelect(ImportPeriod.DATE, it); pickDate = false }, { pickDate = false })
+    if (pickDate) ImportDateDialog(from ?: LocalDate.now(), { onSelect(ImportPeriod.DATE, it); pickDate = false }, { pickDate = false })
 }
 
 // the material picker works in utc midnight so the date is converted at the edges, and nothing after today can be picked

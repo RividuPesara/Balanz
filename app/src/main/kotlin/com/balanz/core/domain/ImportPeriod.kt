@@ -6,7 +6,7 @@ import java.time.ZoneId
 
 enum class ImportPeriod(val label: String, val months: Long?) {
     TODAY("From today", null),
-    CYCLE("This cycle", null),
+    CYCLE("This month", null),
     MONTH("1 month", 1),
     THREE_MONTHS("3 months", 3),
     SIX_MONTHS("6 months", 6),

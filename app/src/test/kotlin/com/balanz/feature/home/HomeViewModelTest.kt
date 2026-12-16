@@ -132,6 +132,21 @@ class HomeViewModelTest {
         withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
     }
 
+    @Test fun leavingAnAccountOutOfTheTotalLeavesItOutOfTheMonthToo() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val card = graph.addAccount("Card", "CARD")
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        graph.transactions.insert(Transaction(accountId = card, type = TxnType.EXPENSE, amountCents = 9_000_00, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 3))))
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L && it.accounts.isNotEmpty() } }
+
+        vm.setCounted(card, false)
+        val s = withTimeout(5_000) { vm.state.first { st -> st.spentCents == 1_000_00L && st.recent.none { it.accountId == card } } }
+        assertEquals(1_000_00f, s.cumulative.last())
+
+        vm.setCounted(card, true)
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
+    }
+
     @Test fun withBudgetsTheChartFollowsBudgetedSpendingAgainstAnEvenPace() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         val food = categories.observeActive(CategoryKind.EXPENSE).first().first()
