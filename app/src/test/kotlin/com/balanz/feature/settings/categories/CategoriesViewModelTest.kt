@@ -53,9 +53,12 @@ class CategoriesViewModelTest {
     @Test fun newCategoryWithBudgetIsAdded() = runBlocking<Unit> {
         loaded()
         vm.startNew()
-        vm.onDraft(vm.state.value.editing!!.copy(name = "Groceries", iconKey = "groceries", budget = "25,000"))
+        // state is combined with the Room flow, so it can lag a moment behind startNew
+        val draft = withTimeout(5_000) { vm.state.first { it.editing != null } }.editing!!
+        vm.onDraft(draft.copy(name = "Groceries", iconKey = "groceries", budget = "25,000"))
         vm.saveDraft()
-        val s = withTimeout(5_000) { vm.state.first { st -> st.active.any { it.name == "Groceries" } } }
+        // the new row can reach the list before saveDraft clears the editor, so wait for both
+        val s = withTimeout(5_000) { vm.state.first { st -> st.editing == null && st.active.any { it.name == "Groceries" } } }
         assertNull(s.editing)
         assertEquals(25_000_00L, s.active.first { it.name == "Groceries" }.monthlyBudgetCents)
     }
