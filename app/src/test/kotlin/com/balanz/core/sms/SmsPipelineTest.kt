@@ -349,6 +349,16 @@ class SmsPipelineTest {
         assertTrue(allTxns().isEmpty())
     }
 
+    @Test fun categoryRuleWaitsForATaughtRuleToEarnTrust() = runBlocking<Unit> {
+        addAccount("Sampath", "Sampath", "921")
+        rules.save(SmsRule(name = "debit", sender = "Sampath", template = "Debit Rs {amount} from AC {account} ref {*}", direction = Direction.OUT))
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!.id
+        categoryRules.add(CategoryRule(name = "Food", categoryId = food, conditions = listOf(RuleCondition(RuleField.AMOUNT, RuleOp.EQ, 1_000_00))))
+        val r = sms("Sampath", "Debit Rs 1,000.00 from AC XXXX921 ref 1", 10_000) as ProcessResult.Recorded
+        assertEquals(food, r.transaction.categoryId)
+        assertEquals(TxnStatus.PENDING, r.transaction.status)
+    }
+
     @Test fun autoRulesNeverOverrideATransferPrompt() = runBlocking<Unit> {
         addAccount("DF", "DF-Alert")
         rules.addPack(RulePacks.dialogFinance())

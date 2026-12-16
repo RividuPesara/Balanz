@@ -142,7 +142,8 @@ class SmsPipeline @Inject constructor(
         )
         // a bank rule's own category wins and transfer prompts must stay pending for the user
         val auto = if (rule.defaultCategoryId == null && !rule.askTransfer) CategoryRuleMatcher.match(categoryRules.active(), draft) else null
-        val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = TxnStatus.CONFIRMED) } ?: draft
+        // a taught rule still earns its trust first, so a category rule only fills the category until then
+        val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = if (trusted) TxnStatus.CONFIRMED else TxnStatus.PENDING) } ?: draft
         val saved = filed.copy(id = transactions.insert(filed))
 
         if (canReconcile) accounts.updateBalance(account.id, balance, sms.sentAt)
