@@ -8,7 +8,8 @@ object BankText {
     private val ACCOUNT_WORD = Regex("""\b(a/?c|account|card)\b""", RegexOption.IGNORE_CASE)
 
     // an amount alone is too loose since offers quote prices, so a word that moves money must be there too
-    fun looksLikeMoney(text: String): Boolean = AMOUNT.containsMatchIn(text) && ACTION.containsMatchIn(text)
+    // a declined payment or a reminder quotes money too but is never one
+    fun looksLikeMoney(text: String): Boolean = AMOUNT.containsMatchIn(text) && ACTION.containsMatchIn(text) && NotPayment.reason(text) == null
 
     fun looksLikeBank(text: String): Boolean = looksLikeMoney(text) && (accountDigits(text) != null || ACCOUNT_WORD.containsMatchIn(text))
 

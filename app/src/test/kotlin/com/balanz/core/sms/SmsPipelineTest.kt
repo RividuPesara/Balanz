@@ -341,6 +341,14 @@ class SmsPipelineTest {
         assertEquals(TxnStatus.PENDING, miss.transaction.status)
     }
 
+    @Test fun heldPaymentThatFitsABroadRuleWaitsForReview() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487", balance = 2_000_00)
+        rules.addPack(RulePacks.boc())
+        val r = sms("BOC", "POS/ATM Transaction pending Rs 1,000.00 From A/C No XXXXXXXXXX487. Balance available Rs 2,000.00", 10_000) as ProcessResult.Unmatched
+        assertFalse(r.formatChanged)
+        assertTrue(allTxns().isEmpty())
+    }
+
     @Test fun autoRulesNeverOverrideATransferPrompt() = runBlocking<Unit> {
         addAccount("DF", "DF-Alert")
         rules.addPack(RulePacks.dialogFinance())

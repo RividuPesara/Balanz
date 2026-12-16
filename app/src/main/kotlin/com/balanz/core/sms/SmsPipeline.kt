@@ -1,5 +1,6 @@
 package com.balanz.core.sms
 
+import com.balanz.core.common.normalize
 import com.balanz.core.common.smsHash
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRuleRepo
@@ -21,6 +22,7 @@ import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.rules.BankText
+import com.balanz.core.rules.NotPayment
 import com.balanz.core.rules.RuleEngine
 import com.balanz.core.rules.RuleResult
 import javax.inject.Inject
@@ -105,6 +107,12 @@ class SmsPipeline @Inject constructor(
                 return ProcessResult.Unmatched(id, sms.sender, engine.formatChanged(sms.sender, r.text))
             }
             is RuleResult.Matched -> r
+        }
+
+        // a broad rule can still fit a declined payment or a reminder, so it waits for review unless the rule was taught on that wording
+        if (NotPayment.reason(normalize(sms.body)) != null && NotPayment.reason(match.rule.template) == null) {
+            val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
+            return ProcessResult.Unmatched(id, sms.sender)
         }
 
         // zero amounts are card checks and holds that move no money
