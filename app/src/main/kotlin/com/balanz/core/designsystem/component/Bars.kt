@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,6 +33,20 @@ import androidx.compose.ui.unit.dp
 import com.balanz.core.designsystem.theme.Balanz
 
 data class NavItem(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon)
+
+@Composable
+fun FloatingAddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Balanz.colors.ink,
+        modifier = modifier.size(56.dp).shadow(16.dp, CircleShape, ambientColor = Color(0x33000000), spotColor = Color(0x33000000)),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Add, "Add transaction", tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+    }
+}
 
 // dark floating pill where only the active tab shows its label
 @Composable

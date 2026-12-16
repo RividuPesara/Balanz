@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.balanz.core.designsystem.component.FloatingAddButton
 import com.balanz.core.designsystem.component.FloatingNavBar
 import com.balanz.core.designsystem.component.NavItem
 import com.balanz.core.notifications.OpenTarget
@@ -98,7 +99,7 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
         ) {
             composable(HOME) {
                 HomeRoute(
-                    bottomPadding,
+                    bottomPadding + ADD_CLEARANCE,
                     onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
                     onBudget = { navController.navigateToTab(BUDGET) },
                     onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
@@ -154,6 +155,13 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             )
         }
+        // stacked above the bar on the right where a thumb rests, not beside it
+        if (route == HOME) {
+            FloatingAddButton(
+                { navController.navigate(TXN) },
+                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 84.dp),
+            )
+        }
     }
 }
 
@@ -169,3 +177,4 @@ private fun NavController.navigateToTab(route: String) {
     }
 }
 
+private val ADD_CLEARANCE = 72.dp
