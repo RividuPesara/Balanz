@@ -111,12 +111,12 @@ private fun AccountGroup(accounts: List<Account>, onOpen: (Long?) -> Unit) {
 }
 
 @Composable
-fun AccountEditRoute(onDone: () -> Unit, viewModel: AccountEditViewModel = hiltViewModel()) {
+fun AccountEditRoute(onDone: (learnSender: String?) -> Unit, viewModel: AccountEditViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.done) { if (state.done) onDone() }
+    LaunchedEffect(state.done) { if (state.done) onDone(state.learnSender) }
     AccountEditScreen(
         state = state,
-        onBack = onDone,
+        onBack = { onDone(null) },
         onChange = viewModel::onChange,
         onScan = viewModel::scanSenders,
         onPickSender = viewModel::pickSender,

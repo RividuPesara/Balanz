@@ -42,6 +42,7 @@ data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.WELCOME,
     val accountSheet: AccountSheet? = null,
     val packOffer: PackOffer? = null,
+    val learnSender: String? = null,
     val budgets: Map<Long, String> = emptyMap(),
     val cycleDay: Int = 1,
     val import: ImportState = ImportState.Idle,
@@ -120,7 +121,8 @@ class OnboardingViewModel @Inject constructor(
                     balanceCents = d.balanceCents, balanceUpdatedAt = null,
                 ),
             )
-            _state.update { it.copy(accountSheet = null, packOffer = packs.offerFor(d.sender)) }
+            val offer = packs.offerFor(d.sender)
+            _state.update { it.copy(accountSheet = null, packOffer = offer, learnSender = d.sender.trim().takeIf { s -> offer == null && s.isNotEmpty() }) }
         }
     }
 
@@ -128,11 +130,14 @@ class OnboardingViewModel @Inject constructor(
         val offer = _state.value.packOffer ?: return
         viewModelScope.launch {
             packs.accept(offer)
-            _state.update { it.copy(packOffer = null) }
+            // the pack may not know every kind of message this bank sends, the rest still get drafted
+            _state.update { it.copy(packOffer = null, learnSender = offer.sender) }
         }
     }
 
-    fun declinePack() = _state.update { it.copy(packOffer = null) }
+    fun declinePack() = _state.update { it.copy(packOffer = null, learnSender = it.packOffer?.sender) }
+
+    fun doneLearning() = _state.update { it.copy(learnSender = null) }
 
     fun onBudget(categoryId: Long, text: String) = _state.update { it.copy(budgets = it.budgets + (categoryId to text)) }
 

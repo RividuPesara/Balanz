@@ -7,6 +7,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.balanz.feature.rules.navigation.navigateToSenderAnalysis
 import com.balanz.feature.settings.SettingsRoute
 import com.balanz.feature.settings.accounts.AccountEditRoute
 import com.balanz.feature.settings.accounts.AccountEditViewModel
@@ -51,7 +52,12 @@ fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding:
             navArgument(AccountEditViewModel.SUFFIX_ARG) { type = NavType.StringType; defaultValue = "" },
         ),
     ) {
-        AccountEditRoute(onDone = navController::popBackStack)
+        AccountEditRoute(
+            onDone = { learn ->
+                navController.popBackStack()
+                learn?.let { navController.navigateToSenderAnalysis(it, setup = true) }
+            },
+        )
     }
     composable(CATEGORIES_ROUTE) { CategoriesRoute(onBack = navController::popBackStack) }
     composable(BLOCK_LIST_ROUTE) { BlockListRoute(onBack = navController::popBackStack) }
