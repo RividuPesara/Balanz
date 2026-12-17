@@ -89,13 +89,14 @@ class AccountEditViewModelTest {
         vm.save()
         val s = withTimeout(5_000) { vm.state.first { it.done } }
         assertNull(s.packOffer)
+        assertEquals("boc", s.learnSender)
     }
 
     @Test fun cashAccountNeedsNoSenderAndGetsNoOffer() = runBlocking<Unit> {
         val vm = vm()
         vm.onChange(AccountDraft(name = "Cash", iconKey = "wallet"))
         vm.save()
-        withTimeout(5_000) { vm.state.first { it.done } }
+        assertNull(withTimeout(5_000) { vm.state.first { it.done } }.learnSender)
         val cash = graph.accounts.observeAll().first().single()
         assertNull(cash.sender)
         assertEquals("wallet", cash.iconKey)

@@ -65,4 +65,34 @@ class SenderAnalysisViewModelTest {
         assertTrue(added.all { it.status == TxnStatus.PENDING })
         assertTrue(graph.unmatched.forSenderOldestFirst("BOC").isEmpty())
     }
+
+    @Test fun anEditedDraftIsCheckedAgainstItsMessagesAndSavedAsEdited() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        messages = listOf(
+            InboxSms("BOC", debit("1,000.00", "5,000.00"), 10_000, 10_000),
+            InboxSms("BOC", debit("2,000.00", "3,000.00"), 20_000, 20_000),
+        )
+        val vm = SenderAnalysisViewModel(SavedStateHandle(), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline)
+        vm.start("BOC")
+        val row = withTimeout(5_000) { vm.state.first { !it.loading } }.rows.single()
+
+        vm.editTemplate(0, "Nothing like these messages {amount}")
+        val broken = vm.state.value.rows.single()
+        assertEquals(false, broken.usable)
+        assertEquals(false, broken.selected)
+
+        vm.editTemplate(0, "Loan installment of LKR {amount} recovered from your account no {account} {*}. Account Balance - Rs. {balance}")
+        val fixed = vm.state.value.rows.single()
+        assertTrue(fixed.edited)
+        assertEquals(2, fixed.reads)
+        assertTrue(fixed.usable && fixed.selected)
+        vm.rename(0, "Loan payment")
+
+        vm.create()
+        withTimeout(5_000) { vm.state.first { it.result != null } }
+        val saved = graph.rules.forSender("BOC").single()
+        assertEquals("Loan payment", saved.name)
+        assertEquals(fixed.template, saved.template)
+        assertTrue(row.template != saved.template)
+    }
 }

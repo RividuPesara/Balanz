@@ -67,7 +67,11 @@ class OnboardingViewModelTest {
         assertNull(s.accountSheet)
 
         vm.acceptPack()
-        withTimeout(5_000) { vm.state.first { it.packOffer == null } }
+        // what the pack doesn't cover is offered as drafts straight after
+        val after = withTimeout(5_000) { vm.state.first { it.packOffer == null } }
+        assertEquals("BOC", after.learnSender)
+        vm.doneLearning()
+        assertNull(vm.state.value.learnSender)
         assertEquals("BOC", graph.accounts.observeAll().first().single().name)
         assertTrue(graph.rules.forSender("BOC").isNotEmpty())
     }

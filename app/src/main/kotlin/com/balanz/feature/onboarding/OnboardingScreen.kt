@@ -67,6 +67,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +99,7 @@ import com.balanz.core.ui.SenderSheet
 import com.balanz.core.ui.accountSubtitle
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
+import com.balanz.feature.rules.SenderAnalysisRoute
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
@@ -136,6 +139,12 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             confirmButton = { TextButton(viewModel::acceptPack) { Text("Add rules") } },
             dismissButton = { TextButton(viewModel::declinePack) { Text("Not now") } },
         )
+    }
+
+    state.learnSender?.let { sender ->
+        Dialog(viewModel::doneLearning, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            SenderAnalysisRoute(onBack = viewModel::doneLearning, onTeach = null, setup = true, sender = sender)
+        }
     }
 }
 
