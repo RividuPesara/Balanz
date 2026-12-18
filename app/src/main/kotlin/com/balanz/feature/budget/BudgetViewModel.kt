@@ -73,9 +73,9 @@ data class BudgetState(
     val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
     val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents } + summary.archivedSpentCents
 
-    // what can still be spent each day so the budget lasts to the end of the cycle
+    // what can still be spent each day so the budget lasts to the end of the cycle, with unpaid bills set aside
     val perDayCents: Long? get() {
-        val left = summary.leftThisCycleCents ?: return null
+        val left = summary.flexLeftCents ?: return null
         return if (isCurrent && left > 0 && daysLeft > 0) left / daysLeft else null
     }
 }

@@ -32,6 +32,7 @@ class SettingsDataStore @Inject constructor(
         val budgetExcludedAccounts = stringSetPreferencesKey("budgetExcludedAccounts")
         val budgetAccountsChosen = booleanPreferencesKey("budgetAccountsChosen")
         val dismissedRecurring = stringSetPreferencesKey("dismissedRecurring")
+        val startingBalance = longPreferencesKey("startingBalance")
     }
 
     val settings: Flow<Settings> = store.data.map { p ->
@@ -46,6 +47,7 @@ class SettingsDataStore @Inject constructor(
             budgetExcludedAccounts = p[Keys.budgetExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             budgetAccountsChosen = p[Keys.budgetAccountsChosen] ?: false,
             dismissedRecurring = p[Keys.dismissedRecurring].orEmpty(),
+            startingBalanceCents = p[Keys.startingBalance],
         )
     }
 
@@ -87,6 +89,10 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun dismissRecurring(key: String) {
         store.edit { it[Keys.dismissedRecurring] = it[Keys.dismissedRecurring].orEmpty() + key }
+    }
+
+    suspend fun setStartingBalance(cents: Long?) {
+        store.edit { if (cents == null) it.remove(Keys.startingBalance) else it[Keys.startingBalance] = cents }
     }
 
     suspend fun setRollover(on: Boolean) {

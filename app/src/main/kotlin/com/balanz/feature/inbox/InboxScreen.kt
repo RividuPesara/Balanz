@@ -66,8 +66,10 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
+import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.TransferPickerDialog
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.formatWhen
 import com.balanz.core.ui.signedCents
@@ -90,6 +92,7 @@ fun InboxRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val suggestion by viewModel.suggestion.collectAsStateWithLifecycle()
+    val pick by viewModel.pick.collectAsStateWithLifecycle()
     // a notification can ask for a tab before the screen exists so the request is applied once on arrival
     LaunchedEffect(requestedTab) {
         requestedTab?.let { viewModel.setTab(it); onTabConsumed() }
@@ -100,7 +103,7 @@ fun InboxRoute(
         actions = InboxActions(
             tab = viewModel::setTab,
             category = viewModel::pickCategory,
-            transfer = viewModel::markTransfer,
+            transfer = viewModel::startTransfer,
             link = viewModel::linkTransfer,
             account = viewModel::assignAccount,
             teach = onTeach,
@@ -113,8 +116,13 @@ fun InboxRoute(
             analyse = onAnalyse,
             fileRecurring = viewModel::fileRecurring,
             dismissRecurring = viewModel::dismissRecurring,
+            keepBoth = viewModel::keepBoth,
+            removeDuplicate = viewModel::removeDuplicate,
         ),
     )
+    pick?.let { p ->
+        TransferPickerDialog(p, state.accounts, viewModel::pickTransferAccount, viewModel::linkPicked, viewModel::transferWithoutLink, viewModel::cancelTransfer)
+    }
     suggestion?.let { sug ->
         AlertDialog(
             onDismissRequest = viewModel::dismissSuggestion,
@@ -145,6 +153,8 @@ class InboxActions(
     val analyse: (String) -> Unit = {},
     val fileRecurring: (RecurringGroup, Category) -> Unit = { _, _ -> },
     val dismissRecurring: (RecurringGroup) -> Unit = {},
+    val keepBoth: (Long) -> Unit = {},
+    val removeDuplicate: (Long) -> Unit = {},
 )
 
 @Composable
@@ -250,6 +260,21 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             Hint(Icons.Rounded.Schedule, it)
         }
 
+        if (txn.possibleDuplicateOf != null) {
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
+                Text(
+                    item.duplicateOf?.let { "This may already be counted as ${it.title(null)} on ${formatWhen(it.occurredAt)}" } ?: "This may already be counted",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.ink,
+                )
+                Row {
+                    TextButton({ actions.removeDuplicate(txn.id) }) { Text("Remove this one", style = MaterialTheme.typography.labelLarge) }
+                    TextButton({ actions.keepBoth(txn.id) }) { Text("Keep both", style = MaterialTheme.typography.labelLarge) }
+                }
+            }
+        }
+
         if (item.account == null) {
             Spacer(Modifier.height(12.dp))
             Text("Which account was this?", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
@@ -270,12 +295,12 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
                 Icon(Icons.Rounded.SwapHoriz, null, tint = Balanz.colors.primary)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (hint.other.type.isOutflow) "Same amount left ${hint.otherAccount}" else "Same amount arrived in ${hint.otherAccount}",
+                    transferHintText(txn, hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Balanz.colors.ink,
                     modifier = Modifier.weight(1f),
                 )
-                SoftChip("Link", { actions.link(hint) }, selected = true)
+                SoftChip(if (hint.splits) "Split and link" else "Link", { actions.link(hint) }, selected = true)
             }
         }
 
@@ -287,6 +312,16 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             item(key = "transfer") { SoftChip("Between my accounts", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
             items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
         }
+    }
+}
+
+private fun transferHintText(txn: Transaction, hint: TransferHint): String {
+    val other = hint.other
+    return when {
+        !hint.splits && other.type.isOutflow -> "Same amount left ${hint.otherAccount}"
+        !hint.splits -> "Same amount arrived in ${hint.otherAccount}"
+        txn.amountCents > other.amountCents -> "LKR ${formatMoney(other.amountCents)} of this may be the transfer ${if (other.type.isOutflow) "from" else "to"} ${hint.otherAccount}"
+        else -> "May be part of LKR ${formatMoney(other.amountCents)} unexplained in ${hint.otherAccount}"
     }
 }
 

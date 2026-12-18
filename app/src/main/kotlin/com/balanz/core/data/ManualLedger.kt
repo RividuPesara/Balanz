@@ -1,6 +1,7 @@
 package com.balanz.core.data
 
 import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnType
 import java.util.UUID
 import javax.inject.Inject
@@ -37,7 +38,12 @@ class ManualLedger @Inject constructor(
     private suspend fun adjust(txn: Transaction, sign: Int) {
         val accountId = txn.accountId ?: return
         val account = accounts.get(accountId) ?: return
-        if (account.sender != null) return
+        if (account.sender != null) {
+            // a hand entry dated before the bank's last balance explains part of the gap that balance revealed
+            val known = account.balanceUpdatedAt
+            if (txn.source == TxnSource.MANUAL && known != null && txn.occurredAt <= known) transactions.absorbIntoGap(accountId, txn.occurredAt, sign * txn.signedCents)
+            return
+        }
         val balance = account.balanceCents ?: return
         val delta = if (txn.type.isOutflow) -txn.amountCents else txn.amountCents
         accounts.updateBalance(accountId, balance + sign * delta, clock.now())

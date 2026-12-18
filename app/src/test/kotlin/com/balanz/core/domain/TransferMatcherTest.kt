@@ -67,4 +67,29 @@ class TransferMatcherTest {
         val pairs = TransferMatcher.suggestAll(listOf(out, in1, in2))
         assertEquals(listOf(TransferSuggestion(out, in1)), pairs)
     }
+
+    @Test fun aTransferInsideABiggerGapIsAPart() {
+        val gap = t(2, TxnType.UNKNOWN_IN, account = 2, at = 200 * min, amount = 9_000_00, source = TxnSource.INFERRED, windowStart = 50 * min)
+        assertTrue(TransferMatcher.isPart(out, gap))
+        assertFalse(TransferMatcher.matches(out, gap))
+        assertTrue(TransferMatcher.suggestAll(listOf(out, gap)).single().splits)
+        assertFalse(TransferMatcher.isPart(out, gap.copy(windowStart = 150 * min)))
+        assertFalse(TransferMatcher.isPart(out, gap.copy(amountCents = 6_000_00)))
+    }
+
+    @Test fun candidatesAreTheOtherAccountOppositeWayAndNearInTime() {
+        val day = 24 * 60 * min
+        val pool = listOf(
+            t(2, TxnType.INCOME, account = 2, at = 100 * min + day),
+            t(3, TxnType.INCOME, account = 2, at = 100 * min + 4 * day),
+            t(4, TxnType.EXPENSE, account = 2, at = 101 * min),
+            t(5, TxnType.INCOME, account = 3, at = 101 * min),
+            t(6, TxnType.INCOME, account = 2, at = 101 * min, amount = 1_00),
+            t(7, TxnType.UNKNOWN_IN, account = 2, at = 300 * min, amount = 9_000_00, source = TxnSource.INFERRED, windowStart = 90 * min),
+            t(8, TxnType.INCOME, account = 2, at = 102 * min, group = "g"),
+        )
+        val found = TransferMatcher.candidates(out, 2, pool)
+        assertEquals(listOf(2L, 7L), found.map { it.txn.id })
+        assertEquals(listOf(false, true), found.map { it.splits })
+    }
 }

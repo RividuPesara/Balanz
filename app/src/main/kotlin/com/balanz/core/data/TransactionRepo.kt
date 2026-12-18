@@ -3,15 +3,28 @@ package com.balanz.core.data
 import com.balanz.core.database.TransactionDao
 import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
+import com.balanz.core.domain.TransferCandidate
+import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 import javax.inject.Inject
+
+sealed interface GapMatch {
+    data object None : GapMatch
+    data class Absorbed(val gapId: Long) : GapMatch
+    data class AlreadyExplained(val gapId: Long) : GapMatch
+}
+
+val Transaction.signedCents: Long get() = if (type.isOutflow) -amountCents else amountCents
+
+val Transaction.isUnexplained: Boolean get() = (type == TxnType.UNKNOWN_IN || type == TxnType.UNKNOWN_OUT) && transferGroupId == null
 
 class TransactionRepo @Inject constructor(
     private val dao: TransactionDao,
@@ -26,6 +39,8 @@ class TransactionRepo @Inject constructor(
     fun observeUncategorised(): Flow<List<Transaction>> = dao.observeUncategorised().map(::models)
 
     fun observeBetween(start: Long, end: Long): Flow<List<Transaction>> = dao.observeBetween(start, end).map(::models)
+
+    fun observeEarliest(): Flow<Long?> = dao.observeEarliest()
 
     fun observeForAccount(accountId: Long): Flow<List<Transaction>> = dao.observeForAccount(accountId).map(::models)
 
@@ -79,10 +94,81 @@ class TransactionRepo @Inject constructor(
 
     // both sides share a group id and drop out of spending and income totals
     suspend fun linkTransfer(outflowId: Long, inflowId: Long): String = tx {
+        val out = requireNotNull(dao.getById(outflowId)?.toModel()) { "no transaction $outflowId" }
+        val inflow = requireNotNull(dao.getById(inflowId)?.toModel()) { "no transaction $inflowId" }
+        // an unexplained amount can hold the transfer and other money, the rest stays unexplained
+        when {
+            out.amountCents > inflow.amountCents -> splitOff(out, inflow.amountCents)
+            inflow.amountCents > out.amountCents -> splitOff(inflow, out.amountCents)
+        }
         val groupId = UUID.randomUUID().toString()
         dao.markTransfer(outflowId, TxnType.TRANSFER_OUT, groupId)
         dao.markTransfer(inflowId, TxnType.TRANSFER_IN, groupId)
         groupId
+    }
+
+    // both sides go back to the inbox as they were before the link
+    suspend fun unlinkTransfer(id: Long) = tx {
+        val group = dao.getById(id)?.transferGroupId ?: return@tx
+        dao.getByGroup(group).map { it.toModel() }.forEach { t ->
+            val type = when {
+                t.source == TxnSource.INFERRED -> if (t.type.isOutflow) TxnType.UNKNOWN_OUT else TxnType.UNKNOWN_IN
+                t.type.isOutflow -> TxnType.EXPENSE
+                else -> TxnType.INCOME
+            }
+            dao.update(t.copy(type = type, transferGroupId = null, status = TxnStatus.PENDING).toEntity())
+        }
+    }
+
+    suspend fun linkedWith(txn: Transaction): Transaction? =
+        txn.transferGroupId?.let { g -> dao.getByGroup(g).map { it.toModel() }.firstOrNull { it.id != txn.id } }
+
+    // splits part of an unexplained amount into its own row so each part can be explained on its own
+    suspend fun splitUnexplained(id: Long, partCents: Long): Long = tx {
+        val txn = requireNotNull(dao.getById(id)?.toModel()) { "no transaction $id" }
+        require(txn.isUnexplained) { "only an unexplained amount can be split" }
+        require(partCents in 1 until txn.amountCents) { "the part must be less than the whole" }
+        splitOff(txn, txn.amountCents - partCents)
+    }
+
+    // the original row keeps the given amount and a new row takes the rest
+    private suspend fun splitOff(txn: Transaction, keep: Long): Long {
+        require(txn.isUnexplained) { "only an unexplained amount can be split" }
+        dao.update(txn.copy(amountCents = keep).toEntity())
+        return dao.insert(txn.copy(id = 0, amountCents = txn.amountCents - keep, status = TxnStatus.PENDING, categoryId = null).toEntity())
+    }
+
+    suspend fun transferCandidates(txn: Transaction, accountId: Long): List<TransferCandidate> {
+        val window = TransferMatcher.PICK_WINDOW_MILLIS
+        val from = minOf(txn.windowStart ?: txn.occurredAt, txn.occurredAt) - window
+        val pool = models(dao.getBetween(from, txn.occurredAt + window)) + models(dao.getInferredCovering(txn.occurredAt))
+        return TransferMatcher.candidates(txn, accountId, pool.distinctBy { it.id })
+    }
+
+    suspend fun signedBetween(accountId: Long, from: Long, to: Long, skip: List<Long> = emptyList()): Long =
+        dao.signedBetween(accountId, from, to, skip)
+
+    // a payment typed in by hand that the bank sms is about to report again
+    suspend fun manualTwin(accountId: Long, type: TxnType, amountCents: Long, at: Long): Transaction? =
+        dao.manualTwin(accountId, listOf(type, if (type.isOutflow) TxnType.TRANSFER_OUT else TxnType.TRANSFER_IN), amountCents, at, at - TWIN_WINDOW, at + TWIN_WINDOW)?.toModel()
+
+    // money recorded late inside a gap's window was part of that gap all along
+    suspend fun absorbIntoGap(accountId: Long, at: Long, signedCents: Long): GapMatch {
+        val covering = dao.getInferredCovering(at).map { it.toModel() }.filter { it.accountId == accountId }
+        val open = covering.filter { it.isUnexplained }.minByOrNull { it.occurredAt }
+        if (open == null) return covering.minByOrNull { it.occurredAt }?.let { GapMatch.AlreadyExplained(it.id) } ?: GapMatch.None
+        val left = open.signedCents - signedCents
+        when {
+            left == 0L -> dao.delete(open.id)
+            else -> dao.update(open.copy(type = if (left > 0) TxnType.UNKNOWN_IN else TxnType.UNKNOWN_OUT, amountCents = kotlin.math.abs(left)).toEntity())
+        }
+        return GapMatch.Absorbed(open.id)
+    }
+
+    suspend fun clearDuplicate(id: Long) = dao.clearDuplicate(id)
+
+    private companion object {
+        const val TWIN_WINDOW = 2 * 24 * 60 * 60 * 1000L
     }
 
     private fun models(list: List<com.balanz.core.database.TransactionEntity>) = list.map { it.toModel() }

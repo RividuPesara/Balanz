@@ -23,6 +23,24 @@ class BudgetCalculatorTest {
     private val misc = cat(3, "Misc")
     private val salary = cat(4, "Salary", kind = CategoryKind.INCOME)
 
+    @Test fun unpaidFixedBillsAreSetAsideFromWhatIsLeftToSpend() {
+        val bill = rent.copy(isFixed = true)
+        val unpaid = BudgetCalculator.summarise(listOf(food, bill), listOf(txn(1, 5_000_00)))
+        assertEquals(40_000_00L, unpaid.billsDueCents)
+        assertEquals(20_000_00L, unpaid.flexLeftCents)
+        assertEquals(25_000_00L, unpaid.flexBudgetCents)
+
+        val paid = BudgetCalculator.summarise(listOf(food, bill), listOf(txn(1, 5_000_00), txn(2, 42_000_00)))
+        assertEquals(0L, paid.billsDueCents)
+        assertEquals(20_000_00L, paid.flexLeftCents)
+    }
+
+    @Test fun onlyFixedBillsLeavesNothingFlexible() {
+        val s = BudgetCalculator.summarise(listOf(rent.copy(isFixed = true)), emptyList())
+        assertNull(s.flexLeftCents)
+        assertEquals(0L, s.flexBudgetCents)
+    }
+
     @Test fun leftThisCycleOnlyCountsBudgetedCategories() {
         val s = BudgetCalculator.summarise(
             listOf(food, rent, misc, salary),

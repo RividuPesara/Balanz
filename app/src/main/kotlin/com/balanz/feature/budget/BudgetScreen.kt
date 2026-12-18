@@ -66,6 +66,7 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.domain.CategorySpend
+import com.balanz.core.domain.RecurringFinder
 import com.balanz.core.domain.SpendGroup
 import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
@@ -161,9 +162,12 @@ class BudgetActions(
 
 private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
 
+private val budgetTabs = listOf("Budgets", "Where it went")
+
 @Composable
-fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList()) {
+fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList(), startTab: Int = 0) {
     val summary = state.summary
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
             item(key = "cycle") { CycleRow(state, actions) }
@@ -184,18 +188,37 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                 }
             }
 
-            if (state.suggestions.isNotEmpty()) {
+            if (summary.budgeted.isNotEmpty() || summary.noBudget.isNotEmpty()) {
+                item(key = "tabs") {
+                    Spacer(Modifier.height(16.dp))
+                    SegmentedToggle(budgetTabs, tab, { tab = it })
+                }
+            }
+
+            if (tab == 0 && state.suggestions.isNotEmpty()) {
                 item(key = "drafts-title") { SectionTitle("Suggested budgets") }
                 item(key = "drafts") { DraftsCard(state, actions) }
             }
 
-            if (summary.budgeted.isNotEmpty()) {
-                item(key = "budgeted-title") {
-                    SectionTitle("Budgets", trailing = { TextButton(actions.suggest) { Text("Suggest again", style = MaterialTheme.typography.labelLarge) } })
+            val bills = summary.budgeted.filter { it.category.isFixed }
+            val flexible = summary.budgeted.filter { !it.category.isFixed }
+            val suggestAgain: @Composable () -> Unit = { TextButton(actions.suggest) { Text("Suggest again", style = MaterialTheme.typography.labelLarge) } }
+            if (tab == 0 && bills.isNotEmpty()) {
+                item(key = "bills-title") { SectionTitle("Bills", trailing = suggestAgain.takeIf { flexible.isEmpty() }) }
+                item(key = "bills") {
+                    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                        bills.forEachIndexed { i, s ->
+                            if (i > 0) RowDivider()
+                            BillRow(s, actions)
+                        }
+                    }
                 }
+            }
+            if (tab == 0 && flexible.isNotEmpty()) {
+                item(key = "budgeted-title") { SectionTitle("Budgets", trailing = suggestAgain) }
                 item(key = "budgeted") {
                     BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                        summary.budgeted.forEachIndexed { i, s ->
+                        flexible.forEachIndexed { i, s ->
                             if (i > 0) RowDivider()
                             BudgetRow(s, actions)
                         }
@@ -203,7 +226,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                 }
             }
 
-            if (summary.noBudget.isNotEmpty()) {
+            if (tab == 0 && summary.noBudget.isNotEmpty()) {
                 item(key = "free-title") {
                     SectionTitle("No budget set", trailing = {
                         Text(formatMoney(state.noBudgetSpentCents), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.inkSecondary)
@@ -227,19 +250,27 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
             }
 
             val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
-            if (spends.isNotEmpty()) {
-                item(key = "where-title") { SectionTitle("Where it went") }
+            val hasTrend = state.trend.any { it.spentCents > 0 }
+            if (tab == 1 && spends.isNotEmpty()) {
+                item(key = "where-gap") { Spacer(Modifier.height(16.dp)) }
                 item(key = "where") { WhereItWent(spends, state.insights) }
             }
-            if (state.trend.any { it.spentCents > 0 }) {
+            if (tab == 1 && spends.isEmpty() && !hasTrend) {
+                item(key = "where-empty") {
+                    EmptyState("Nothing spent yet", "Spending this cycle will show up here by category, day, account and shop.", icon = Icons.Outlined.PieChart, modifier = Modifier.padding(top = 32.dp))
+                }
+            }
+            if (tab == 1 && hasTrend) {
                 item(key = "trend-title") { SectionTitle("Last ${state.trend.size} months") }
                 item(key = "trend") { TrendCard(state.trend) }
             }
 
-            item(key = "goals-title") {
-                SectionTitle("Savings goals", trailing = { TextButton(actions.newGoal) { Text("New goal", style = MaterialTheme.typography.labelLarge) } })
+            if (tab == 0) {
+                item(key = "goals-title") {
+                    SectionTitle("Savings goals", trailing = { TextButton(actions.newGoal) { Text("New goal", style = MaterialTheme.typography.labelLarge) } })
+                }
+                item(key = "goals") { GoalsCard(goals, actions) }
             }
-            item(key = "goals") { GoalsCard(goals, actions) }
 
             if (!state.loading && summary.budgeted.isEmpty() && summary.noBudget.isEmpty()) {
                 item(key = "empty") {
@@ -308,6 +339,10 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit, onAccounts: (
                 modifier = Modifier.weight(1f),
             )
             state.perDayCents?.let { StatusPill("${formatMoney(it)} a day", Balanz.colors.primary) }
+        }
+        if (summary.billsDueCents > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text("${formatMoney(summary.billsDueCents)} kept for bills not paid yet", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }
         val outside = state.noBudgetSpentCents + state.uncategorisedCents
         if (outside > 0) {
@@ -454,6 +489,37 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
             }
         }
     }
+}
+
+// a bill is paid or not, so it shows what is still owed instead of a progress bar
+@Composable
+private fun BillRow(s: CategorySpend, actions: BudgetActions) {
+    val budget = s.budgetCents ?: return
+    val tint = parseHex(s.category.colorHex)
+    val owed = budget - s.spentCents
+    val extra = s.spentCents - budget
+    val subtitle = when {
+        s.spentCents == 0L -> "Not paid yet"
+        owed > 0 -> "${formatMoney(s.spentCents)} of ${formatMoney(budget)} paid"
+        extra > 0 -> "${formatMoney(s.spentCents)} paid, ${formatMoney(extra)} more than usual"
+        else -> "${formatMoney(s.spentCents)} paid"
+    }
+    ListRow(
+        s.category.name,
+        subtitle = subtitle,
+        leading = { IconBadge(BalanzIcons.category(s.category.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
+        trailing = {
+            if (owed > 0) {
+                Column(horizontalAlignment = Alignment.End) {
+                    MoneyText(owed, MaterialTheme.typography.titleSmall, prefix = "")
+                    Text("to pay", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                }
+            } else {
+                StatusPill("Paid", if (extra > budget * RecurringFinder.TOLERANCE) Balanz.colors.warning else Balanz.colors.income)
+            }
+        },
+        onClick = { actions.edit(s) },
+    )
 }
 
 @Composable
