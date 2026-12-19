@@ -168,4 +168,45 @@ class TransactionEditViewModelTest {
         assertEquals(1, graph.tags.tagIdsFor(txn.id).size)
         assertEquals(2_500_00L, graph.goals.observeProgress().first().single().savedCents)
     }
+
+    @Test fun anExistingPaymentCanBeLinkedThenUnlinkedAndStillSaves() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val b = graph.addAccount("Bank B", "BANKB")
+        val at = graph.clock.time
+        val out = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 5_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at))
+        val inn = graph.transactions.insert(Transaction(accountId = b, type = TxnType.INCOME, amountCents = 5_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at + 60_000))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to out)
+        v.ready()
+
+        v.startLink()
+        val pick = withTimeout(5_000) { v.state.first { it.pick?.candidates?.isNotEmpty() == true } }.pick!!
+        v.link(pick.candidates.single().txn)
+        val linked = withTimeout(5_000) { v.state.first { it.linked != null } }
+        assertEquals(inn, linked.linked!!.id)
+        assertEquals(MoneyFlow.TRANSFER, linked.draft.flow)
+
+        v.onNote("rent share")
+        v.save()
+        v.finished()
+        assertEquals(graph.transactions.get(out)!!.transferGroupId, graph.transactions.get(inn)!!.transferGroupId)
+
+        val again = vm(TransactionEditViewModel.TXN_ID_ARG to out)
+        again.ready()
+        again.unlink()
+        val after = withTimeout(5_000) { again.state.first { it.linked == null && it.draft.flow == MoneyFlow.OUT } }
+        assertEquals(TxnType.EXPENSE, after.original!!.type)
+        assertEquals(TxnType.INCOME, graph.transactions.get(inn)!!.type)
+    }
+
+    @Test fun anUnexplainedAmountCanBeSplitFromItsScreen() = runBlocking<Unit> {
+        val b = graph.addAccount("Bank B", "BANKB")
+        val gap = graph.transactions.insert(Transaction(accountId = b, type = TxnType.UNKNOWN_IN, amountCents = 15_000_00, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 9_000, windowStart = 1_000))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to gap)
+        assertTrue(v.ready().canSplit)
+
+        v.split(5_000_00)
+        val s = withTimeout(5_000) { v.state.first { it.original?.amountCents == 10_000_00L } }
+        assertEquals("10,000.00", s.draft.amount)
+        assertEquals(2, graph.transactions.all().size)
+    }
 }

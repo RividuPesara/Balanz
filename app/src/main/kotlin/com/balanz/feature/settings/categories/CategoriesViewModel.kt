@@ -34,6 +34,8 @@ data class CategoryDraft(
     val budget: String = "",
     val isArchived: Boolean = false,
     val sortOrder: Int = 0,
+    val isFixed: Boolean = false,
+    val suggestedBudgetCents: Long? = null,
 ) {
     val budgetCents: Long? get() = budget.trim().takeIf { it.isNotEmpty() }?.let { runCatching { it.toCents() }.getOrNull() }
     val budgetError: String?
@@ -49,6 +51,7 @@ data class CategoryDraft(
         fun from(c: Category) = CategoryDraft(
             id = c.id, kind = c.kind, name = c.name, iconKey = c.iconKey, colorHex = c.colorHex,
             budget = c.monthlyBudgetCents?.let { formatMoney(it) }.orEmpty(), isArchived = c.isArchived, sortOrder = c.sortOrder,
+            isFixed = c.isFixed, suggestedBudgetCents = c.suggestedBudgetCents,
         )
     }
 }
@@ -96,6 +99,8 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
                 id = d.id, name = d.name.trim(), kind = d.kind, iconKey = d.iconKey, colorHex = d.colorHex,
                 monthlyBudgetCents = if (d.kind == CategoryKind.EXPENSE) d.budgetCents else null,
                 sortOrder = d.sortOrder, isArchived = d.isArchived,
+                suggestedBudgetCents = d.suggestedBudgetCents.takeIf { d.kind == CategoryKind.EXPENSE },
+                isFixed = d.isFixed && d.kind == CategoryKind.EXPENSE,
             )
             if (d.id == 0L) repo.add(category) else repo.update(category)
             ui.update { it.copy(editing = null) }

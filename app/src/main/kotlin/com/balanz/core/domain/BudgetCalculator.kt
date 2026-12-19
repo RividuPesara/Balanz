@@ -40,6 +40,13 @@ data class BudgetSummary(
 
     // null hides the card on home when no budget is set at all
     val leftThisCycleCents: Long? = if (budgeted.isEmpty()) null else totalBudgetCents - spentInBudgetedCents
+
+    private val flexible = budgeted.filter { !it.category.isFixed }
+    val flexBudgetCents: Long = flexible.sumOf { it.budgetCents ?: 0 }
+    val flexLeftCents: Long? = if (flexible.isEmpty()) null else flexBudgetCents - flexible.sumOf { it.spentCents }
+
+    // a bill already paid in full owes nothing even when it cost more than the budget
+    val billsDueCents: Long = budgeted.filter { it.category.isFixed }.sumOf { ((it.budgetCents ?: 0) - it.spentCents).coerceAtLeast(0) }
 }
 
 object BudgetCalculator {

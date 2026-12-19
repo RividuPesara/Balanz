@@ -2,6 +2,7 @@ package com.balanz.feature.inbox
 
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.ManualLedger
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -32,7 +33,8 @@ class InboxViewModelTest {
     private val graph by lazy { TestGraph(tmp.root) }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db)) }
-    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, graph.rules, graph.clock) }
+    private val ledger by lazy { ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock) }
+    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, ledger, graph.rules, graph.clock) }
 
     @After fun tearDown() = graph.close()
 
@@ -152,5 +154,55 @@ class InboxViewModelTest {
         vm.ignoreSender("HNB")
         withTimeout(5_000) { vm.state.first { it.newSenders.isEmpty() } }
         assertEquals(setOf("HNB"), graph.settings.current().ignoredSenders)
+    }
+
+    @Test fun markingATransferAsksForTheOtherBankAndLinksThePickedOne() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val b = graph.addAccount("Bank B", "BANKB")
+        graph.addAccount("Cash", null)
+        val out = add(a, TxnType.EXPENSE, 10_000)
+        val inn = add(b, TxnType.INCOME, 2 * 24 * 60 * 60 * 1000L, TxnStatus.CONFIRMED)
+        withTimeout(5_000) { vm.state.first { it.pending.isNotEmpty() } }
+
+        vm.startTransfer(out)
+        vm.pickTransferAccount(b)
+        val pick = withTimeout(5_000) { vm.pick.first { it?.candidates?.isNotEmpty() == true } }!!
+        assertEquals(inn, pick.candidates.single().txn.id)
+
+        vm.linkPicked(pick.candidates.single().txn)
+        withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
+        assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inn)!!.type)
+    }
+
+    @Test fun aTransferInsideABiggerUnexplainedAmountIsOfferedAsASplit() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val b = graph.addAccount("Bank B", "BANKB")
+        val out = add(a, TxnType.EXPENSE, 10_000)
+        val gap = graph.transactions.insert(
+            Transaction(accountId = b, type = TxnType.UNKNOWN_IN, amountCents = 8_000_00, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 30_000, windowStart = 1_000),
+        )
+
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 } }
+        val hint = s.pending.first { it.txn.id == gap }.transfer!!
+        assertEquals(true, hint.splits)
+        vm.linkTransfer(hint)
+        val rest = withTimeout(5_000) { vm.state.first { it.pending.size == 1 } }.pending.single().txn
+        assertEquals(TxnType.TRANSFER_OUT, graph.transactions.get(out)!!.type)
+        assertEquals(TxnType.UNKNOWN_IN, rest.type)
+        assertEquals(3_000_00L, rest.amountCents)
+    }
+
+    @Test fun aPossibleDuplicateCanBeKeptOrRemoved() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val first = add(a, TxnType.EXPENSE, 10_000, TxnStatus.CONFIRMED)
+        val keep = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 100_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 11_000, possibleDuplicateOf = first))
+        val drop = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 200_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 12_000, possibleDuplicateOf = first))
+
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 } }
+        assertEquals(first, s.pending.first { it.txn.id == keep }.duplicateOf!!.id)
+        vm.keepBoth(keep)
+        vm.removeDuplicate(drop)
+        withTimeout(5_000) { vm.state.first { it.pending.size == 1 && it.pending.single().txn.possibleDuplicateOf == null } }
+        assertNull(graph.transactions.get(drop))
     }
 }

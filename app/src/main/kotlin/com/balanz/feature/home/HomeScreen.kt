@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,12 +38,15 @@ import com.balanz.core.domain.PaceLevel
 import com.balanz.core.domain.Cycle
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.common.formatMoney
+import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BellButton
 import com.balanz.core.designsystem.component.GlowBackground
 import com.balanz.core.designsystem.component.IconBadge
@@ -67,7 +71,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HomeRoute(bottomPadding: Dp, onInbox: () -> Unit, onBudget: () -> Unit, onAccounts: () -> Unit, onAccount: (Long) -> Unit = {}, onHistory: () -> Unit = {}, onOpen: (Long) -> Unit = {}, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    HomeScreen(state, bottomPadding, onInbox, onBudget, onAccounts, onAccount, onHistory, onOpen, viewModel::setCounted)
+    HomeScreen(state, bottomPadding, onInbox, onBudget, onAccounts, onAccount, onHistory, onOpen, viewModel::setCounted, onStarting = viewModel::setStartingBalance)
 }
 
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
@@ -90,6 +94,7 @@ fun HomeScreen(
     onOpen: (Long) -> Unit = {},
     onCounted: (Long, Boolean) -> Unit = { _, _ -> },
     startShown: Boolean = false,
+    onStarting: (Long?) -> Unit = {},
 ) {
     // the balance stays hidden each time the app opens so it is never on screen by surprise
     var shown by rememberSaveable { mutableStateOf(startShown) }
@@ -116,7 +121,7 @@ fun HomeScreen(
             BalanceCard(state, shown, { shown = !shown }, { choosing = true })
 
             SectionTitle("This month")
-            CycleCard(state, onBudget)
+            CycleCard(state, onBudget, onStarting)
 
             SectionTitle("Accounts")
             if (state.accounts.isEmpty() && !state.loading) {
@@ -188,12 +193,22 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
 }
 
 @Composable
-private fun CycleCard(state: HomeState, onBudget: () -> Unit) {
+private fun CycleCard(state: HomeState, onBudget: () -> Unit, onStarting: (Long?) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    if (editing) StartingBalanceDialog(state, { onStarting(it); editing = false }, { editing = false })
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row {
-            Figure("Money in", state.inCents, Balanz.colors.income, Modifier.weight(1f))
+            Figure("Money in", state.moneyInCents, Balanz.colors.income, Modifier.weight(1f))
             Figure("Money out", state.spentCents, Balanz.colors.expense, Modifier.weight(1f))
             Figure("Saved", state.savedCents, if (state.savedCents < 0) Balanz.colors.expense else Balanz.colors.ink, Modifier.weight(1f))
+        }
+        if (state.startingCents > 0 || state.startingIsYours) {
+            Text(
+                "Includes ${formatMoney(state.startingCents)} starting balance",
+                style = MaterialTheme.typography.bodySmall,
+                color = Balanz.colors.primary,
+                modifier = Modifier.padding(top = 6.dp).clickable { editing = true },
+            )
         }
         val pace = state.pace
         val cycle = state.cycle
@@ -246,6 +261,33 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun StartingBalanceDialog(state: HomeState, onSave: (Long?) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(formatMoney(state.startingCents)) }
+    val cents = text.toCentsOrNull()?.takeIf { it >= 0 } ?: if (text.isBlank()) 0L else null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("Starting balance") },
+        text = {
+            Column {
+                Text(
+                    "Your first month has no salary in Balanz yet, so it counts what your accounts held when the month began. Change it if it's wrong, or set 0 to leave it out.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.inkSecondary,
+                )
+                Spacer(Modifier.height(12.dp))
+                BalanzTextField(text, { text = it }, "Amount", prefix = "LKR ", keyboardType = KeyboardType.Decimal, isError = cents == null)
+                if (state.startingIsYours) {
+                    TextButton({ onSave(null) }, contentPadding = PaddingValues(0.dp)) { Text("Work it out from my accounts", style = MaterialTheme.typography.labelLarge) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ cents?.let(onSave) }, enabled = cents != null) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 private fun versusText(pace: SpendPace, spentCents: Long): String {

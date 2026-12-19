@@ -24,6 +24,8 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
 
     suspend fun setRollover(on: Boolean) = store.setRollover(on)
 
+    suspend fun setStartingBalance(cents: Long?) = store.setStartingBalance(cents)
+
     suspend fun setBudgetAccounts(excluded: Set<Long>) = store.setBudgetAccounts(excluded)
 
     suspend fun dismissRecurring(key: String) = store.dismissRecurring(key)

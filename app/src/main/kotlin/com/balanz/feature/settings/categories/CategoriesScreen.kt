@@ -68,6 +68,8 @@ import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SegmentedToggle
 import com.balanz.core.designsystem.component.SheetScaffold
+import com.balanz.core.designsystem.component.ToggleRow
+import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
@@ -196,7 +198,8 @@ fun CategoriesScreen(
 
 private fun budgetLine(c: Category): String? = when {
     c.kind == CategoryKind.INCOME -> null
-    c.monthlyBudgetCents != null -> "Budget ${formatLkr(c.monthlyBudgetCents)} a month"
+    c.monthlyBudgetCents != null -> (if (c.isFixed) "Fixed bill, " else "Budget ") + "${formatLkr(c.monthlyBudgetCents)} a month"
+    c.isFixed -> "Fixed bill, no amount set"
     else -> "No budget set"
 }
 
@@ -230,6 +233,14 @@ private fun CategorySheet(
                     keyboardType = KeyboardType.Decimal,
                     isError = draft.budgetError != null,
                     supporting = draft.budgetError ?: "Leave empty to track without a limit",
+                )
+                Spacer(Modifier.height(4.dp))
+                ToggleRow(
+                    "Fixed bill",
+                    draft.isFixed,
+                    { onChange(draft.copy(isFixed = it)) },
+                    subtitle = "Paid once a month, like rent. Left out of the daily amount",
+                    modifier = Modifier.bleed(12.dp),
                 )
             }
             Spacer(Modifier.height(16.dp))

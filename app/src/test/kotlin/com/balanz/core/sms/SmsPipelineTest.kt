@@ -376,4 +376,59 @@ class SmsPipelineTest {
         assertEquals(null, r.transaction.categoryId)
         assertEquals(TxnStatus.PENDING, r.transaction.status)
     }
+
+    private suspend fun bocWithCardRule(balance: Long): Long {
+        val boc = addAccount("BOC Main", "BOC", "487", balance = balance)
+        rules.addPack(RulePacks.boc())
+        rules.save(SmsRule(name = "no balance", sender = "BOC", template = "Card payment of Rs {amount} done", direction = Direction.OUT))
+        return boc
+    }
+
+    @Test fun aPaymentWithNoBalanceIsNotAskedAboutAgain() = runBlocking<Unit> {
+        bocWithCardRule(1_000_00)
+        sms("BOC", "Card payment of Rs 200.00 done", 6_000)
+        val r = sms("BOC", card("300.00", "500.00"), 7_000) as ProcessResult.Recorded
+        assertNull(r.inferred)
+        assertEquals(2, allTxns().size)
+    }
+
+    @Test fun aHandEntryInAnSmsBankIsNotAskedAboutAgain() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        txns.insert(com.balanz.core.model.Transaction(accountId = boc, type = TxnType.TRANSFER_OUT, amountCents = 200_00, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 6_000))
+        val r = sms("BOC", card("300.00", "500.00"), 7_000) as ProcessResult.Recorded
+        assertNull(r.inferred)
+        assertNull(r.transaction.possibleDuplicateOf)
+    }
+
+    @Test fun anSmsForAPaymentAlreadyTypedInIsFlagged() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        val hand = txns.insert(com.balanz.core.model.Transaction(accountId = boc, type = TxnType.EXPENSE, amountCents = 300_00, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 6_000))
+        val r = sms("BOC", card("300.00", "700.00"), 7_000) as ProcessResult.Recorded
+        assertNull(r.inferred)
+        assertEquals(hand, r.transaction.possibleDuplicateOf)
+        assertEquals(TxnStatus.PENDING, r.transaction.status)
+    }
+
+    @Test fun anSmsThatArrivesLateShrinksTheGapItWasPartOf() = runBlocking<Unit> {
+        bocWithCardRule(1_000_00)
+        val gap = (sms("BOC", card("300.00", "500.00"), 10_000) as ProcessResult.Recorded).inferred!!
+        assertEquals(200_00L, gap.amountCents)
+
+        sms("BOC", "Card payment of Rs 150.00 done", 8_000)
+        assertEquals(50_00L, txns.get(gap.id)!!.amountCents)
+        sms("BOC", "Card payment of Rs 50.00 done", 8_500)
+        assertNull(txns.get(gap.id))
+        assertEquals(500_00L, accounts.get(txns.all().first().accountId!!)!!.balanceCents)
+    }
+
+    @Test fun aLateSmsForAGapAlreadyExplainedIsFlaggedNotCountedTwice() = runBlocking<Unit> {
+        bocWithCardRule(1_000_00)
+        val gap = (sms("BOC", card("300.00", "500.00"), 10_000) as ProcessResult.Recorded).inferred!!
+        txns.confirmCategory(gap.id, categories.findActive("Food", CategoryKind.EXPENSE)!!)
+
+        val late = sms("BOC", "Card payment of Rs 200.00 done", 8_000) as ProcessResult.Recorded
+        assertEquals(gap.id, late.transaction.possibleDuplicateOf)
+        assertEquals(TxnStatus.PENDING, late.transaction.status)
+        assertEquals(200_00L, txns.get(gap.id)!!.amountCents)
+    }
 }

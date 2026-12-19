@@ -40,6 +40,8 @@ data class HomeState(
     val cycle: Cycle? = null,
     val daysLeft: Int = 0,
     val inCents: Long = 0,
+    val startingCents: Long = 0,
+    val startingIsYours: Boolean = false,
     val spentCents: Long = 0,
     val cumulative: List<Float> = emptyList(),
     val previousCumulative: List<Float> = emptyList(),
@@ -53,12 +55,13 @@ data class HomeState(
     val counted: List<Account> get() = accounts.filter { it.id !in excluded }
     val totalBalanceCents: Long get() = counted.sumOf { it.balanceCents ?: 0 }
     val hasBalances: Boolean get() = counted.any { it.balanceCents != null }
-    val savedCents: Long get() = inCents - spentCents
+    val moneyInCents: Long get() = inCents + startingCents
+    val savedCents: Long get() = moneyInCents - spentCents
 
     // with budgets set the chart follows budgeted spending against an even pace, otherwise all spending against last cycle
     val pace: SpendPace? get() {
         if (cycleDays <= 1) return null
-        val total = budget?.totalBudgetCents?.takeIf { it > 0 }
+        val total = budget?.flexBudgetCents?.takeIf { it > 0 }
         return when {
             total != null && budgetedCumulative.isNotEmpty() -> SpendPace(budgetedCumulative, SpendPace.budgetLine(total, cycleDays), true)
             cumulative.isNotEmpty() -> SpendPace(cumulative, previousCumulative, false)
@@ -76,7 +79,14 @@ data class HomeState(
     }
 }
 
-private data class HomeSettings(val accounts: List<Account>, val excluded: Set<Long>, val rollover: Boolean, val budgetExcluded: Set<Long>)
+private data class HomeSettings(
+    val accounts: List<Account>,
+    val excluded: Set<Long>,
+    val rollover: Boolean,
+    val budgetExcluded: Set<Long>,
+    val earliest: Long?,
+    val startingOverride: Long?,
+)
 
 // an account left out here is left out of every figure on home, cash added by hand always counts
 private fun Transaction.counts(excluded: Set<Long>) = accountId == null || accountId !in excluded
@@ -107,8 +117,9 @@ class HomeViewModel @Inject constructor(
 
     private val accountsAndExcluded = combine(
         accounts.observeActive(),
-        settings.settings.map { Triple(it.totalExcludedAccounts, it.rollover, it.budgetExcludedAccounts) }.distinctUntilChanged(),
-    ) { a, (e, r, b) -> HomeSettings(a, e, r, b) }
+        settings.settings.distinctUntilChanged(),
+        transactions.observeEarliest(),
+    ) { a, s, earliest -> HomeSettings(a, s.totalExcludedAccounts, s.rollover, s.budgetExcludedAccounts, earliest, s.startingBalanceCents) }
 
     val state: StateFlow<HomeState> = combine(
         accountsAndExcluded,
@@ -116,7 +127,8 @@ class HomeViewModel @Inject constructor(
         window,
         transactions.observePendingCount(),
         recent,
-    ) { (accountList, excluded, rollover, budgetExcluded), expenseCategories, w, pending, (latest, categoryById) ->
+    ) { home, expenseCategories, w, pending, (latest, categoryById) ->
+        val (accountList, excluded, rollover, budgetExcluded) = home
         val c = w.cycle
         val shown = w.txns.filter { it.counts(excluded) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
@@ -125,7 +137,8 @@ class HomeViewModel @Inject constructor(
         val now = confirmed.filter { it.occurredAt >= c.startMillis(zone) }
         val before = confirmed.filter { it.occurredAt < c.startMillis(zone) }
         val todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt()
-        val budgetedIds = expenseCategories.filter { it.monthlyBudgetCents != null }.map { it.id }.toSet()
+        // a bill lands in one go so an even pace would call every rent day overspending
+        val budgetedIds = expenseCategories.filter { it.monthlyBudgetCents != null && !it.isFixed }.map { it.id }.toSet()
         HomeState(
             loading = false,
             accounts = accountList,
@@ -133,6 +146,12 @@ class HomeViewModel @Inject constructor(
             cycle = c,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
             inCents = now.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
+            startingCents = if (home.earliest == null || home.earliest >= c.startMillis(zone)) {
+                home.startingOverride ?: startingBalance(accountList.filter { it.id !in excluded }, w.txns, c.startMillis(zone))
+            } else {
+                0
+            },
+            startingIsYours = home.startingOverride != null,
             spentCents = now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
@@ -156,6 +175,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { settings.setTotalExcludedAccounts(if (counted) excluded - accountId else excluded + accountId) }
     }
 
+    fun setStartingBalance(cents: Long?) {
+        viewModelScope.launch { settings.setStartingBalance(cents) }
+    }
+
     private fun cumulative(c: Cycle, txns: List<Transaction>): List<Float> {
         val days = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt()
         val totals = FloatArray(days)
@@ -167,7 +190,16 @@ class HomeViewModel @Inject constructor(
         return totals.toList()
     }
 
-    private companion object {
-        const val RECENT = 5
+    companion object {
+        private const val RECENT = 5
+
+        // the balance each account had when the cycle began, undoing what the bank has already counted since
+        fun startingBalance(accounts: List<Account>, txns: List<Transaction>, cycleStart: Long): Long = accounts.sumOf { a ->
+            val balance = a.balanceCents ?: return@sumOf 0L
+            val until = a.balanceUpdatedAt ?: Long.MAX_VALUE
+            val moved = txns.filter { it.accountId == a.id && it.occurredAt in cycleStart..until }
+                .sumOf { if (it.type.isOutflow) -it.amountCents else it.amountCents }
+            (balance - moved).coerceAtLeast(0)
+        }
     }
 }

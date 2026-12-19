@@ -163,6 +163,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt < :end$LIVE ORDER BY occurredAt DESC")
     fun observeBetween(start: Long, end: Long): Flow<List<TransactionEntity>>
 
+    @Query("SELECT MIN(occurredAt) FROM transactions WHERE 1 = 1$LIVE")
+    fun observeEarliest(): Flow<Long?>
+
     @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt <= :end$LIVE")
     suspend fun getBetween(start: Long, end: Long): List<TransactionEntity>
 
@@ -172,6 +175,25 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET type = :type, transferGroupId = :groupId, categoryId = NULL, status = 'CONFIRMED' WHERE id = :id")
     suspend fun markTransfer(id: Long, type: TxnType, groupId: String)
+
+    // what was already recorded for an account between two balances, money in counted as positive
+    @Query(
+        "SELECT COALESCE(SUM(CASE WHEN type IN ('EXPENSE', 'TRANSFER_OUT', 'UNKNOWN_OUT') THEN -amountCents ELSE amountCents END), 0) " +
+            "FROM transactions WHERE accountId = :accountId AND occurredAt > :from AND occurredAt < :to AND id NOT IN (:skip)",
+    )
+    suspend fun signedBetween(accountId: Long, from: Long, to: Long, skip: List<Long>): Long
+
+    @Query(
+        "SELECT * FROM transactions WHERE accountId = :accountId AND source = 'MANUAL' AND type IN (:types) AND amountCents = :amountCents " +
+            "AND occurredAt BETWEEN :from AND :to ORDER BY ABS(occurredAt - :at) LIMIT 1",
+    )
+    suspend fun manualTwin(accountId: Long, types: List<TxnType>, amountCents: Long, at: Long, from: Long, to: Long): TransactionEntity?
+
+    @Query("SELECT * FROM transactions WHERE transferGroupId = :groupId")
+    suspend fun getByGroup(groupId: String): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET possibleDuplicateOf = NULL WHERE id = :id")
+    suspend fun clearDuplicate(id: Long)
 
     @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY occurredAt DESC")
     fun observeForAccount(accountId: Long): Flow<List<TransactionEntity>>

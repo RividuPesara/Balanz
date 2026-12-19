@@ -1,5 +1,6 @@
 package com.balanz.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
@@ -34,6 +35,8 @@ data class CategoryEntity(
     val isArchived: Boolean = false,
     // a draft the user has not accepted yet so it never counts as a budget
     val suggestedBudgetCents: Long? = null,
+    // paid once a cycle like rent so it stays out of the daily amount and the spending pace
+    @ColumnInfo(defaultValue = "0") val isFixed: Boolean = false,
 )
 
 @Entity(tableName = "sms_rules", indices = [Index("sender")])
@@ -83,6 +86,8 @@ data class TransactionEntity(
     // sqlite allows many nulls under a unique index so manual entries never collide
     val smsHash: String? = null,
     val goalId: Long? = null,
+    // an sms that arrived after its money was already explained some other way
+    val possibleDuplicateOf: Long? = null,
 )
 
 @Entity(tableName = "goals")
