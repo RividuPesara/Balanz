@@ -99,6 +99,21 @@ class ManualLedgerTest {
         assertEquals(10_000_00L, graph.accounts.get(bank)!!.balanceCents)
     }
 
+    @Test fun editingAHandEntryThatUsedUpItsGapBringsTheRestBack() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", sender = "BANK", balance = 10_000_00)
+        val gapId = gap(bank, TxnType.UNKNOWN_OUT, 3_000_00)
+        val id = ledger.save(txn(bank, TxnType.EXPENSE, 3_000_00))
+        assertNull(graph.transactions.get(gapId))
+
+        ledger.save(txn(bank, TxnType.EXPENSE, 2_000_00).copy(id = id))
+        val left = graph.transactions.all().single { it.source == TxnSource.INFERRED }
+        assertEquals(TxnType.UNKNOWN_OUT, left.type)
+        assertEquals(1_000_00L, left.amountCents)
+
+        ledger.delete(id)
+        assertEquals(3_000_00L, graph.transactions.get(left.id)!!.amountCents)
+    }
+
     @Test fun linkingASmallerTransferSplitsTheUnexplainedAmount() = runBlocking<Unit> {
         val a = graph.addAccount("A", sender = "A", balance = 0)
         val b = graph.addAccount("B", sender = "B", balance = 0)

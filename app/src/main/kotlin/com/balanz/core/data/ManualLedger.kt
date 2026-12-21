@@ -41,7 +41,7 @@ class ManualLedger @Inject constructor(
         if (account.sender != null) {
             // a hand entry dated before the bank's last balance explains part of the gap that balance revealed
             val known = account.balanceUpdatedAt
-            if (txn.source == TxnSource.MANUAL && known != null && txn.occurredAt <= known) transactions.absorbIntoGap(accountId, txn.occurredAt, sign * txn.signedCents)
+            if (txn.source == TxnSource.MANUAL && known != null && txn.occurredAt <= known) transactions.absorbIntoGap(accountId, txn.occurredAt, sign * txn.signedCents, reopenUntil = known.takeIf { sign < 0 })
             return
         }
         val balance = account.balanceCents ?: return

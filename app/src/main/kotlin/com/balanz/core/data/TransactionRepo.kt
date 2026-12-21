@@ -153,9 +153,10 @@ class TransactionRepo @Inject constructor(
         dao.manualTwin(accountId, listOf(type, if (type.isOutflow) TxnType.TRANSFER_OUT else TxnType.TRANSFER_IN), amountCents, at, at - TWIN_WINDOW, at + TWIN_WINDOW)?.toModel()
 
     // money recorded late inside a gap's window was part of that gap all along
-    suspend fun absorbIntoGap(accountId: Long, at: Long, signedCents: Long): GapMatch {
+    suspend fun absorbIntoGap(accountId: Long, at: Long, signedCents: Long, reopenUntil: Long? = null): GapMatch {
         val covering = dao.getInferredCovering(at).map { it.toModel() }.filter { it.accountId == accountId }
         val open = covering.filter { it.isUnexplained }.minByOrNull { it.occurredAt }
+        if (open == null && reopenUntil != null) return GapMatch.Absorbed(reopenGap(accountId, at, reopenUntil, -signedCents))
         if (open == null) return covering.minByOrNull { it.occurredAt }?.let { GapMatch.AlreadyExplained(it.id) } ?: GapMatch.None
         val left = open.signedCents - signedCents
         when {
@@ -164,6 +165,19 @@ class TransactionRepo @Inject constructor(
         }
         return GapMatch.Absorbed(open.id)
     }
+
+    // undoing a hand entry whose gap was used up brings the unexplained amount back
+    private suspend fun reopenGap(accountId: Long, from: Long, until: Long, signedCents: Long): Long = insert(
+        Transaction(
+            accountId = accountId,
+            type = if (signedCents > 0) TxnType.UNKNOWN_IN else TxnType.UNKNOWN_OUT,
+            amountCents = kotlin.math.abs(signedCents),
+            status = TxnStatus.PENDING,
+            source = TxnSource.INFERRED,
+            occurredAt = until,
+            windowStart = from,
+        ),
+    )
 
     suspend fun clearDuplicate(id: Long) = dao.clearDuplicate(id)
 
