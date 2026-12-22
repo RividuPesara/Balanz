@@ -70,6 +70,11 @@ class SmsInboxTest {
         assertEquals(1_900L, inbox.messagesFrom(listOf("BOC")).first().sentAt)
     }
 
+    @Test fun aSentTimeAfterArrivalIsNotTrusted() {
+        assertEquals(1_000_000L, InboxSms("BOC", "x", date = 1_000_000, dateSent = 90_000_000).sentAt)
+        assertEquals(999_000L, InboxSms("BOC", "x", date = 1_000_000, dateSent = 999_000).sentAt)
+    }
+
     @Test fun noSendersReadsNothing() = runBlocking<Unit> {
         assertEquals(emptyList<InboxSms>(), inbox.messagesFrom(emptyList()))
     }

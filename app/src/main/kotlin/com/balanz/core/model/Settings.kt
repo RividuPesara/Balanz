@@ -8,6 +8,12 @@ data class Settings(
     val totalExcludedAccounts: Set<Long> = emptySet(),
     val ignoredSenders: Set<String> = emptySet(),
     val rollover: Boolean = false,
+    val budgetExcludedAccounts: Set<Long> = emptySet(),
+    // stays false until the user says which accounts a budget is for, so the question is asked once
+    val budgetAccountsChosen: Boolean = false,
+    val dismissedRecurring: Set<String> = emptySet(),
+    // null means worked out from the account balances
+    val startingBalanceCents: Long? = null,
 ) {
     companion object {
         val DEFAULT_BLOCK_KEYWORDS = listOf("OTP", "PIN", "password", "verification code")

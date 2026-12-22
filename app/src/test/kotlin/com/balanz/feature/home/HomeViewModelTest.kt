@@ -13,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import com.balanz.core.domain.PaceLevel
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -103,6 +105,62 @@ class HomeViewModelTest {
         assertEquals(10_000_00L, s.budget!!.totalBudgetCents)
     }
 
+    @Test fun itemsWaitingForReviewStayOutOfTheFigures() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        add(TxnType.EXPENSE, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
+        add(TxnType.INCOME, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 1_000_00L } }
+        assertEquals(0L, s.inCents)
+        assertEquals(1_000_00L, s.spentCents)
+        assertEquals(1_000_00f, s.cumulative.last())
+    }
+
+    @Test fun anArchivedAccountLeavesEveryFigure() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val old = graph.addAccount("Old card", "OLD")
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        graph.transactions.insert(Transaction(accountId = old, type = TxnType.EXPENSE, amountCents = 9_000_00, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 3))))
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
+
+        graph.accounts.setArchived(old, true)
+        // each part of home refreshes on its own so wait until all of them have dropped the account
+        withTimeout(5_000) { vm.state.first { st -> st.spentCents == 1_000_00L && st.accounts.none { it.id == old } && st.recent.none { it.accountId == old } } }
+
+        graph.accounts.setArchived(old, false)
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
+    }
+
+    @Test fun leavingAnAccountOutOfTheTotalLeavesItOutOfTheMonthToo() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val card = graph.addAccount("Card", "CARD")
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        graph.transactions.insert(Transaction(accountId = card, type = TxnType.EXPENSE, amountCents = 9_000_00, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 3))))
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L && it.accounts.isNotEmpty() } }
+
+        vm.setCounted(card, false)
+        val s = withTimeout(5_000) { vm.state.first { st -> st.spentCents == 1_000_00L && st.recent.none { it.accountId == card } } }
+        assertEquals(1_000_00f, s.cumulative.last())
+
+        vm.setCounted(card, true)
+        withTimeout(5_000) { vm.state.first { it.spentCents == 10_000_00L } }
+    }
+
+    @Test fun withBudgetsTheChartFollowsBudgetedSpendingAgainstAnEvenPace() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        categories.setBudget(food.id, 31_000_00)
+        add(TxnType.EXPENSE, 2_000_00, LocalDate.of(2026, 3, 2), categoryId = food.id)
+        add(TxnType.EXPENSE, 50_000_00, LocalDate.of(2026, 3, 2))
+
+        val s = withTimeout(5_000) { vm.state.first { st -> st.pace?.byBudget == true && st.spentCents == 52_000_00L } }
+        val pace = s.pace!!
+        assertEquals(2_000_00f, pace.line.last())
+        assertEquals(10 * 1_000_00L, pace.reference[pace.line.lastIndex].toLong())
+        assertEquals(PaceLevel.ON_TRACK, pace.level)
+    }
+
     @Test fun balanceIsUnknownUntilAnAccountReportsOne() = runBlocking<Unit> {
         graph.addAccount("Cash", sender = null)
         val before = withTimeout(5_000) { vm.state.first { it.accounts.size == 1 } }
@@ -129,15 +187,43 @@ class HomeViewModelTest {
         assertEquals(mapOf(food.id to 0L, rent.id to 2_000_00L), carried)
     }
 
-    @Test fun anArchivedCategoryWithSpendingStillCounts() = runBlocking<Unit> {
+    private suspend fun addTo(accountId: Long, type: TxnType, cents: Long, date: LocalDate) {
+        graph.transactions.insert(
+            Transaction(accountId = accountId, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(date)),
+        )
+    }
+
+    @Test fun theFirstCycleCountsWhatTheAccountsHeldWhenItBegan() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
-        val (a, b) = categories.observeActive(CategoryKind.EXPENSE).first()
-        categories.setBudget(a.id, 10_000_00)
-        categories.setBudget(b.id, 20_000_00)
-        add(TxnType.EXPENSE, 4_000_00, LocalDate.of(2026, 3, 5), categoryId = a.id)
-        add(TxnType.EXPENSE, 5_000_00, LocalDate.of(2026, 3, 5), categoryId = b.id)
-        categories.setArchived(a.id, true)
-        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 9_000_00L } }
-        assertEquals(21_000_00L, s.budget!!.leftThisCycleCents)
+        val bank = graph.addAccount("Bank", "BANK", balance = 100_000_00)
+        val savings = graph.addAccount("Savings", "SAVE", balance = 50_000_00)
+        addTo(bank, TxnType.EXPENSE, 20_000_00, LocalDate.of(2026, 3, 4))
+        addTo(bank, TxnType.INCOME, 5_000_00, LocalDate.of(2026, 3, 5))
+        graph.settings.setTotalExcludedAccounts(setOf(savings))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.startingCents > 0 && it.excluded.isNotEmpty() } }
+        assertEquals(115_000_00L, s.startingCents)
+        assertEquals(115_000_00L, s.moneyInCents)
+        assertEquals(false, s.startingIsYours)
+    }
+
+    @Test fun laterCyclesCountOnlyRealIncome() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK", balance = 100_000_00)
+        addTo(bank, TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 2, 20))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.accounts.isNotEmpty() } }
+        assertEquals(0L, s.startingCents)
+    }
+
+    @Test fun aStartingBalanceTypedByTheUserWins() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.addAccount("Bank", "BANK", balance = 100_000_00)
+        vm.setStartingBalance(60_000_00)
+
+        val s = withTimeout(5_000) { vm.state.first { it.startingIsYours } }
+        assertEquals(60_000_00L, s.startingCents)
+        vm.setStartingBalance(null)
+        assertEquals(100_000_00L, withTimeout(5_000) { vm.state.first { !it.startingIsYours && it.accounts.isNotEmpty() } }.startingCents)
     }
 }

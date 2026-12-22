@@ -15,9 +15,9 @@ fun AccountEntity.toModel() = Account(id, name, iconKey, sender, accountSuffix, 
 
 fun Account.toEntity() = AccountEntity(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived)
 
-fun CategoryEntity.toModel() = Category(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, budgetSetAt)
+fun CategoryEntity.toModel() = Category(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed, budgetSetAt)
 
-fun Category.toEntity() = CategoryEntity(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, budgetSetAt)
+fun Category.toEntity() = CategoryEntity(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed, budgetSetAt)
 
 fun SmsRuleEntity.toModel() = SmsRule(
     id, name, sender, template, direction, askTransfer, defaultCategoryId, autoConfirm, priority, isEnabled, packId,
@@ -29,12 +29,12 @@ fun SmsRule.toEntity(updatedAt: Long) = SmsRuleEntity(
 
 fun TransactionEntity.toModel() = Transaction(
     id, accountId, type, amountCents, categoryId, status, source, occurredAt, windowStart,
-    balanceAfterCents, transferGroupId, ruleId, merchant, note, rawSms, smsHash, goalId,
+    balanceAfterCents, transferGroupId, ruleId, merchant, note, rawSms, smsHash, goalId, possibleDuplicateOf,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
     id, accountId, type, amountCents, categoryId, status, source, occurredAt, windowStart,
-    balanceAfterCents, transferGroupId, ruleId, merchant, note, rawSms, smsHash, goalId,
+    balanceAfterCents, transferGroupId, ruleId, merchant, note, rawSms, smsHash, goalId, possibleDuplicateOf,
 )
 
 fun UnmatchedSmsEntity.toModel() = UnmatchedSms(id, sender, body, receivedAt, sentAt, smsHash)

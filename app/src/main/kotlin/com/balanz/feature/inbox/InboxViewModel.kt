@@ -9,10 +9,13 @@ import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.Clock
+import com.balanz.core.data.ManualLedger
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.RecurringFinder
+import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
@@ -22,6 +25,7 @@ import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.sms.AutoFiler
 import com.balanz.core.sms.SmsPipeline
+import com.balanz.core.ui.TransferPick
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,9 +45,15 @@ import javax.inject.Inject
 
 enum class InboxTab { PENDING, UNMATCHED }
 
-data class TransferHint(val other: Transaction, val otherAccount: String, val outflowId: Long, val inflowId: Long)
+data class TransferHint(val other: Transaction, val otherAccount: String, val outflowId: Long, val inflowId: Long, val splits: Boolean = false)
 
-data class PendingItem(val txn: Transaction, val account: Account?, val category: Category?, val transfer: TransferHint?)
+data class PendingItem(
+    val txn: Transaction,
+    val account: Account?,
+    val category: Category?,
+    val transfer: TransferHint?,
+    val duplicateOf: Transaction? = null,
+)
 
 data class RuleSuggestion(val rule: CategoryRule, val categoryName: String, val accountName: String, val amountCents: Long)
 
@@ -63,6 +73,7 @@ data class InboxState(
     val cycleStartMillis: Long = 0,
     val newSenders: List<NewSenderGroup> = emptyList(),
     val changed: List<ChangedSender> = emptyList(),
+    val recurring: List<RecurringGroup> = emptyList(),
 ) {
     val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis }
 }
@@ -78,6 +89,7 @@ class InboxViewModel @Inject constructor(
     private val accounts: AccountRepo,
     private val categories: CategoryRepo,
     private val settings: SettingsRepo,
+    private val ledger: ManualLedger,
     rules: RuleRepo,
     clock: Clock,
 ) : ViewModel() {
@@ -85,6 +97,9 @@ class InboxViewModel @Inject constructor(
     private val zone = ZoneId.systemDefault()
 
     private val tab = MutableStateFlow(InboxTab.PENDING)
+
+    private val _pick = MutableStateFlow<TransferPick?>(null)
+    val pick: StateFlow<TransferPick?> = _pick.asStateFlow()
 
     private val _suggestion = MutableStateFlow<RuleSuggestion?>(null)
     val suggestion: StateFlow<RuleSuggestion?> = _suggestion.asStateFlow()
@@ -97,28 +112,35 @@ class InboxViewModel @Inject constructor(
         rules.observeAll().map { list -> list.filter { it.isEnabled && it.direction != Direction.IGNORE }.map { it.sender.uppercase() }.toSet() },
     ) { expense, income, accountList, start, moneySenders -> Lists(expense, income, accountList, start, moneySenders) }
 
+    private val recurring = combine(
+        transactions.observeUncategorised(),
+        settings.settings.map { it.dismissedRecurring }.distinctUntilChanged(),
+    ) { loose, dismissed -> RecurringFinder.find(loose).filter { it.key !in dismissed } }
+
     val state: StateFlow<InboxState> = combine(
-        tab,
+        combine(tab, recurring) { t, r -> t to r },
         transactions.observePending(),
         transactions.observeRecent(RECENT_FOR_TRANSFERS),
         unmatchedRepo.observeAll(),
         lists,
-    ) { t, pending, recent, unmatched, (expense, income, accountList, start, moneySenders) ->
-        val known = accountList.mapNotNull { it.sender?.uppercase() }.toSet()
-        val (fromKnown, fromNew) = unmatched.sortedByDescending { it.receivedAt }.partition { it.sender.uppercase() in known }
+    ) { (t, regular), pending, recent, unmatched, (expense, income, accountList, start, moneySenders) ->
+        val senders = accountList.mapNotNull { it.sender?.uppercase() }.toSet()
+        val (fromKnown, fromNew) = unmatched.sortedByDescending { it.receivedAt }.partition { it.sender.uppercase() in senders }
         val byId = accountList.associateBy { it.id }
         val categoryById = (expense + income).associateBy { it.id }
         // a pending payment may pair with money that already arrived and was confirmed
-        val pairs = TransferMatcher.suggestAll((pending + recent).distinctBy { it.id }).flatMap { listOf(it.outflow.id to it, it.inflow.id to it) }.toMap()
+        val known = (pending + recent).distinctBy { it.id }
+        val pairs = TransferMatcher.suggestAll(known).flatMap { listOf(it.outflow.id to it, it.inflow.id to it) }.toMap()
+        val byTxnId = known.associateBy { it.id }
         InboxState(
             loading = false,
             tab = t,
             pending = pending.map { txn ->
                 val hint = pairs[txn.id]?.let { p ->
                     val other = if (p.outflow.id == txn.id) p.inflow else p.outflow
-                    byId[other.accountId]?.let { TransferHint(other, it.name, p.outflow.id, p.inflow.id) }
+                    byId[other.accountId]?.let { TransferHint(other, it.name, p.outflow.id, p.inflow.id, p.splits) }
                 }
-                PendingItem(txn, txn.accountId?.let(byId::get), txn.categoryId?.let(categoryById::get), hint)
+                PendingItem(txn, txn.accountId?.let(byId::get), txn.categoryId?.let(categoryById::get), hint, txn.possibleDuplicateOf?.let(byTxnId::get))
             },
             unmatched = fromKnown,
             newSenders = fromNew.groupBy { it.sender.uppercase() }.values.map { rows ->
@@ -132,6 +154,7 @@ class InboxViewModel @Inject constructor(
             accounts = accountList,
             cycleStart = start,
             cycleStartMillis = start.atStartOfDay(zone).toInstant().toEpochMilli(),
+            recurring = regular,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 
@@ -159,12 +182,62 @@ class InboxViewModel @Inject constructor(
         if (before > 0) viewModelScope.launch { transactions.confirmPendingBefore(before) }
     }
 
+    // files every past payment in the group and keeps a rule so the next one is filed too
+    fun fileRecurring(group: RecurringGroup, category: Category) {
+        viewModelScope.launch {
+            group.txns.forEach { transactions.confirmCategory(it.id, category) }
+            autoFiler.addRule(RecurringFinder.ruleFor(group, category.id))
+        }
+    }
+
+    fun dismissRecurring(group: RecurringGroup) {
+        viewModelScope.launch { settings.dismissRecurring(group.key) }
+    }
+
     fun dismissSuggestion() {
         _suggestion.value = null
     }
 
-    fun markTransfer(txnId: Long) {
-        viewModelScope.launch { transactions.markTransfer(txnId) }
+    fun startTransfer(txnId: Long) {
+        val txn = state.value.pending.firstOrNull { it.txn.id == txnId }?.txn ?: return
+        val others = state.value.accounts.filter { it.id != txn.accountId }
+        _pick.value = TransferPick(txn)
+        // with only one other account there is nothing to choose
+        others.singleOrNull()?.let { pickTransferAccount(it.id) }
+    }
+
+    fun pickTransferAccount(accountId: Long) {
+        val current = _pick.value ?: return
+        viewModelScope.launch {
+            val found = transactions.transferCandidates(current.txn, accountId)
+            _pick.update { it?.copy(accountId = accountId, candidates = found) }
+        }
+    }
+
+    fun linkPicked(other: Transaction) {
+        val txn = _pick.value?.txn ?: return
+        _pick.value = null
+        viewModelScope.launch {
+            if (txn.type.isOutflow) transactions.linkTransfer(txn.id, other.id) else transactions.linkTransfer(other.id, txn.id)
+        }
+    }
+
+    fun transferWithoutLink() {
+        val txn = _pick.value?.txn ?: return
+        _pick.value = null
+        viewModelScope.launch { transactions.markTransfer(txn.id) }
+    }
+
+    fun cancelTransfer() {
+        _pick.value = null
+    }
+
+    fun keepBoth(txnId: Long) {
+        viewModelScope.launch { transactions.clearDuplicate(txnId) }
+    }
+
+    fun removeDuplicate(txnId: Long) {
+        viewModelScope.launch { ledger.delete(txnId) }
     }
 
     fun linkTransfer(hint: TransferHint) {

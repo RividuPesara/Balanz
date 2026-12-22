@@ -89,7 +89,7 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
                             style = MaterialTheme.typography.titleMedium,
                             color = Balanz.colors.ink,
                         )
-                        Text(if (state.isCurrent) "This cycle" else "Earlier cycle", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                        Text(if (state.isCurrent) "This month" else "Earlier month", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                     }
                     if (state.isCurrent) Spacer(Modifier.width(36.dp))
                     else CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next cycle", actions.next)
@@ -107,7 +107,7 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
                 item(key = "empty") {
                     EmptyState(
                         "Nothing here",
-                        if (state.filters == HistoryFilters()) "Transactions from this cycle show up here." else "No transactions match these filters.",
+                        if (state.filters == HistoryFilters()) "Transactions from this month show up here." else "No transactions match these filters.",
                         icon = Icons.AutoMirrored.Outlined.ReceiptLong,
                         modifier = Modifier.padding(top = 32.dp),
                     )

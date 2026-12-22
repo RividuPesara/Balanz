@@ -146,4 +146,65 @@ class ManualLedgerTest {
         assertNull(graph.transactions.get(id)!!.categoryId)
         assertEquals(0, graph.transactions.confirmedFromRule(7))
     }
+
+    private suspend fun gap(accountId: Long, type: TxnType, cents: Long) = graph.transactions.insert(
+        Transaction(accountId = accountId, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 4_999, windowStart = 500),
+    )
+
+    @Test fun aBackdatedHandEntryInAnSmsBankExplainsPartOfItsGap() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", sender = "BANK", balance = 10_000_00)
+        val gapId = gap(bank, TxnType.UNKNOWN_OUT, 3_000_00)
+
+        val id = ledger.save(txn(bank, TxnType.TRANSFER_OUT, 1_000_00))
+        assertEquals(2_000_00L, graph.transactions.get(gapId)!!.amountCents)
+        ledger.delete(id)
+        assertEquals(3_000_00L, graph.transactions.get(gapId)!!.amountCents)
+        ledger.save(txn(bank, TxnType.EXPENSE, 3_000_00))
+        assertNull(graph.transactions.get(gapId))
+        assertEquals(10_000_00L, graph.accounts.get(bank)!!.balanceCents)
+    }
+
+    @Test fun editingAHandEntryThatUsedUpItsGapBringsTheRestBack() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", sender = "BANK", balance = 10_000_00)
+        val gapId = gap(bank, TxnType.UNKNOWN_OUT, 3_000_00)
+        val id = ledger.save(txn(bank, TxnType.EXPENSE, 3_000_00))
+        assertNull(graph.transactions.get(gapId))
+
+        ledger.save(txn(bank, TxnType.EXPENSE, 2_000_00).copy(id = id))
+        val left = graph.transactions.all().single { it.source == TxnSource.INFERRED }
+        assertEquals(TxnType.UNKNOWN_OUT, left.type)
+        assertEquals(1_000_00L, left.amountCents)
+
+        ledger.delete(id)
+        assertEquals(3_000_00L, graph.transactions.get(left.id)!!.amountCents)
+    }
+
+    @Test fun linkingASmallerTransferSplitsTheUnexplainedAmount() = runBlocking<Unit> {
+        val a = graph.addAccount("A", sender = "A", balance = 0)
+        val b = graph.addAccount("B", sender = "B", balance = 0)
+        val out = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 10_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 2_000))
+        val inGap = gap(b, TxnType.UNKNOWN_IN, 15_000_00)
+
+        graph.transactions.linkTransfer(out, inGap)
+        val all = graph.transactions.all()
+        assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inGap)!!.type)
+        assertEquals(10_000_00L, graph.transactions.get(inGap)!!.amountCents)
+        val rest = all.single { it.accountId == b && it.id != inGap }
+        assertEquals(TxnType.UNKNOWN_IN, rest.type)
+        assertEquals(5_000_00L, rest.amountCents)
+        assertEquals(500L, rest.windowStart)
+
+        graph.transactions.unlinkTransfer(out)
+        assertEquals(TxnType.EXPENSE, graph.transactions.get(out)!!.type)
+        assertEquals(TxnType.UNKNOWN_IN, graph.transactions.get(inGap)!!.type)
+        assertNull(graph.transactions.get(inGap)!!.transferGroupId)
+    }
+
+    @Test fun anUnexplainedAmountCanBeSplitByHand() = runBlocking<Unit> {
+        val b = graph.addAccount("B", sender = "B", balance = 0)
+        val id = gap(b, TxnType.UNKNOWN_IN, 15_000_00)
+        val part = graph.transactions.splitUnexplained(id, 4_000_00)
+        assertEquals(11_000_00L, graph.transactions.get(id)!!.amountCents)
+        assertEquals(4_000_00L, graph.transactions.get(part)!!.amountCents)
+    }
 }

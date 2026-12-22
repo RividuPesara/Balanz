@@ -64,10 +64,24 @@ object TemplateMiner {
         "pos", "atm", "failed", "declined", "unsuccessful", "otp", "ceft", "slips", "cheque", "interest", "fee",
         "charge", "charges", "salary", "received", "sent", "standing", "loan", "spent",
     )
-    private val OUT_WORDS = setOf("debit", "debited", "withdrawal", "withdrawn", "purchase", "paid", "payment", "pos", "atm", "spent", "charged", "sent", "fee", "charges")
-    private val IN_WORDS = setOf("credit", "credited", "deposit", "deposited", "received", "salary", "interest", "refund", "refunded", "reversal", "reversed")
-    private val LEFT_WORDS = setOf("debit", "debited", "withdrawal", "withdrawn", "purchase", "spent", "charged", "sent")
+    // only a phrase that says money moved decides the side, a loose word like credit also turns up in credit limit
+    private val OUT_PHRASES = Regex(
+        """\b(?:debited|deducted|recovered|withdrawn|withdrawal|spent|charged|paid|purchased?|sent|outward|pos|atm|fee|charges|installment|instalment)\b""" +
+            """|\bdebit\s+(?:rs|lkr|usd|from)\b|\bused\s+for\b""",
+    )
+    private val IN_PHRASES = Regex(
+        """\b(?:credited|deposited|received|refunded|refund|reversed|reversal|inward|salary|interest)\b""" +
+            """|\bcredit\s+(?:rs|lkr|usd|to)\b""",
+    )
+    // bank words that say a payment happened without saying which way, read as money out when nothing stronger is there
+    private val PAYMENT_WORDS = Regex("""\b(?:transfer|transaction|txn|payment)\b""")
+    // a biller saying it received your payment is money going out, not coming in
+    private val PAYMENT_RECEIPT = Regex("""received your payment|payment (?:of \S+ \S+ )?(?:has been |was )?received|thank you for (?:your|the) payment""")
+    // money that names the account it landed in came in, even when the bank calls it a payment
+    private val ARRIVED = Regex("""\b(?:payment\b.*\breceived|interest\b.*\bpaid)\b.*\b(?:in)?to (?:your )?(?:a/c|acc|account)(?: no)?[.:]?\s*\d*[x*]{2,}""")
     private val BALANCE_WORDS = Regex("""bal|avl|available""")
+    // a balance you are asked to pay is an amount owed, not what the account holds
+    private val OWED_WORDS = setOf("pay", "settle", "due", "outstanding", "owe", "owed", "arrears", "overdue", "payable")
     private val MERCHANT_BEFORE = setOf("at", "to", "from")
     private val ACCOUNT_BEFORE = setOf("ending", "no", "a/c", "account", "acc", "card")
 
@@ -110,7 +124,8 @@ object TemplateMiner {
         val drafts = clusters.map { c ->
             val (template, manyAmounts) = template(c.pattern)
             val hasAmount = "{amount}" in template
-            val direction = if (!hasAmount && c.pattern.none { it is Gap && Kind.MONEY in it.kinds }) Direction.IGNORE to true else direction(c.messages.first())
+            val noMoney = !hasAmount && c.pattern.none { it is Gap && Kind.MONEY in it.kinds }
+            val direction = if (noMoney || NotPayment.reason(c.messages.first()) != null) Direction.IGNORE to true else direction(c.messages.first())
             Triple(c, template, if (manyAmounts) MinedType.Problem.MANY_AMOUNTS else null) to direction
         }
         return drafts.map { (t, side) ->
@@ -185,12 +200,14 @@ object TemplateMiner {
                 is Fixed -> {
                     sb.append(e.text)
                     recent.addLast(e.key)
-                    if (recent.size > 4) recent.removeFirst()
+                    if (recent.size > 6) recent.removeFirst()
                 }
                 is Gap -> {
                     val token = when {
                         e.key == "<MONEY>" -> {
-                            val wanted = if (recent.any { BALANCE_WORDS.containsMatchIn(it) }) "balance" else "amount"
+                            val isBalance = recent.takeLast(4).any { BALANCE_WORDS.containsMatchIn(it) } &&
+                                recent.none { it.trim(',', '.', ':') in OWED_WORDS }
+                            val wanted = if (isBalance) "balance" else "amount"
                             if (wanted in used) "*".also { many = true } else wanted
                         }
                         e.key == "<ACCOUNT>" && "account" !in used -> "account"
@@ -205,14 +222,18 @@ object TemplateMiner {
         return sb.toString() to many
     }
 
+    // no phrase that moves money means the draft only sets the message aside
     private fun direction(text: String): Pair<Direction, Boolean> {
-        val words = text.lowercase().replace("credit card", "card").split(LETTERS)
-        // payment received and interest paid mean money in although payment and paid alone mean money out
-        val arrived = ("payment" in words && "received" in words) || ("interest" in words && "paid" in words)
-        if (arrived && words.none { it in LEFT_WORDS }) return Direction.IN to true
-        val out = words.count { it in OUT_WORDS }
-        val inn = words.count { it in IN_WORDS }
-        return (if (inn > out) Direction.IN else Direction.OUT) to (inn != out || inn == 0)
+        val lower = text.lowercase().replace("credit card", "card")
+        if (ARRIVED.containsMatchIn(lower)) return Direction.IN to true
+        if (PAYMENT_RECEIPT.containsMatchIn(lower)) return Direction.OUT to true
+        val out = OUT_PHRASES.findAll(lower).count()
+        val inn = IN_PHRASES.findAll(lower).count()
+        return when {
+            out == 0 && inn == 0 -> if (PAYMENT_WORDS.containsMatchIn(lower)) Direction.OUT to true else Direction.IGNORE to true
+            inn > out -> Direction.IN to true
+            else -> Direction.OUT to (inn != out)
+        }
     }
 
     // the draft must pass the same checks a taught rule does and read every message it came from

@@ -18,10 +18,11 @@ import com.balanz.feature.rules.RulesRoute
 
 const val RULES_ROUTE = "rules"
 private const val TESTER_ROUTE = "rules/tester"
-private const val ANALYSIS_ROUTE = "rules/analyse?${SenderAnalysisViewModel.SENDER_ARG}={${SenderAnalysisViewModel.SENDER_ARG}}"
+private const val SETUP_ARG = "setup"
+private const val ANALYSIS_ROUTE = "rules/analyse?${SenderAnalysisViewModel.SENDER_ARG}={${SenderAnalysisViewModel.SENDER_ARG}}&$SETUP_ARG={$SETUP_ARG}"
 
-fun NavController.navigateToSenderAnalysis(sender: String) =
-    navigate("rules/analyse?${SenderAnalysisViewModel.SENDER_ARG}=${Uri.encode(sender)}")
+fun NavController.navigateToSenderAnalysis(sender: String, setup: Boolean = false) =
+    navigate("rules/analyse?${SenderAnalysisViewModel.SENDER_ARG}=${Uri.encode(sender)}&$SETUP_ARG=$setup")
 private const val EDITOR_ROUTE =
     "rules/edit?$RULE_ID_ARG={$RULE_ID_ARG}&$UNMATCHED_ID_ARG={$UNMATCHED_ID_ARG}&$SENDER_ARG={$SENDER_ARG}&$SAMPLE_ARG={$SAMPLE_ARG}"
 
@@ -53,11 +54,15 @@ fun NavGraphBuilder.rulesScreens(navController: NavController) {
     }
     composable(
         ANALYSIS_ROUTE,
-        arguments = listOf(navArgument(SenderAnalysisViewModel.SENDER_ARG) { type = NavType.StringType; defaultValue = "" }),
-    ) {
+        arguments = listOf(
+            navArgument(SenderAnalysisViewModel.SENDER_ARG) { type = NavType.StringType; defaultValue = "" },
+            navArgument(SETUP_ARG) { type = NavType.BoolType; defaultValue = false },
+        ),
+    ) { entry ->
         SenderAnalysisRoute(
             onBack = navController::popBackStack,
             onTeach = { sender, body -> navController.navigateToRuleEditor(sender = sender, sample = body) },
+            setup = entry.arguments?.getBoolean(SETUP_ARG) == true,
         )
     }
     composable(TESTER_ROUTE) {

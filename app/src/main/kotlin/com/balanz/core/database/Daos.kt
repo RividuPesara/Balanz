@@ -10,6 +10,10 @@ import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import kotlinx.coroutines.flow.Flow
 
+
+// an archived account is gone from totals, lists and matching, its rows stay for its own page and the export
+private const val LIVE = " AND (accountId IS NULL OR accountId NOT IN (SELECT id FROM accounts WHERE isArchived = 1))"
+
 @Dao
 interface AccountDao {
     @Query("SELECT * FROM accounts WHERE isArchived = 0 ORDER BY name COLLATE NOCASE")
@@ -24,6 +28,9 @@ interface AccountDao {
     // sender names differ in case between phones
     @Query("SELECT * FROM accounts WHERE sender = :sender COLLATE NOCASE AND isArchived = 0")
     suspend fun getBySender(sender: String): List<AccountEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM accounts WHERE sender = :sender COLLATE NOCASE AND isArchived = 1)")
+    suspend fun archivedSenderExists(sender: String): Boolean
 
     @Query("SELECT DISTINCT sender FROM accounts WHERE sender IS NOT NULL AND isArchived = 0")
     suspend fun activeSenders(): List<String>
@@ -40,8 +47,6 @@ interface AccountDao {
     @Query("UPDATE accounts SET name = :name, iconKey = :iconKey, sender = :sender, accountSuffix = :suffix WHERE id = :id")
     suspend fun updateDetails(id: Long, name: String, iconKey: String?, sender: String?, suffix: String?)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM accounts WHERE sender = :sender COLLATE NOCASE AND isArchived = 1)")
-    suspend fun hasArchived(sender: String): Boolean
 }
 
 @Dao
@@ -157,30 +162,30 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun remember(sms: DismissedSmsEntity)
 
-    @Query("SELECT * FROM transactions ORDER BY occurredAt DESC LIMIT :limit")
+    @Query("SELECT * FROM transactions WHERE 1 = 1$LIVE ORDER BY occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE status = :status ORDER BY occurredAt DESC")
+    @Query("SELECT * FROM transactions WHERE status = :status$LIVE ORDER BY occurredAt DESC")
     fun observeByStatus(status: TxnStatus): Flow<List<TransactionEntity>>
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE status = :status")
+    @Query("SELECT * FROM transactions WHERE categoryId IS NULL AND accountId IS NOT NULL AND type IN ('EXPENSE', 'INCOME')$LIVE ORDER BY occurredAt")
+    fun observeUncategorised(): Flow<List<TransactionEntity>>
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE status = :status$LIVE")
     fun observeCount(status: TxnStatus): Flow<Int>
 
-    @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt < :end ORDER BY occurredAt DESC")
+    @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt < :end$LIVE ORDER BY occurredAt DESC")
     fun observeBetween(start: Long, end: Long): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt <= :end")
+    @Query("SELECT MIN(occurredAt) FROM transactions WHERE 1 = 1$LIVE")
+    fun observeEarliest(): Flow<Long?>
+
+    @Query("SELECT * FROM transactions WHERE occurredAt >= :start AND occurredAt <= :end$LIVE")
     suspend fun getBetween(start: Long, end: Long): List<TransactionEntity>
 
     // inferred inflows can start long before the sms that revealed them
-    @Query("SELECT * FROM transactions WHERE source = 'INFERRED' AND windowStart <= :at AND occurredAt >= :at")
+    @Query("SELECT * FROM transactions WHERE source = 'INFERRED' AND windowStart <= :at AND occurredAt >= :at$LIVE")
     suspend fun getInferredCovering(at: Long): List<TransactionEntity>
-
-    @Query("SELECT * FROM transactions WHERE source = 'INFERRED' AND accountId = :accountId AND (windowStart IS NULL OR windowStart <= :at) AND occurredAt >= :at - 1 ORDER BY occurredAt")
-    suspend fun getGapsCovering(accountId: Long, at: Long): List<TransactionEntity>
-
-    @Query("SELECT * FROM transactions WHERE transferGroupId = :groupId AND id != :id LIMIT 1")
-    suspend fun getTransferPartner(groupId: String, id: Long): TransactionEntity?
 
     @Query("SELECT COALESCE(SUM(CASE WHEN type IN ('EXPENSE', 'TRANSFER_OUT', 'UNKNOWN_OUT') THEN -amountCents ELSE amountCents END), 0) FROM transactions WHERE accountId = :accountId")
     suspend fun netForAccount(accountId: Long): Long
@@ -188,11 +193,27 @@ interface TransactionDao {
     @Query("SELECT id FROM transactions WHERE status = 'PENDING'")
     fun observePendingIds(): Flow<List<Long>>
 
-    @Query("UPDATE OR IGNORE transaction_tags SET transactionId = :to WHERE transactionId = :from")
-    suspend fun moveTags(from: Long, to: Long)
-
     @Query("UPDATE transactions SET type = :type, transferGroupId = :groupId, categoryId = NULL, status = 'CONFIRMED' WHERE id = :id")
     suspend fun markTransfer(id: Long, type: TxnType, groupId: String)
+
+    // what was already recorded for an account between two balances, money in counted as positive
+    @Query(
+        "SELECT COALESCE(SUM(CASE WHEN type IN ('EXPENSE', 'TRANSFER_OUT', 'UNKNOWN_OUT') THEN -amountCents ELSE amountCents END), 0) " +
+            "FROM transactions WHERE accountId = :accountId AND occurredAt > :from AND occurredAt < :to AND id NOT IN (:skip)",
+    )
+    suspend fun signedBetween(accountId: Long, from: Long, to: Long, skip: List<Long>): Long
+
+    @Query(
+        "SELECT * FROM transactions WHERE accountId = :accountId AND source = 'MANUAL' AND type IN (:types) AND amountCents = :amountCents " +
+            "AND occurredAt BETWEEN :from AND :to ORDER BY ABS(occurredAt - :at) LIMIT 1",
+    )
+    suspend fun manualTwin(accountId: Long, types: List<TxnType>, amountCents: Long, at: Long, from: Long, to: Long): TransactionEntity?
+
+    @Query("SELECT * FROM transactions WHERE transferGroupId = :groupId")
+    suspend fun getByGroup(groupId: String): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET possibleDuplicateOf = NULL WHERE id = :id")
+    suspend fun clearDuplicate(id: Long)
 
     @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY occurredAt DESC")
     fun observeForAccount(accountId: Long): Flow<List<TransactionEntity>>
@@ -203,7 +224,7 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE categoryId = :categoryId AND accountId IS :accountId AND type = :type AND amountCents = :amountCents AND status = 'CONFIRMED'")
     suspend fun countSame(categoryId: Long, accountId: Long?, type: TxnType, amountCents: Long): Int
 
-    @Query("SELECT categoryId FROM transactions WHERE categoryId IS NOT NULL AND type IN (:types) AND occurredAt >= :since GROUP BY categoryId ORDER BY COUNT(*) DESC")
+    @Query("SELECT categoryId FROM transactions WHERE categoryId IS NOT NULL AND type IN (:types) AND occurredAt >= :since$LIVE GROUP BY categoryId ORDER BY COUNT(*) DESC")
     suspend fun mostUsedCategoryIds(types: List<TxnType>, since: Long): List<Long>
 
     @Query("UPDATE transactions SET categoryId = :to WHERE categoryId = :from")

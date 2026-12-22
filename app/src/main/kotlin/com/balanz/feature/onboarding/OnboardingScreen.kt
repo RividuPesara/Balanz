@@ -67,6 +67,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,7 +99,9 @@ import com.balanz.core.ui.SenderSheet
 import com.balanz.core.ui.accountSubtitle
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
+import com.balanz.feature.rules.SenderAnalysisRoute
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 @Composable
 fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
@@ -116,7 +120,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, viewModel::next)
             OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, viewModel::next)
             OnboardingStep.CYCLE -> CycleStep(state.cycleDay, viewModel::setCycleDay, viewModel::saveCycleDay)
-            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
+            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, state.cycleDay, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
         }
     }
 
@@ -135,6 +139,12 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             confirmButton = { TextButton(viewModel::acceptPack) { Text("Add rules") } },
             dismissButton = { TextButton(viewModel::declinePack) { Text("Not now") } },
         )
+    }
+
+    state.learnSender?.let { sender ->
+        Dialog(viewModel::doneLearning, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            SenderAnalysisRoute(onBack = viewModel::doneLearning, onTeach = null, setup = true, sender = sender)
+        }
     }
 }
 
@@ -396,7 +406,9 @@ private fun ImportStep(
     accounts: List<Account>,
     import: ImportState,
     period: ImportPeriod,
-    onPeriod: (ImportPeriod) -> Unit,
+    from: LocalDate?,
+    monthStartDay: Int,
+    onPeriod: (ImportPeriod, LocalDate?) -> Unit,
     onImport: () -> Unit,
     onFinish: () -> Unit,
 ) {
@@ -416,12 +428,12 @@ private fun ImportStep(
     when (import) {
         ImportState.Idle -> StepScaffold(
             "Import past messages",
-            "Balanz can read the bank SMS already on this phone so your history is not empty. Pick how far back to go, or start fresh from this cycle.",
+            "Balanz can read the bank SMS already on this phone so your history is not empty. Pick how far back to go, or choose From today to start fresh with nothing old.",
             "Import",
             onImport,
             secondary = "Skip" to onFinish,
         ) {
-            ImportPeriodPicker(period, onPeriod)
+            ImportPeriodPicker(period, from, monthStartDay, onPeriod)
         }
         is ImportState.Running -> StepScaffold("Reading your SMS", "This runs once and can take a minute.", "Importing", {}, primaryEnabled = false) {
             BalanzCard { ImportProgress(import) }

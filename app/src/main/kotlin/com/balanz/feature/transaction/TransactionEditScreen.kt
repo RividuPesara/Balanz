@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -45,6 +47,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.common.formatMoney
+import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BalanzTopBar
@@ -59,6 +63,7 @@ import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.model.TxnSource
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.TransferPickerDialog
 import com.balanz.core.ui.formatWhen
 import com.balanz.core.ui.label
 import com.balanz.core.ui.windowText
@@ -88,8 +93,15 @@ fun TransactionEditRoute(onDone: () -> Unit, viewModel: TransactionEditViewModel
             addTag = viewModel::addTag,
             save = viewModel::save,
             delete = viewModel::askDelete,
+            link = viewModel::startLink,
+            unlink = viewModel::unlink,
+            split = viewModel::askSplit,
         ),
     )
+    state.pick?.let { p ->
+        TransferPickerDialog(p, state.accounts, viewModel::pickLinkAccount, viewModel::link, null, viewModel::cancelLink)
+    }
+    state.original?.takeIf { state.splitting }?.let { txn -> SplitDialog(txn.amountCents, viewModel::split, viewModel::cancelSplit) }
     if (state.confirmDelete) {
         AlertDialog(
             onDismissRequest = viewModel::cancelDelete,
@@ -117,6 +129,9 @@ class TxnActions(
     val addTag: () -> Unit = {},
     val save: () -> Unit = {},
     val delete: () -> Unit = {},
+    val link: () -> Unit = {},
+    val unlink: () -> Unit = {},
+    val split: () -> Unit = {},
 )
 
 private val dateFormat = DateTimeFormatter.ofPattern("EEE d MMMM yyyy")
@@ -146,6 +161,10 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                     isError = state.showErrors && d.amountError,
                     supporting = if (state.showErrors && d.amountError) "Enter an amount above zero" else null,
                 )
+                if (state.canSplit) {
+                    Spacer(Modifier.height(8.dp))
+                    SoftChip("Split this amount", actions.split, icon = Icons.Outlined.CallSplit, accent = Balanz.colors.inkSecondary)
+                }
                 Spacer(Modifier.height(14.dp))
                 Text("Date", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                 SoftChip(d.date.format(dateFormat), { pickDate = true }, icon = Icons.Outlined.CalendarMonth, accent = Balanz.colors.ink)
@@ -165,6 +184,27 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                         state.accounts.filter { it.id != d.accountId }.forEach { a ->
                             SoftChip(a.name, { actions.toAccount(a.id) }, icon = BalanzIcons.account(a.iconKey), selected = a.id == d.toAccountId)
                         }
+                    }
+                }
+
+                if (!state.isNew && d.flow == MoneyFlow.TRANSFER) {
+                    SectionTitle("Other side")
+                    val other = state.linked
+                    if (other != null) {
+                        val name = state.accounts.firstOrNull { it.id == other.accountId }?.name ?: "Another account"
+                        Row(
+                            Modifier.fillMaxWidth().background(Balanz.colors.surfaceMuted, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                                Text("LKR ${formatMoney(other.amountCents)} · ${formatWhen(other.occurredAt)}", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                            }
+                            SoftChip("Unlink", actions.unlink, accent = Balanz.colors.inkSecondary)
+                        }
+                    } else {
+                        Text("Not linked to the other account yet.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                        SoftChip("Link the other side", actions.link, icon = Icons.Rounded.SwapHoriz, selected = true)
                     }
                 }
 
@@ -238,6 +278,36 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
     }
 
     if (pickDate) DateDialog(d.date, { actions.date(it); pickDate = false }, { pickDate = false })
+}
+
+@Composable
+private fun SplitDialog(totalCents: Long, onSplit: (Long) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val part = text.toCentsOrNull()?.takeIf { it in 1 until totalCents }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("Split this amount") },
+        text = {
+            Column {
+                Text(
+                    "Take part of LKR ${formatMoney(totalCents)} out so each part can be filed or linked on its own.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.inkSecondary,
+                )
+                Spacer(Modifier.height(12.dp))
+                BalanzTextField(
+                    text, { text = it }, "Amount to take out",
+                    prefix = "LKR ",
+                    keyboardType = KeyboardType.Decimal,
+                    supporting = part?.let { "LKR ${formatMoney(totalCents - it)} stays here" },
+                    isError = text.isNotBlank() && part == null,
+                )
+            }
+        },
+        confirmButton = { TextButton({ part?.let(onSplit) }, enabled = part != null) { Text("Split") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 // the material picker works in utc midnight so the date is converted at the edges

@@ -1,13 +1,16 @@
 package com.balanz.core.sms
 
+import com.balanz.core.common.normalize
 import com.balanz.core.common.smsHash
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.GapMatch
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
+import com.balanz.core.data.signedCents
 import com.balanz.core.domain.BalanceReconciler
 import com.balanz.core.domain.CategoryRuleMatcher
 import com.balanz.core.domain.TransferMatcher
@@ -21,6 +24,7 @@ import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.rules.BankText
+import com.balanz.core.rules.NotPayment
 import com.balanz.core.rules.RuleEngine
 import com.balanz.core.rules.RuleResult
 import javax.inject.Inject
@@ -79,8 +83,8 @@ class SmsPipeline @Inject constructor(
         val account = requireNotNull(accounts.get(accountId)) { "no account $accountId" }
         transactions.setAccount(transactionId, accountId)
         val balance = txn.balanceAfterCents
-        if (balance == null || !isNext(account, txn, balance)) {
-            if (txn.accountId == null && !isNewer(account, txn.occurredAt)) settleGap(txn.copy(accountId = accountId))
+        if (balance == null || !isNext(account, txn.occurredAt, txn.signedCents, balance)) {
+            if (!isNewer(account, txn.occurredAt)) transactions.absorbIntoGap(accountId, insideGap(account, txn.occurredAt), txn.signedCents)
             null
         } else {
             val direction = if (txn.type.isOutflow) Direction.OUT else Direction.IN
@@ -92,7 +96,8 @@ class SmsPipeline @Inject constructor(
 
     private suspend fun processLocked(sms: IncomingSms, engine: RuleEngine): ProcessResult {
         val candidates = accounts.forSender(sms.sender)
-        if (candidates.isEmpty() && engine.isIgnoredSender(sms.sender)) return ProcessResult.UnknownSender
+        // a bank whose only account was archived is not offered again as a new bank
+        if (candidates.isEmpty() && (engine.isIgnoredSender(sms.sender) || accounts.isArchivedSender(sms.sender))) return ProcessResult.UnknownSender
 
         val hash = smsHash(sms.sender, sms.sentAt, sms.body)
         if (transactions.hashExists(hash) || unmatched.hashExists(hash)) return ProcessResult.Duplicate
@@ -109,16 +114,33 @@ class SmsPipeline @Inject constructor(
             is RuleResult.Matched -> r
         }
 
+        // a broad rule can still fit a declined payment or a reminder, so it waits for review unless the rule was taught on that wording
+        if (NotPayment.reason(normalize(sms.body)) != null && NotPayment.reason(match.rule.template) == null) {
+            val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
+            return ProcessResult.Unmatched(id, sms.sender)
+        }
+
         // zero amounts are card checks and holds that move no money
         val amount = match.amountCents?.takeIf { it > 0 } ?: return ProcessResult.Ignored
         val rule = match.rule
         val account = resolveAccount(candidates, match.accountDigits, match.accountTail)
         val balance = match.balanceCents
+        val type = if (rule.direction == Direction.IN) TxnType.INCOME else TxnType.EXPENSE
+        val signed = if (rule.direction == Direction.IN) amount else -amount
+        val canReconcile = account != null && balance != null && isNext(account, sms.sentAt, signed, balance)
+
+        // a hand entry for the same payment is kept out of the sums and the sms is flagged instead
+        val twin = account?.let { transactions.manualTwin(it.id, type, amount, sms.sentAt) }
+        val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt, listOfNotNull(twin?.id)) else null
+        // an sms older than the known balance was already inside a gap when that balance arrived
+        val late = if (account != null && !canReconcile && !isNewer(account, sms.sentAt)) transactions.absorbIntoGap(account.id, insideGap(account, sms.sentAt), signed) else GapMatch.None
+        val duplicateOf = twin?.id ?: (late as? GapMatch.AlreadyExplained)?.gapId
+
         val trusted = !rule.needsTrust || transactions.confirmedFromRule(rule.id) >= SmsRule.TRUST_AFTER
-        val confirmed = rule.autoConfirm && trusted && !rule.askTransfer && rule.defaultCategoryId != null
+        val confirmed = rule.autoConfirm && trusted && !rule.askTransfer && rule.defaultCategoryId != null && duplicateOf == null
         val draft = Transaction(
             accountId = account?.id,
-            type = if (rule.direction == Direction.IN) TxnType.INCOME else TxnType.EXPENSE,
+            type = type,
             amountCents = amount,
             categoryId = rule.defaultCategoryId,
             status = if (confirmed) TxnStatus.CONFIRMED else TxnStatus.PENDING,
@@ -129,16 +151,15 @@ class SmsPipeline @Inject constructor(
             merchant = match.merchant,
             rawSms = sms.body,
             smsHash = hash,
+            possibleDuplicateOf = duplicateOf,
         )
         // a bank rule's own category wins and transfer prompts must stay pending for the user
-        val auto = if (rule.defaultCategoryId == null && !rule.askTransfer) CategoryRuleMatcher.match(categoryRules.active(), draft) else null
-        val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = TxnStatus.CONFIRMED) } ?: draft
+        val auto = if (rule.defaultCategoryId == null && !rule.askTransfer && duplicateOf == null) CategoryRuleMatcher.match(categoryRules.active(), draft) else null
+        // a taught rule still earns its trust first, so a category rule only fills the category until then
+        val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = if (trusted) TxnStatus.CONFIRMED else TxnStatus.PENDING) } ?: draft
+        val saved = filed.copy(id = transactions.insert(filed))
 
-        val canReconcile = account != null && balance != null && isNext(account, draft, balance)
-        val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt) else null
-        val inserted = filed.copy(id = transactions.insert(filed))
         if (canReconcile) accounts.updateBalance(account.id, balance, sms.sentAt)
-        val saved = if (account != null && !canReconcile && !isNewer(account, sms.sentAt)) settleGap(inserted) else inserted
 
         // the inferred gap is often the transfer when the receiving bank sends no credit sms
         return ProcessResult.Recorded(saved, inferred, findTransfer(saved) ?: inferred?.let { findTransfer(it) })
@@ -152,15 +173,14 @@ class SmsPipeline @Inject constructor(
             is RuleResult.Matched -> null
             RuleResult.Ignored -> return ProcessResult.UnknownSender
         }
-        // rules left over from an archived account do not make its bank new again
-        val wanted = if (text == null) !accounts.hasArchived(sms.sender) else BankText.looksLikeBank(text)
-        if (!wanted) return ProcessResult.UnknownSender
+        if (text != null && !BankText.looksLikeBank(text)) return ProcessResult.UnknownSender
         val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
         return ProcessResult.NewSender(id, sms.sender)
     }
 
-    private suspend fun recordGap(account: Account, direction: Direction, amount: Long, balance: Long, at: Long): Transaction? {
-        val gap = BalanceReconciler.check(account, direction, amount, balance, at) ?: return null
+    private suspend fun recordGap(account: Account, direction: Direction, amount: Long, balance: Long, at: Long, skip: List<Long> = emptyList()): Transaction? {
+        val recorded = account.balanceUpdatedAt?.let { transactions.signedBetween(account.id, it, at, skip) } ?: 0
+        val gap = BalanceReconciler.check(account, direction, amount, balance, at, recorded) ?: return null
         val draft = Transaction(
             accountId = account.id,
             type = if (gap.signedCents > 0) TxnType.UNKNOWN_IN else TxnType.UNKNOWN_OUT,
@@ -182,42 +202,12 @@ class SmsPipeline @Inject constructor(
         return TransferMatcher.suggestFor(txn, (nearby + covering).distinctBy { it.id })
     }
 
-    // a late message explains money that was already booked as a gap so the gap shrinks by it
-    private suspend fun settleGap(txn: Transaction): Transaction {
-        val gaps = transactions.gapsCovering(txn.accountId ?: return txn, txn.occurredAt)
-        val gap = gaps.firstOrNull { signed(it) == signed(txn) } ?: gaps.firstOrNull { it.transferGroupId == null } ?: return txn
-        val rest = signed(gap) - signed(txn)
-        if (rest == 0L) return replaceGap(gap, txn)
-        val sameSide = (rest < 0) == gap.type.isOutflow
-        transactions.update(
-            if (sameSide) gap.copy(amountCents = abs(rest))
-            else gap.copy(amountCents = abs(rest), type = if (rest > 0) TxnType.UNKNOWN_IN else TxnType.UNKNOWN_OUT, categoryId = null, goalId = null, status = TxnStatus.PENDING),
-        )
-        return txn
-    }
-
-    // what the user already said about the gap now belongs to the message that explains it
-    private suspend fun replaceGap(gap: Transaction, txn: Transaction): Transaction {
-        val unexplained = gap.type == TxnType.UNKNOWN_IN || gap.type == TxnType.UNKNOWN_OUT
-        val merged = if (gap.status == TxnStatus.PENDING || txn.status == TxnStatus.CONFIRMED) txn else txn.copy(
-            type = if (unexplained) txn.type else gap.type,
-            categoryId = gap.categoryId,
-            status = TxnStatus.CONFIRMED,
-            note = txn.note ?: gap.note,
-            goalId = gap.goalId,
-            transferGroupId = gap.transferGroupId,
-        )
-        transactions.moveTags(gap.id, txn.id)
-        transactions.delete(gap.id)
-        transactions.update(merged)
-        return merged
-    }
-
-    private fun signed(txn: Transaction): Long = if (txn.type.isOutflow) -txn.amountCents else txn.amountCents
-
     // two messages can share a second, then the balances tell which one came last
-    private fun isNext(account: Account, txn: Transaction, balance: Long): Boolean =
-        isNewer(account, txn.occurredAt) || (account.balanceUpdatedAt == txn.occurredAt && account.balanceCents == balance - signed(txn))
+    private fun isNext(account: Account, at: Long, signed: Long, balance: Long): Boolean =
+        isNewer(account, at) || (account.balanceUpdatedAt == at && account.balanceCents == balance - signed)
+
+    // a gap ends just before the message that revealed it, so one from that same second is moved inside
+    private fun insideGap(account: Account, at: Long): Long = if (at == account.balanceUpdatedAt) at - 1 else at
 
     // an older sms must never move the balance back or reconcile against a newer one
     private fun isNewer(account: Account, at: Long): Boolean = account.balanceUpdatedAt.let { it == null || at > it }

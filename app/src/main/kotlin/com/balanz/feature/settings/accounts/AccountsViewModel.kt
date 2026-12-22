@@ -35,6 +35,7 @@ data class AccountEditState(
     val showErrors: Boolean = false,
     val scan: SenderScan = SenderScan.Idle,
     val packOffer: PackOffer? = null,
+    val learnSender: String? = null,
     val done: Boolean = false,
 )
 
@@ -120,7 +121,9 @@ class AccountEditViewModel @Inject constructor(
                 if (balanceChanged) accounts.updateBalance(original.id, d.balanceCents, d.balanceCents?.let { clock.now() })
             }
             val offer = packs.accountSaved(d.sender)
-            _state.update { it.copy(packOffer = offer, done = offer == null) }
+            // a new sender gets its messages sorted into draft rules right after saving
+            val learn = d.sender.trim().takeIf { it.isNotEmpty() && !it.equals(original?.sender, ignoreCase = true) }
+            _state.update { it.copy(packOffer = offer, learnSender = learn, done = offer == null) }
         }
     }
 

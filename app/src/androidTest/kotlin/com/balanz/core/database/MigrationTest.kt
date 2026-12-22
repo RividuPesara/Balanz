@@ -81,11 +81,27 @@ class MigrationTest {
     }
 
     @Test
-    fun migrate4To5_keepsBudgetsAndAddsDismissedSms() {
+    fun migrate4To5_marksBuiltInBillsAsFixed() {
         helper.createDatabase(TEST_DB, 4).use { db ->
             db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived) VALUES (1, 'Rent', 'EXPENSE', 'rent', '#000000', 4000000, 0, 0)")
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived) VALUES (2, 'Food', 'EXPENSE', 'food', '#000000', NULL, 1, 0)")
         }
         helper.runMigrationsAndValidate(TEST_DB, 5, true).use { db ->
+            db.query("SELECT id, isFixed FROM categories ORDER BY id").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(1, c.getInt(1))
+                assertTrue(c.moveToNext())
+                assertEquals(0, c.getInt(1))
+            }
+        }
+    }
+
+    @Test
+    fun migrate5To6_keepsBudgetsAndAddsDismissedSms() {
+        helper.createDatabase(TEST_DB, 5).use { db ->
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, isFixed) VALUES (1, 'Rent', 'EXPENSE', 'rent', '#000000', 4000000, 0, 0, 1)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 6, true).use { db ->
             db.query("SELECT monthlyBudgetCents, budgetSetAt FROM categories WHERE id = 1").use { c ->
                 assertTrue(c.moveToFirst())
                 assertEquals(4000000L, c.getLong(0))

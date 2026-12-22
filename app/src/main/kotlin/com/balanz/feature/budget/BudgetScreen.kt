@@ -66,11 +66,13 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.domain.CategorySpend
+import com.balanz.core.domain.RecurringFinder
 import com.balanz.core.domain.SpendGroup
 import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
 import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
+import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -97,9 +99,17 @@ fun BudgetRoute(
             dismissAll = viewModel::dismissAllSuggestions,
             newGoal = goalsViewModel::startNew,
             openGoal = goalsViewModel::open,
+            chooseAccounts = viewModel::chooseAccounts,
         ),
         goals.goals,
     )
+    state.choosingAccounts?.let { left ->
+        AccountChecklistDialog(
+            "Which accounts are for spending?",
+            "Budgets and suggestions follow only the ticked accounts. Leave out savings, fixed deposits and anything you do not spend from.",
+            state.accounts, left, viewModel::toggleAccount, viewModel::saveAccounts, viewModel::cancelAccounts,
+        )
+    }
     if (state.noHistory) {
         AlertDialog(
             onDismissRequest = viewModel::dismissNoHistory,
@@ -116,7 +126,7 @@ fun BudgetRoute(
             title = { Text(if (e.category.monthlyBudgetCents == null) "Budget for ${e.category.name}" else "Change ${e.category.name} budget") },
             text = {
                 BalanzTextField(
-                    e.text, viewModel::onEditText, "Each cycle",
+                    e.text, viewModel::onEditText, "Each month",
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,
                     isError = e.showError,
@@ -147,17 +157,21 @@ class BudgetActions(
     val dismissAll: () -> Unit = {},
     val newGoal: () -> Unit = {},
     val openGoal: (Goal) -> Unit = {},
+    val chooseAccounts: () -> Unit = {},
 )
 
 private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
 
+private val budgetTabs = listOf("Budgets", "Where it went")
+
 @Composable
-fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList()) {
+fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList(), startTab: Int = 0) {
     val summary = state.summary
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
             item(key = "cycle") { CycleRow(state, actions) }
-            item(key = "summary") { SummaryCard(state, actions.suggest) }
+            item(key = "summary") { SummaryCard(state, actions.suggest, actions.chooseAccounts) }
 
             if (state.uncategorisedCount > 0) {
                 item(key = "loose") {
@@ -174,18 +188,37 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                 }
             }
 
-            if (state.suggestions.isNotEmpty()) {
+            if (summary.budgeted.isNotEmpty() || summary.noBudget.isNotEmpty()) {
+                item(key = "tabs") {
+                    Spacer(Modifier.height(16.dp))
+                    SegmentedToggle(budgetTabs, tab, { tab = it })
+                }
+            }
+
+            if (tab == 0 && state.suggestions.isNotEmpty()) {
                 item(key = "drafts-title") { SectionTitle("Suggested budgets") }
                 item(key = "drafts") { DraftsCard(state, actions) }
             }
 
-            if (summary.budgeted.isNotEmpty()) {
-                item(key = "budgeted-title") {
-                    SectionTitle("Budgets", trailing = { TextButton(actions.suggest) { Text("Suggest again", style = MaterialTheme.typography.labelLarge) } })
+            val bills = summary.budgeted.filter { it.category.isFixed }
+            val flexible = summary.budgeted.filter { !it.category.isFixed }
+            val suggestAgain: @Composable () -> Unit = { TextButton(actions.suggest) { Text("Suggest again", style = MaterialTheme.typography.labelLarge) } }
+            if (tab == 0 && bills.isNotEmpty()) {
+                item(key = "bills-title") { SectionTitle("Bills", trailing = suggestAgain.takeIf { flexible.isEmpty() }) }
+                item(key = "bills") {
+                    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                        bills.forEachIndexed { i, s ->
+                            if (i > 0) RowDivider()
+                            BillRow(s, actions)
+                        }
+                    }
                 }
+            }
+            if (tab == 0 && flexible.isNotEmpty()) {
+                item(key = "budgeted-title") { SectionTitle("Budgets", trailing = suggestAgain) }
                 item(key = "budgeted") {
                     BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                        summary.budgeted.forEachIndexed { i, s ->
+                        flexible.forEachIndexed { i, s ->
                             if (i > 0) RowDivider()
                             BudgetRow(s, actions)
                         }
@@ -193,7 +226,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                 }
             }
 
-            if (summary.noBudget.isNotEmpty()) {
+            if (tab == 0 && summary.noBudget.isNotEmpty()) {
                 item(key = "free-title") {
                     SectionTitle("No budget set", trailing = {
                         Text(formatMoney(state.noBudgetSpentCents), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.inkSecondary)
@@ -217,19 +250,27 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
             }
 
             val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
-            if (spends.isNotEmpty()) {
-                item(key = "where-title") { SectionTitle("Where it went") }
+            val hasTrend = state.trend.any { it.spentCents > 0 }
+            if (tab == 1 && spends.isNotEmpty()) {
+                item(key = "where-gap") { Spacer(Modifier.height(16.dp)) }
                 item(key = "where") { WhereItWent(spends, state.insights) }
             }
-            if (state.trend.any { it.spentCents > 0 }) {
-                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} cycles") }
+            if (tab == 1 && spends.isEmpty() && !hasTrend) {
+                item(key = "where-empty") {
+                    EmptyState("Nothing spent yet", "Spending this cycle will show up here by category, day, account and shop.", icon = Icons.Outlined.PieChart, modifier = Modifier.padding(top = 32.dp))
+                }
+            }
+            if (tab == 1 && hasTrend) {
+                item(key = "trend-title") { SectionTitle("Last ${state.trend.size} months") }
                 item(key = "trend") { TrendCard(state.trend) }
             }
 
-            item(key = "goals-title") {
-                SectionTitle("Savings goals", trailing = { TextButton(actions.newGoal) { Text("New goal", style = MaterialTheme.typography.labelLarge) } })
+            if (tab == 0) {
+                item(key = "goals-title") {
+                    SectionTitle("Savings goals", trailing = { TextButton(actions.newGoal) { Text("New goal", style = MaterialTheme.typography.labelLarge) } })
+                }
+                item(key = "goals") { GoalsCard(goals, actions) }
             }
-            item(key = "goals") { GoalsCard(goals, actions) }
 
             if (!state.loading && summary.budgeted.isEmpty() && summary.noBudget.isEmpty()) {
                 item(key = "empty") {
@@ -251,7 +292,7 @@ private fun CycleRow(state: BudgetState, actions: BudgetActions) {
                 color = Balanz.colors.ink,
             )
             Text(
-                if (state.isCurrent) "${state.daysLeft} ${if (state.daysLeft == 1) "day" else "days"} left" else "Earlier cycle",
+                if (state.isCurrent) "${state.daysLeft} ${if (state.daysLeft == 1) "day" else "days"} left" else "Earlier month",
                 style = MaterialTheme.typography.bodySmall,
                 color = Balanz.colors.muted,
             )
@@ -262,13 +303,13 @@ private fun CycleRow(state: BudgetState, actions: BudgetActions) {
 }
 
 @Composable
-private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
+private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit, onAccounts: () -> Unit) {
     val summary = state.summary
     val left = summary.leftThisCycleCents
     Spacer(Modifier.height(12.dp))
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         if (left == null) {
-            Text("Spent this cycle", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+            Text("Spent this month", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
             MoneyText(state.noBudgetSpentCents, MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(6.dp))
             Text(
@@ -280,11 +321,12 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 PrimaryButton("Suggest budgets", onSuggest, icon = Icons.Outlined.AutoAwesome)
             }
+            AccountsLine(state, onAccounts)
             return@BalanzCard
         }
 
         val over = left < 0
-        Text(if (over) "Over budget by" else "Left this cycle", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+        Text(if (over) "Over budget by" else "Left this month", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
         MoneyText(if (over) -left else left, MaterialTheme.typography.displaySmall, color = if (over) Balanz.colors.expense else Balanz.colors.ink)
         Spacer(Modifier.height(12.dp))
         LevelBar(summary.ratio, levelColor(BudgetLevel.of(summary.ratio)), Modifier.height(10.dp))
@@ -298,11 +340,31 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit) {
             )
             state.perDayCents?.let { StatusPill("${formatMoney(it)} a day", Balanz.colors.primary) }
         }
+        if (summary.billsDueCents > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text("${formatMoney(summary.billsDueCents)} kept for bills not paid yet", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+        }
         val outside = state.noBudgetSpentCents + state.uncategorisedCents
         if (outside > 0) {
             Spacer(Modifier.height(6.dp))
             Text("Plus ${formatMoney(outside)} spent outside budgets", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }
+        AccountsLine(state, onAccounts)
+    }
+}
+
+@Composable
+private fun AccountsLine(state: BudgetState, onAccounts: () -> Unit) {
+    if (state.accounts.size < 2) return
+    Spacer(Modifier.height(4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (state.accountsChosen) "From ${state.countedAccounts} of ${state.accounts.size} accounts" else "From all ${state.accounts.size} accounts",
+            style = MaterialTheme.typography.bodySmall,
+            color = Balanz.colors.muted,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onAccounts) { Text("Change", style = MaterialTheme.typography.labelLarge) }
     }
 }
 
@@ -380,7 +442,7 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         Text(
             if (income != null) {
-                "Drafts from about ${formatMoney(income)} coming in each cycle and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
+                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
             } else {
                 "Drafts from what you usually spend. Nothing counts until you accept it."
             },
@@ -427,6 +489,37 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
             }
         }
     }
+}
+
+// a bill is paid or not, so it shows what is still owed instead of a progress bar
+@Composable
+private fun BillRow(s: CategorySpend, actions: BudgetActions) {
+    val budget = s.budgetCents ?: return
+    val tint = parseHex(s.category.colorHex)
+    val owed = budget - s.spentCents
+    val extra = s.spentCents - budget
+    val subtitle = when {
+        s.spentCents == 0L -> "Not paid yet"
+        owed > 0 -> "${formatMoney(s.spentCents)} of ${formatMoney(budget)} paid"
+        extra > 0 -> "${formatMoney(s.spentCents)} paid, ${formatMoney(extra)} more than usual"
+        else -> "${formatMoney(s.spentCents)} paid"
+    }
+    ListRow(
+        s.category.name,
+        subtitle = subtitle,
+        leading = { IconBadge(BalanzIcons.category(s.category.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
+        trailing = {
+            if (owed > 0) {
+                Column(horizontalAlignment = Alignment.End) {
+                    MoneyText(owed, MaterialTheme.typography.titleSmall, prefix = "")
+                    Text("to pay", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                }
+            } else {
+                StatusPill("Paid", if (extra > budget * RecurringFinder.TOLERANCE) Balanz.colors.warning else Balanz.colors.income)
+            }
+        },
+        onClick = { actions.edit(s) },
+    )
 }
 
 @Composable
@@ -535,7 +628,7 @@ private fun WeekdayBars(insights: SpendingInsights) {
 @Composable
 private fun Ranked(groups: List<SpendGroup>) {
     if (groups.isEmpty()) {
-        Text("Nothing spent yet this cycle.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
+        Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
         return
     }
     val max = groups.first().cents.coerceAtLeast(1)
@@ -565,7 +658,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Text("This cycle", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                Text("This month", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 MoneyText(viewed.spentCents, MaterialTheme.typography.titleLarge)
             }
             average?.let {
@@ -582,7 +675,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
             description = trend.joinToString { "${it.start.format(trendMonth)} ${formatMoney(it.spentCents)}" },
         )
     }
-    SectionTitle("Saved each cycle")
+    SectionTitle("Saved each month")
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         trend.reversed().forEachIndexed { i, t ->
             if (i > 0) RowDivider()

@@ -90,7 +90,7 @@ class HistoryViewModel @Inject constructor(
     val state: StateFlow<HistoryState> = combine(
         cycleTxns,
         filters,
-        accounts.observeAll(),
+        accounts.observeActive(),
         categories.observeAll(),
         combine(tags.observeAll(), tags.observeLinks()) { t, l -> t to l },
     ) { (c, current, txns), f, accountList, cats, (tagList, links) ->

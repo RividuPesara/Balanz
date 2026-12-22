@@ -72,7 +72,28 @@ class SmsImporterTest {
         assertEquals(2, (importer.import(com.balanz.core.domain.ImportPeriod.MONTH) as ImportResult.Done).read)
         graph.settings.setCycleStartDay(1)
         assertEquals(1, (importer.import(com.balanz.core.domain.ImportPeriod.CYCLE) as ImportResult.Done).read)
+        assertEquals(0, (importer.import(com.balanz.core.domain.ImportPeriod.TODAY) as ImportResult.Done).read)
         assertEquals(3, (importer.import(com.balanz.core.domain.ImportPeriod.ALL) as ImportResult.Done).read)
+        assertEquals(2, (importer.import(com.balanz.core.domain.ImportPeriod.DATE, java.time.LocalDate.of(2026, 11, 20)) as ImportResult.Done).read)
+        assertEquals(1, (importer.import(com.balanz.core.domain.ImportPeriod.DATE, java.time.LocalDate.of(2026, 11, 21)) as ImportResult.Done).read)
+    }
+
+    @Test fun aMessageThatLandedBeforeThePickedDateStaysOutWhateverItsSentTimeSays() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(RulePacks.boc())
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(d: java.time.LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(java.time.LocalDate.of(2026, 12, 17))
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "1,900.00"), date = at(java.time.LocalDate.of(2026, 11, 20)), dateSent = at(java.time.LocalDate.of(2026, 12, 16))),
+            InboxSms("BOC", "Your e-statement is ready", date = at(java.time.LocalDate.of(2026, 11, 22)), dateSent = at(java.time.LocalDate.of(2026, 12, 16))),
+            InboxSms("BOC", card("100.00", "1,800.00"), date = at(java.time.LocalDate.of(2026, 12, 16)), dateSent = at(java.time.LocalDate.of(2026, 12, 16)) - 2_000),
+        )
+
+        val r = importer.import(com.balanz.core.domain.ImportPeriod.DATE, java.time.LocalDate.of(2026, 12, 16)) as ImportResult.Done
+
+        assertEquals(1, r.read)
+        assertTrue(graph.unmatched.forSenderOldestFirst("BOC").isEmpty())
     }
 
     @Test fun rerunSkipsEverythingAlreadyStored() = runBlocking<Unit> {

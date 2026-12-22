@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
@@ -50,8 +51,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.common.formatLkr
+import com.balanz.core.common.formatMoney
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTopBar
+import com.balanz.core.designsystem.component.CircleIconButton
 import com.balanz.core.designsystem.component.EmptyState
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.SegmentedToggle
@@ -60,10 +63,13 @@ import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
+import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.TransferPickerDialog
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.formatWhen
 import com.balanz.core.ui.signedCents
@@ -86,6 +92,7 @@ fun InboxRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val suggestion by viewModel.suggestion.collectAsStateWithLifecycle()
+    val pick by viewModel.pick.collectAsStateWithLifecycle()
     // a notification can ask for a tab before the screen exists so the request is applied once on arrival
     LaunchedEffect(requestedTab) {
         requestedTab?.let { viewModel.setTab(it); onTabConsumed() }
@@ -96,7 +103,7 @@ fun InboxRoute(
         actions = InboxActions(
             tab = viewModel::setTab,
             category = viewModel::pickCategory,
-            transfer = viewModel::markTransfer,
+            transfer = viewModel::startTransfer,
             link = viewModel::linkTransfer,
             account = viewModel::assignAccount,
             teach = onTeach,
@@ -107,8 +114,15 @@ fun InboxRoute(
             addAccount = onAddAccount,
             ignoreSender = viewModel::ignoreSender,
             analyse = onAnalyse,
+            fileRecurring = viewModel::fileRecurring,
+            dismissRecurring = viewModel::dismissRecurring,
+            keepBoth = viewModel::keepBoth,
+            removeDuplicate = viewModel::removeDuplicate,
         ),
     )
+    pick?.let { p ->
+        TransferPickerDialog(p, state.accounts, viewModel::pickTransferAccount, viewModel::linkPicked, viewModel::transferWithoutLink, viewModel::cancelTransfer)
+    }
     suggestion?.let { sug ->
         AlertDialog(
             onDismissRequest = viewModel::dismissSuggestion,
@@ -137,6 +151,10 @@ class InboxActions(
     val addAccount: (String, String?) -> Unit = { _, _ -> },
     val ignoreSender: (String) -> Unit = {},
     val analyse: (String) -> Unit = {},
+    val fileRecurring: (RecurringGroup, Category) -> Unit = { _, _ -> },
+    val dismissRecurring: (RecurringGroup) -> Unit = {},
+    val keepBoth: (Long) -> Unit = {},
+    val removeDuplicate: (Long) -> Unit = {},
 )
 
 @Composable
@@ -160,7 +178,10 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
             ) {
                 when (state.tab) {
                     InboxTab.PENDING -> {
-                        if (!state.loading && state.pending.isEmpty()) {
+                        items(state.recurring, key = { "r${it.key}" }) { g ->
+                            RecurringCard(g, state.accounts.firstOrNull { it.id == g.accountId }, if (g.type.isOutflow) state.expense else state.income, actions)
+                        }
+                        if (!state.loading && state.pending.isEmpty() && state.recurring.isEmpty()) {
                             item { EmptyState("You're all caught up", "New payments from your bank SMS wait here until you pick a category.", icon = Icons.Outlined.MarkEmailRead, modifier = Modifier.padding(top = 40.dp)) }
                         }
                         items(state.pending, key = { it.txn.id }) { item ->
@@ -182,6 +203,38 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
 }
 
 private val CARD_INSET = 14.dp
+private val monthDay = DateTimeFormatter.ofPattern("d MMM")
+
+@Composable
+private fun RecurringCard(group: RecurringGroup, account: Account?, categories: List<Category>, actions: InboxActions) {
+    val amount = "LKR ${formatMoney(group.latestCents, alwaysShowCents = false)}"
+    BalanzCard(contentPadding = PaddingValues(start = CARD_INSET, end = CARD_INSET, top = 14.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.EventRepeat, tint = Balanz.colors.primary, container = Balanz.colors.primaryContainer)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (if (group.minCents == group.maxCents) "" else "About ") + "$amount every month",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Balanz.colors.ink,
+                )
+                val last = java.time.Instant.ofEpochMilli(group.txns.last().occurredAt).atZone(java.time.ZoneId.systemDefault()).format(monthDay)
+                Text(
+                    listOfNotNull(account?.name, "${group.txns.size} payments", "last $last").joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
+                    color = Balanz.colors.muted,
+                )
+            }
+            CircleIconButton(Icons.Rounded.Close, "Not a regular payment", { actions.dismissRecurring(group) }, container = Balanz.colors.surfaceMuted, tint = Balanz.colors.inkSecondary)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("What is it? Every one of them is filed and the next one too.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+        Spacer(Modifier.height(8.dp))
+        LazyRow(Modifier.bleed(CARD_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = CARD_INSET)) {
+            items(categories, key = { it.id }) { c -> CategoryChip(c, { actions.fileRecurring(group, c) }) }
+        }
+    }
+}
 
 @Composable
 private fun PendingCard(item: PendingItem, categories: List<Category>, accounts: List<Account>, actions: InboxActions) {
@@ -207,6 +260,21 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             Hint(Icons.Rounded.Schedule, it)
         }
 
+        if (txn.possibleDuplicateOf != null) {
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
+                Text(
+                    item.duplicateOf?.let { "This may already be counted as ${it.title(null)} on ${formatWhen(it.occurredAt)}" } ?: "This may already be counted",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.ink,
+                )
+                Row {
+                    TextButton({ actions.removeDuplicate(txn.id) }) { Text("Remove this one", style = MaterialTheme.typography.labelLarge) }
+                    TextButton({ actions.keepBoth(txn.id) }) { Text("Keep both", style = MaterialTheme.typography.labelLarge) }
+                }
+            }
+        }
+
         if (item.account == null) {
             Spacer(Modifier.height(12.dp))
             Text("Which account was this?", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
@@ -227,12 +295,12 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
                 Icon(Icons.Rounded.SwapHoriz, null, tint = Balanz.colors.primary)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (hint.other.type.isOutflow) "Same amount left ${hint.otherAccount}" else "Same amount arrived in ${hint.otherAccount}",
+                    transferHintText(txn, hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Balanz.colors.ink,
                     modifier = Modifier.weight(1f),
                 )
-                SoftChip("Link", { actions.link(hint) }, selected = true)
+                SoftChip(if (hint.splits) "Split and link" else "Link", { actions.link(hint) }, selected = true)
             }
         }
 
@@ -244,6 +312,16 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             item(key = "transfer") { SoftChip("Between my accounts", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
             items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
         }
+    }
+}
+
+private fun transferHintText(txn: Transaction, hint: TransferHint): String {
+    val other = hint.other
+    return when {
+        !hint.splits && other.type.isOutflow -> "Same amount left ${hint.otherAccount}"
+        !hint.splits -> "Same amount arrived in ${hint.otherAccount}"
+        txn.amountCents > other.amountCents -> "LKR ${formatMoney(other.amountCents)} of this may be the transfer ${if (other.type.isOutflow) "from" else "to"} ${hint.otherAccount}"
+        else -> "May be part of LKR ${formatMoney(other.amountCents)} unexplained in ${hint.otherAccount}"
     }
 }
 
@@ -343,7 +421,7 @@ private fun OlderNotice(state: InboxState, onKeep: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "${state.olderCount} are from before this cycle",
+            "${state.olderCount} are from before this month",
             style = MaterialTheme.typography.bodyMedium,
             color = Balanz.colors.ink,
             modifier = Modifier.weight(1f),

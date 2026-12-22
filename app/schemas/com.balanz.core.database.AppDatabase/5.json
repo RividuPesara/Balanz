@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "a83e72ca9f337c096002a768315d657c",
+    "identityHash": "8d999f76f03a95e85b9a9e850a998da2",
     "entities": [
       {
         "tableName": "accounts",
@@ -61,7 +61,7 @@
       },
       {
         "tableName": "categories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `iconKey` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `monthlyBudgetCents` INTEGER, `sortOrder` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, `suggestedBudgetCents` INTEGER, `budgetSetAt` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `iconKey` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `monthlyBudgetCents` INTEGER, `sortOrder` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, `suggestedBudgetCents` INTEGER, `isFixed` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -116,9 +116,11 @@
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "budgetSetAt",
-            "columnName": "budgetSetAt",
-            "affinity": "INTEGER"
+            "fieldPath": "isFixed",
+            "columnName": "isFixed",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -223,7 +225,7 @@
       },
       {
         "tableName": "transactions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER, `type` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `categoryId` INTEGER, `status` TEXT NOT NULL, `source` TEXT NOT NULL, `occurredAt` INTEGER NOT NULL, `windowStart` INTEGER, `balanceAfterCents` INTEGER, `transferGroupId` TEXT, `ruleId` INTEGER, `merchant` TEXT, `note` TEXT, `rawSms` TEXT, `smsHash` TEXT, `goalId` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountId` INTEGER, `type` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `categoryId` INTEGER, `status` TEXT NOT NULL, `source` TEXT NOT NULL, `occurredAt` INTEGER NOT NULL, `windowStart` INTEGER, `balanceAfterCents` INTEGER, `transferGroupId` TEXT, `ruleId` INTEGER, `merchant` TEXT, `note` TEXT, `rawSms` TEXT, `smsHash` TEXT, `goalId` INTEGER, `possibleDuplicateOf` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -314,6 +316,11 @@
           {
             "fieldPath": "goalId",
             "columnName": "goalId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "possibleDuplicateOf",
+            "columnName": "possibleDuplicateOf",
             "affinity": "INTEGER"
           }
         ],
@@ -634,41 +641,11 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_transaction_tags_tagId` ON `${TABLE_NAME}` (`tagId`)"
           }
         ]
-      },
-      {
-        "tableName": "dismissed_sms",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`smsHash` TEXT NOT NULL, `bodyHash` TEXT NOT NULL, `sentAt` INTEGER NOT NULL, PRIMARY KEY(`smsHash`))",
-        "fields": [
-          {
-            "fieldPath": "smsHash",
-            "columnName": "smsHash",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "bodyHash",
-            "columnName": "bodyHash",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sentAt",
-            "columnName": "sentAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "smsHash"
-          ]
-        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a83e72ca9f337c096002a768315d657c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8d999f76f03a95e85b9a9e850a998da2')"
     ]
   }
 }

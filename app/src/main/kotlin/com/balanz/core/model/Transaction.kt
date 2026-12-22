@@ -18,4 +18,5 @@ data class Transaction(
     val rawSms: String? = null,
     val smsHash: String? = null,
     val goalId: Long? = null,
+    val possibleDuplicateOf: Long? = null,
 )

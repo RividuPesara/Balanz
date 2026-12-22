@@ -2,6 +2,7 @@ package com.balanz.feature.inbox
 
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.ManualLedger
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -16,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,7 +33,8 @@ class InboxViewModelTest {
     private val graph by lazy { TestGraph(tmp.root) }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db), graph.rules) }
-    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, graph.rules, graph.clock) }
+    private val ledger by lazy { ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock) }
+    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, ledger, graph.rules, graph.clock) }
 
     @After fun tearDown() = graph.close()
 
@@ -55,6 +58,34 @@ class InboxViewModelTest {
         withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
         assertEquals(TxnType.TRANSFER_OUT, graph.transactions.get(out)!!.type)
         assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inn)!!.type)
+    }
+
+    @Test fun aMonthlyPaymentIsFiledInOneTapPastAndFuture() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val day = 24 * 60 * 60 * 1000L
+        val ids = listOf(1L, 31L, 61L).map { d ->
+            graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 45_000_00, status = if (d == 61L) TxnStatus.PENDING else TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = d * day))
+        }
+        // categories are seeded on their own, so wait for them as well as the card
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() && it.expense.any { c -> c.iconKey == "rent" } } }
+        val rent = s.expense.first { it.iconKey == "rent" }
+
+        vm.fileRecurring(s.recurring.single(), rent)
+        withTimeout(5_000) { vm.state.first { it.recurring.isEmpty() && it.pending.isEmpty() } }
+        assertTrue(ids.all { graph.transactions.get(it)!!.categoryId == rent.id })
+        assertEquals(rent.id, graph.categoryRules.all().single { it.name.startsWith("About LKR") }.categoryId)
+    }
+
+    @Test fun dismissedMonthlyPaymentStaysHidden() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val day = 24 * 60 * 60 * 1000L
+        listOf(1L, 31L, 61L).forEach { d ->
+            graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 3_000_00, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = d * day))
+        }
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() } }
+        vm.dismissRecurring(s.recurring.single())
+        withTimeout(5_000) { vm.state.first { it.recurring.isEmpty() } }
+        assertEquals(1, graph.settings.current().dismissedRecurring.size)
     }
 
     @Test fun pickingACategoryClearsTheItem() = runBlocking<Unit> {
@@ -148,5 +179,55 @@ class InboxViewModelTest {
         vm.dismissUnmatched(r.id)
         withTimeout(5_000) { graph.unmatched.observeAll().first { it.isEmpty() } }
         assertEquals(com.balanz.core.sms.ProcessResult.Duplicate, graph.pipeline.process(sms))
+    }
+
+    @Test fun markingATransferAsksForTheOtherBankAndLinksThePickedOne() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val b = graph.addAccount("Bank B", "BANKB")
+        graph.addAccount("Cash", null)
+        val out = add(a, TxnType.EXPENSE, 10_000)
+        val inn = add(b, TxnType.INCOME, 2 * 24 * 60 * 60 * 1000L, TxnStatus.CONFIRMED)
+        withTimeout(5_000) { vm.state.first { it.pending.isNotEmpty() } }
+
+        vm.startTransfer(out)
+        vm.pickTransferAccount(b)
+        val pick = withTimeout(5_000) { vm.pick.first { it?.candidates?.isNotEmpty() == true } }!!
+        assertEquals(inn, pick.candidates.single().txn.id)
+
+        vm.linkPicked(pick.candidates.single().txn)
+        withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
+        assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inn)!!.type)
+    }
+
+    @Test fun aTransferInsideABiggerUnexplainedAmountIsOfferedAsASplit() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val b = graph.addAccount("Bank B", "BANKB")
+        val out = add(a, TxnType.EXPENSE, 10_000)
+        val gap = graph.transactions.insert(
+            Transaction(accountId = b, type = TxnType.UNKNOWN_IN, amountCents = 8_000_00, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 30_000, windowStart = 1_000),
+        )
+
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 } }
+        val hint = s.pending.first { it.txn.id == gap }.transfer!!
+        assertEquals(true, hint.splits)
+        vm.linkTransfer(hint)
+        val rest = withTimeout(5_000) { vm.state.first { it.pending.size == 1 } }.pending.single().txn
+        assertEquals(TxnType.TRANSFER_OUT, graph.transactions.get(out)!!.type)
+        assertEquals(TxnType.UNKNOWN_IN, rest.type)
+        assertEquals(3_000_00L, rest.amountCents)
+    }
+
+    @Test fun aPossibleDuplicateCanBeKeptOrRemoved() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val first = add(a, TxnType.EXPENSE, 10_000, TxnStatus.CONFIRMED)
+        val keep = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 100_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 11_000, possibleDuplicateOf = first))
+        val drop = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 200_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 12_000, possibleDuplicateOf = first))
+
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 } }
+        assertEquals(first, s.pending.first { it.txn.id == keep }.duplicateOf!!.id)
+        vm.keepBoth(keep)
+        vm.removeDuplicate(drop)
+        withTimeout(5_000) { vm.state.first { it.pending.size == 1 && it.pending.single().txn.possibleDuplicateOf == null } }
+        assertNull(graph.transactions.get(drop))
     }
 }

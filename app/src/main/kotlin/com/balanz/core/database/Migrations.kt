@@ -1,5 +1,6 @@
 package com.balanz.core.database
 
+import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -50,5 +51,12 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("ALTER TABLE category_rules_new RENAME TO category_rules")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_category_rules_categoryId` ON `category_rules` (`categoryId`)")
         EXAMPLE_RULES.forEach(db::execSQL)
+    }
+}
+
+// the built in bill categories start as fixed bills and the user can switch any category later
+class FixedBillsSpec : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL("UPDATE categories SET isFixed = 1 WHERE kind = 'EXPENSE' AND iconKey IN ('rent', 'internet', 'phone_bills')")
     }
 }

@@ -13,6 +13,7 @@ import com.balanz.core.data.ManualLedger
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.TagRepo
 import com.balanz.core.data.TransactionRepo
+import com.balanz.core.data.isUnexplained
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
@@ -23,6 +24,7 @@ import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.sms.SmsPipeline
+import com.balanz.core.ui.TransferPick
 import com.balanz.core.ui.isTransfer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,8 +69,12 @@ data class TxnEditState(
     val showErrors: Boolean = false,
     val confirmDelete: Boolean = false,
     val done: Boolean = false,
+    val linked: Transaction? = null,
+    val pick: TransferPick? = null,
+    val splitting: Boolean = false,
 ) {
     val isNew: Boolean get() = original == null
+    val canSplit: Boolean get() = original?.isUnexplained == true && original.amountCents > 1
     val categories: List<Category> get() = when (draft.flow) {
         MoneyFlow.OUT -> expense
         MoneyFlow.IN -> income
@@ -132,7 +138,72 @@ class TransactionEditViewModel @Inject constructor(
                 ruleName = txn?.ruleId?.let { r -> rules.get(r)?.name },
                 goals = goals.observeProgress().first().map { g -> g.goal },
                 tags = tags.observeAll().first(),
+                linked = txn?.let { t -> transactions.linkedWith(t) },
             )
+        }
+    }
+
+    // the stored row changed under the draft so its link and amount are read again
+    private suspend fun refresh(flow: MoneyFlow? = null) {
+        val txn = _state.value.original?.id?.let { transactions.get(it) } ?: return
+        _state.update { s ->
+            s.copy(
+                original = txn,
+                linked = transactions.linkedWith(txn),
+                draft = s.draft.copy(
+                    amount = formatMoney(txn.amountCents, alwaysShowCents = true),
+                    flow = flow ?: s.draft.flow,
+                    categoryId = if (flow == MoneyFlow.TRANSFER) null else s.draft.categoryId,
+                ),
+            )
+        }
+    }
+
+    fun startLink() {
+        val txn = _state.value.original ?: return
+        val others = _state.value.accounts.filter { it.id != txn.accountId }
+        _state.update { it.copy(pick = TransferPick(txn)) }
+        others.singleOrNull()?.let { pickLinkAccount(it.id) }
+    }
+
+    fun pickLinkAccount(accountId: Long) {
+        val txn = _state.value.pick?.txn ?: return
+        viewModelScope.launch {
+            val found = transactions.transferCandidates(txn, accountId)
+            _state.update { s -> s.copy(pick = s.pick?.copy(accountId = accountId, candidates = found)) }
+        }
+    }
+
+    fun link(other: Transaction) {
+        val txn = _state.value.original ?: return
+        _state.update { it.copy(pick = null) }
+        viewModelScope.launch {
+            if (txn.type.isOutflow) transactions.linkTransfer(txn.id, other.id) else transactions.linkTransfer(other.id, txn.id)
+            refresh(MoneyFlow.TRANSFER)
+        }
+    }
+
+    fun cancelLink() = _state.update { it.copy(pick = null) }
+
+    fun unlink() {
+        val txn = _state.value.original ?: return
+        viewModelScope.launch {
+            transactions.unlinkTransfer(txn.id)
+            refresh(if (txn.type.isOutflow) MoneyFlow.OUT else MoneyFlow.IN)
+        }
+    }
+
+    fun askSplit() = _state.update { it.copy(splitting = true) }
+
+    fun cancelSplit() = _state.update { it.copy(splitting = false) }
+
+    fun split(partCents: Long) {
+        val txn = _state.value.original ?: return
+        if (partCents !in 1 until txn.amountCents) return
+        _state.update { it.copy(splitting = false) }
+        viewModelScope.launch {
+            transactions.splitUnexplained(txn.id, partCents)
+            refresh()
         }
     }
 

@@ -43,9 +43,9 @@ class BudgetSnapshotsTest {
     @Test fun snapshotShowsWhatIsLeftAndHowMuchADay() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         val categories = CategoryRepo(graph.db, graph.clock)
-        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
-        categories.setBudget(rent.id, 40_000_00)
-        graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 29_000_00, categoryId = rent.id, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = millis(LocalDate.of(2026, 3, 2))))
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        categories.setBudget(food.id, 40_000_00)
+        graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 29_000_00, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = millis(LocalDate.of(2026, 3, 2))))
 
         val snapshots = BudgetSnapshots(readyOpener(), graph.transactions, categories, graph.settings, graph.clock)
         val s = withTimeout(5_000) { snapshots.current() }!!

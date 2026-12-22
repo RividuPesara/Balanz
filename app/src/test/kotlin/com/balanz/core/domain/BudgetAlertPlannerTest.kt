@@ -17,6 +17,18 @@ class BudgetAlertPlannerTest {
     private fun summary(vararg spends: Pair<Category, Long>) =
         BudgetSummary(spends.map { (c, spent) -> CategorySpend(c, spent, 100_00) }, emptyList())
 
+    @Test fun aFixedBillPaidInFullSendsNothing() {
+        val bill = rent.copy(isFixed = true)
+        val plan = BudgetAlertPlanner.plan(march, summary(bill to 100_00), emptySet())
+        assertTrue(plan.post.isEmpty())
+    }
+
+    @Test fun aFixedBillAlertsOnlyWhenClearlyMoreThanUsual() {
+        val bill = rent.copy(isFixed = true)
+        assertTrue(BudgetAlertPlanner.plan(march, summary(bill to 104_00), emptySet()).post.isEmpty())
+        assertEquals(listOf(AlertStep.FULL), BudgetAlertPlanner.plan(march, summary(bill to 110_00), emptySet()).post.map { it.step })
+    }
+
     @Test fun nothingBelowEightyPercent() {
         val plan = BudgetAlertPlanner.plan(march, summary(food to 79_99), emptySet())
         assertTrue(plan.post.isEmpty())

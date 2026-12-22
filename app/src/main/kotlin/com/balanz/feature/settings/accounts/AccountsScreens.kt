@@ -28,30 +28,35 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.designsystem.component.ArchivedRow
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.EmptyState
-import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SecondaryButton
 import com.balanz.core.designsystem.component.SectionTitle
+import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.model.Account
 import com.balanz.core.ui.AccountForm
+import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.SenderScan
 import com.balanz.core.ui.SenderSheet
 import com.balanz.core.ui.accountSubtitle
-import com.balanz.core.ui.MoneyText
 
 @Composable
 fun AccountsRoute(onBack: () -> Unit, onOpen: (Long?) -> Unit, viewModel: AccountsViewModel = hiltViewModel()) {
@@ -60,7 +65,8 @@ fun AccountsRoute(onBack: () -> Unit, onOpen: (Long?) -> Unit, viewModel: Accoun
 }
 
 @Composable
-fun AccountsScreen(accounts: List<Account>?, onBack: () -> Unit, onOpen: (Long?) -> Unit) {
+fun AccountsScreen(accounts: List<Account>?, onBack: () -> Unit, onOpen: (Long?) -> Unit, startShowingArchived: Boolean = false) {
+    var showArchived by rememberSaveable { mutableStateOf(startShowingArchived) }
     SheetScaffold(header = { BalanzTopBar("Accounts", onBack = onBack) }) {
         Column(Modifier.fillMaxSize()) {
             LazyColumn(
@@ -75,8 +81,8 @@ fun AccountsScreen(accounts: List<Account>?, onBack: () -> Unit, onOpen: (Long?)
                 }
                 if (active.isNotEmpty()) item { AccountGroup(active, onOpen) }
                 if (archived.isNotEmpty()) {
-                    item { SectionTitle("Archived") }
-                    item { AccountGroup(archived, onOpen) }
+                    item { ArchivedRow(archived.size, showArchived) { showArchived = !showArchived } }
+                    if (showArchived) item { Box(Modifier.alpha(0.6f)) { AccountGroup(archived, onOpen) } }
                 }
             }
             PrimaryButton(
@@ -105,12 +111,12 @@ private fun AccountGroup(accounts: List<Account>, onOpen: (Long?) -> Unit) {
 }
 
 @Composable
-fun AccountEditRoute(onDone: () -> Unit, viewModel: AccountEditViewModel = hiltViewModel()) {
+fun AccountEditRoute(onDone: (learnSender: String?) -> Unit, viewModel: AccountEditViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.done) { if (state.done) onDone() }
+    LaunchedEffect(state.done) { if (state.done) onDone(state.learnSender) }
     AccountEditScreen(
         state = state,
-        onBack = onDone,
+        onBack = { onDone(null) },
         onChange = viewModel::onChange,
         onScan = viewModel::scanSenders,
         onPickSender = viewModel::pickSender,

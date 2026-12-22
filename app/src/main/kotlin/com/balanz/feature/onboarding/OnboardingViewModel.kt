@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 enum class OnboardingStep { WELCOME, WHY_SMS, PERMISSIONS, BATTERY, ACCOUNTS, BUDGETS, CYCLE, IMPORT }
@@ -41,10 +42,12 @@ data class OnboardingState(
     val step: OnboardingStep = OnboardingStep.WELCOME,
     val accountSheet: AccountSheet? = null,
     val packOffer: PackOffer? = null,
+    val learnSender: String? = null,
     val budgets: Map<Long, String> = emptyMap(),
     val cycleDay: Int = 1,
     val import: ImportState = ImportState.Idle,
     val importPeriod: ImportPeriod = ImportPeriod.DEFAULT,
+    val importFrom: LocalDate? = null,
 )
 
 @HiltViewModel
@@ -119,7 +122,7 @@ class OnboardingViewModel @Inject constructor(
                 ),
             )
             val offer = packs.accountSaved(d.sender)
-            _state.update { it.copy(accountSheet = null, packOffer = offer) }
+            _state.update { it.copy(accountSheet = null, packOffer = offer, learnSender = d.sender.trim().takeIf { s -> offer == null && s.isNotEmpty() }) }
         }
     }
 
@@ -127,11 +130,14 @@ class OnboardingViewModel @Inject constructor(
         val offer = _state.value.packOffer ?: return
         viewModelScope.launch {
             packs.accept(offer)
-            _state.update { it.copy(packOffer = null) }
+            // the pack may not know every kind of message this bank sends, the rest still get drafted
+            _state.update { it.copy(packOffer = null, learnSender = offer.sender) }
         }
     }
 
-    fun declinePack() = _state.update { it.copy(packOffer = null) }
+    fun declinePack() = _state.update { it.copy(packOffer = null, learnSender = it.packOffer?.sender) }
+
+    fun doneLearning() = _state.update { it.copy(learnSender = null) }
 
     fun onBudget(categoryId: Long, text: String) = _state.update { it.copy(budgets = it.budgets + (categoryId to text)) }
 
@@ -161,13 +167,13 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    fun setImportPeriod(period: ImportPeriod) = _state.update { it.copy(importPeriod = period) }
+    fun setImportPeriod(period: ImportPeriod, from: LocalDate?) = _state.update { it.copy(importPeriod = period, importFrom = from) }
 
     fun runImport() {
         if (_state.value.import is ImportState.Running) return
         _state.update { it.copy(import = ImportState.Running(0, 0)) }
         viewModelScope.launch {
-            val result = importer.import(_state.value.importPeriod) { done, total -> _state.update { it.copy(import = ImportState.Running(done, total)) } }
+            val result = importer.import(_state.value.importPeriod, _state.value.importFrom) { done, total -> _state.update { it.copy(import = ImportState.Running(done, total)) } }
             _state.update { it.copy(import = ImportState.Finished(result is ImportResult.Done, result.summary())) }
         }
     }

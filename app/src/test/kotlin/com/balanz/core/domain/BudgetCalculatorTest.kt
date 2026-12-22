@@ -23,6 +23,24 @@ class BudgetCalculatorTest {
     private val misc = cat(3, "Misc")
     private val salary = cat(4, "Salary", kind = CategoryKind.INCOME)
 
+    @Test fun unpaidFixedBillsAreSetAsideFromWhatIsLeftToSpend() {
+        val bill = rent.copy(isFixed = true)
+        val unpaid = BudgetCalculator.summarise(listOf(food, bill), listOf(txn(1, 5_000_00)))
+        assertEquals(40_000_00L, unpaid.billsDueCents)
+        assertEquals(20_000_00L, unpaid.flexLeftCents)
+        assertEquals(25_000_00L, unpaid.flexBudgetCents)
+
+        val paid = BudgetCalculator.summarise(listOf(food, bill), listOf(txn(1, 5_000_00), txn(2, 42_000_00)))
+        assertEquals(0L, paid.billsDueCents)
+        assertEquals(20_000_00L, paid.flexLeftCents)
+    }
+
+    @Test fun onlyFixedBillsLeavesNothingFlexible() {
+        val s = BudgetCalculator.summarise(listOf(rent.copy(isFixed = true)), emptyList())
+        assertNull(s.flexLeftCents)
+        assertEquals(0L, s.flexBudgetCents)
+    }
+
     @Test fun leftThisCycleOnlyCountsBudgetedCategories() {
         val s = BudgetCalculator.summarise(
             listOf(food, rent, misc, salary),
@@ -80,9 +98,10 @@ class BudgetCalculatorTest {
         assertNull(BudgetCalculator.summarise(listOf(misc), listOf(txn(3, 100))).leftThisCycleCents)
     }
 
-    @Test fun archivedCategoryShowsOnlyWhenUsed() {
+    @Test fun archivedCategoryIsNeverListedButItsSpendingStillCounts() {
         val old = cat(9, "Old", archived = true)
-        assertEquals(emptyList<String>(), BudgetCalculator.summarise(listOf(old), emptyList()).noBudget.map { it.category.name })
-        assertEquals(listOf("Old"), BudgetCalculator.summarise(listOf(old), listOf(txn(9, 1))).noBudget.map { it.category.name })
+        val s = BudgetCalculator.summarise(listOf(old), listOf(txn(9, 1)))
+        assertEquals(emptyList<String>(), (s.noBudget + s.budgeted).map { it.category.name })
+        assertEquals(txn(9, 1).amountCents, s.archivedSpentCents)
     }
 }

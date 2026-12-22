@@ -30,9 +30,10 @@ data class BudgetSnapshot(
     val budgetCents: Long = 0,
     val ratio: Double = 0.0,
     val daysLeft: Int = 0,
+    val spendableCents: Long? = leftCents,
 ) {
     // what can still be spent each day so the budget lasts the cycle
-    val perDayCents: Long? get() = leftCents?.takeIf { it > 0 && daysLeft > 0 }?.let { it / daysLeft }
+    val perDayCents: Long? get() = spendableCents?.takeIf { it > 0 && daysLeft > 0 }?.let { it / daysLeft }
 
     companion object {
         fun of(summary: BudgetSummary, allSpentCents: Long, cycleEnd: LocalDate, today: LocalDate) = BudgetSnapshot(
@@ -41,6 +42,7 @@ data class BudgetSnapshot(
             budgetCents = summary.totalBudgetCents,
             ratio = summary.ratio,
             daysLeft = ChronoUnit.DAYS.between(today, cycleEnd).toInt(),
+            spendableCents = summary.flexLeftCents,
         )
     }
 }

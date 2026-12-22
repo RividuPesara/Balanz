@@ -32,6 +32,7 @@ data class CategorySpend(
 data class BudgetSummary(
     val budgeted: List<CategorySpend>,
     val noBudget: List<CategorySpend>,
+    val archivedSpentCents: Long = 0,
 ) {
     val totalBudgetCents: Long = budgeted.sumOf { it.budgetCents ?: 0 }
     val spentInBudgetedCents: Long = budgeted.sumOf { it.spentCents }
@@ -39,6 +40,13 @@ data class BudgetSummary(
 
     // null hides the card on home when no budget is set at all
     val leftThisCycleCents: Long? = if (budgeted.isEmpty()) null else totalBudgetCents - spentInBudgetedCents
+
+    private val flexible = budgeted.filter { !it.category.isFixed }
+    val flexBudgetCents: Long = flexible.sumOf { it.budgetCents ?: 0 }
+    val flexLeftCents: Long? = if (flexible.isEmpty()) null else flexBudgetCents - flexible.sumOf { it.spentCents }
+
+    // a bill already paid in full owes nothing even when it cost more than the budget
+    val billsDueCents: Long = budgeted.filter { it.category.isFixed }.sumOf { ((it.budgetCents ?: 0) - it.spentCents).coerceAtLeast(0) }
 }
 
 object BudgetCalculator {
@@ -49,7 +57,7 @@ object BudgetCalculator {
         val spentBefore = previousCycle?.let(::spent)
 
         val spends = categories
-            .filter { it.kind == CategoryKind.EXPENSE && (!it.isArchived || it.id in spentByCategory) }
+            .filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }
             .sortedBy { it.sortOrder }
             .map { c ->
                 val base = c.monthlyBudgetCents
@@ -62,6 +70,8 @@ object BudgetCalculator {
         return BudgetSummary(
             budgeted = spends.filter { it.budgetCents != null },
             noBudget = spends.filter { it.budgetCents == null },
+            // an archived category leaves the lists but its old spending still happened
+            archivedSpentCents = categories.filter { it.isArchived }.sumOf { spentByCategory[it.id] ?: 0 },
         )
     }
 

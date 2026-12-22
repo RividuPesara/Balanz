@@ -33,7 +33,7 @@ class ManualLedger @Inject constructor(
 
     suspend fun delete(id: Long) = tx {
         val old = transactions.get(id) ?: return@tx
-        transactions.transferPartner(old)?.takeIf { it.source == TxnSource.MANUAL }?.let { remove(it) }
+        transactions.linkedWith(old)?.takeIf { it.source == TxnSource.MANUAL }?.let { remove(it) }
         remove(old)
     }
 
@@ -44,11 +44,10 @@ class ManualLedger @Inject constructor(
     }
 
     private suspend fun updatePartner(old: Transaction, new: Transaction) {
-        val partner = transactions.transferPartner(old) ?: return
+        val partner = transactions.linkedWith(old) ?: return
         val stillLinked = new.transferGroupId == old.transferGroupId
         when {
-            stillLinked && partner.source == TxnSource.MANUAL && new.source == TxnSource.MANUAL ->
-                {
+            stillLinked && partner.source == TxnSource.MANUAL && new.source == TxnSource.MANUAL -> {
                 val moved = partner.copy(amountCents = new.amountCents, occurredAt = new.occurredAt)
                 adjust(partner, -1)
                 transactions.update(moved)
@@ -76,7 +75,12 @@ class ManualLedger @Inject constructor(
     private suspend fun adjust(txn: Transaction, sign: Int) {
         val accountId = txn.accountId ?: return
         val account = accounts.get(accountId) ?: return
-        if (account.sender != null) return
+        if (account.sender != null) {
+            // a hand entry dated before the bank's last balance explains part of the gap that balance revealed
+            val known = account.balanceUpdatedAt
+            if (txn.source == TxnSource.MANUAL && known != null && txn.occurredAt <= known) transactions.absorbIntoGap(accountId, txn.occurredAt, sign * txn.signedCents, reopenUntil = known.takeIf { sign < 0 })
+            return
+        }
         val balance = account.balanceCents ?: return
         val delta = if (txn.type.isOutflow) -txn.amountCents else txn.amountCents
         accounts.updateBalance(accountId, balance + sign * delta, clock.now())

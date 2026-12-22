@@ -16,7 +16,12 @@ object BudgetAlertPlanner {
         val post = mutableListOf<BudgetCrossing>()
         for (spend in summary.budgeted) {
             val ratio = spend.ratio ?: continue
-            val reached = AlertStep.entries.filter { ratio * 100 >= it.percent }
+            val reached = if (spend.category.isFixed) {
+                // paying a bill in full is expected so only a clearly higher bill is worth a ping
+                if (ratio > 1 + RecurringFinder.TOLERANCE) listOf(AlertStep.FULL) else emptyList()
+            } else {
+                AlertStep.entries.filter { ratio * 100 >= it.percent }
+            }
             val fresh = reached.filter { key(cycleStart, spend, it) !in kept }
             fresh.lastOrNull()?.let { post += BudgetCrossing(spend, it) }
             reached.forEach { kept += key(cycleStart, spend, it) }

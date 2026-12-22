@@ -3,11 +3,13 @@ package com.balanz.feature.rules
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.balanz.core.common.normalize
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.model.Direction
 import com.balanz.core.model.SmsRule
 import com.balanz.core.rules.MinedType
 import com.balanz.core.rules.RuleResult
+import com.balanz.core.rules.RuleValidator
 import com.balanz.core.rules.TemplateCompiler
 import com.balanz.core.rules.TemplateMiner
 import com.balanz.core.sms.PastSms
@@ -22,9 +24,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-data class TypeRow(val type: MinedType, val selected: Boolean, val direction: Direction) {
-    val missingAmount: Boolean get() = direction != Direction.IGNORE && "{amount}" !in type.template
-    val usable: Boolean get() = type.problem == null && !missingAmount
+data class TypeRow(
+    val type: MinedType,
+    val selected: Boolean,
+    val direction: Direction,
+    val name: String = type.name,
+    val template: String = type.template,
+) {
+    val edited: Boolean get() = template != type.template
+    val issue: RuleValidator.Issue? = if (edited) RuleValidator.validate(template, direction, type.sample).firstOrNull() else null
+    // an edited draft is checked again against the messages it was mined from
+    val reads: Int = if (!edited) type.count else runCatching { TemplateCompiler.compile(template) }.getOrNull()
+        ?.let { c -> type.messages.count { m -> TemplateCompiler.match(template, c, normalize(m)) != null } } ?: 0
+    val missingAmount: Boolean get() = direction != Direction.IGNORE && "{amount}" !in template
+    val usable: Boolean get() = !missingAmount && if (edited) issue == null && reads > 0 else type.problem == null
 }
 
 data class AnalysisState(
@@ -47,12 +60,20 @@ class SenderAnalysisViewModel @Inject constructor(
     private val pipeline: SmsPipeline,
 ) : ViewModel() {
 
-    private val sender: String = saved.get<String>(SENDER_ARG).orEmpty()
+    private var sender: String = saved.get<String>(SENDER_ARG).orEmpty()
 
     private val _state = MutableStateFlow(AnalysisState(sender = sender))
     val state: StateFlow<AnalysisState> = _state.asStateFlow()
 
     init {
+        if (sender.isNotEmpty()) viewModelScope.launch { analyse() }
+    }
+
+    // setup screens host this outside navigation so they hand the sender in themselves
+    fun start(sender: String) {
+        if (sender.isEmpty() || sender == this.sender) return
+        this.sender = sender
+        _state.value = AnalysisState(sender = sender)
         viewModelScope.launch { analyse() }
     }
 
@@ -60,8 +81,11 @@ class SenderAnalysisViewModel @Inject constructor(
     private suspend fun analyse() {
         val messages = past.load(listOf(sender)).map { it.body }
         val engine = pipeline.buildEngine()
-        val loose = messages.filter { engine.evaluate(sender, it) is RuleResult.NoMatch }
-        val types = withContext(Dispatchers.Default) { TemplateMiner.mine(loose) }
+        // a big inbox takes a while to match, so it stays off the main thread with the mining
+        val (loose, types) = withContext(Dispatchers.Default) {
+            val loose = messages.filter { engine.evaluate(sender, it) is RuleResult.NoMatch }
+            loose to TemplateMiner.mine(loose)
+        }
         _state.update {
             it.copy(
                 loading = false,
@@ -78,6 +102,16 @@ class SenderAnalysisViewModel @Inject constructor(
         s.copy(rows = s.rows.mapIndexed { i, r -> if (i == index) r.copy(direction = direction, selected = r.selected || !r.type.directionClear) else r })
     }
 
+    fun rename(index: Int, name: String) = update(index) { it.copy(name = name) }
+
+    fun editTemplate(index: Int, template: String) = update(index) { r -> r.copy(template = template).let { it.copy(selected = it.usable) } }
+
+    fun resetTemplate(index: Int) = update(index) { it.copy(template = it.type.template, selected = it.type.problem == null && it.type.directionClear) }
+
+    private fun update(index: Int, block: (TypeRow) -> TypeRow) = _state.update { s ->
+        s.copy(rows = s.rows.mapIndexed { i, r -> if (i == index) block(r) else r })
+    }
+
     fun create() {
         val chosen = _state.value.chosen
         if (chosen.isEmpty()) return
@@ -86,8 +120,8 @@ class SenderAnalysisViewModel @Inject constructor(
             // after every existing rule so packs and hand made rules keep winning
             val start = (rules.forSender(sender).maxOfOrNull { it.priority } ?: 0) + 10
             // more fixed text first so a narrow template is tried before a broad one
-            val ordered = chosen.sortedByDescending { TemplateCompiler.fixedCharCount(it.type.template) }
-            rules.addAll(ordered.mapIndexed { i, r -> SmsRule(name = r.type.name, sender = sender, template = r.type.template, direction = r.direction, priority = start + i) })
+            val ordered = chosen.sortedByDescending { TemplateCompiler.fixedCharCount(it.template) }
+            rules.addAll(ordered.mapIndexed { i, r -> SmsRule(name = r.name.trim().ifEmpty { r.type.name }, sender = sender, template = r.template, direction = r.direction, priority = start + i) })
             val read = pipeline.reprocess(sender)
             _state.update {
                 it.copy(
