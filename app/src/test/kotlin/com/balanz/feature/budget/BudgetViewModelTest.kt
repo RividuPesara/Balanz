@@ -9,6 +9,7 @@ import com.balanz.core.model.TxnType
 import com.balanz.core.sms.TestGraph
 import com.balanz.feature.MainDispatcherRule
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -208,5 +209,16 @@ class BudgetViewModelTest {
         graph.settings.setRollover(true)
         val on = withTimeout(5_000) { vm.state.first { it.summary.budgeted.singleOrNull()?.carriedCents == 10_000_00L } }
         assertEquals(50_000_00L, on.summary.budgeted.single().budgetCents)
+    }
+
+    @Test fun aNewMonthShowsWithoutLeavingTheScreen() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.clock.time = millis(LocalDate.of(2026, 3, 31))
+        val watching = launch { vm.state.collect {} }
+        withTimeout(5_000) { vm.state.first { it.cycle?.start == LocalDate.of(2026, 3, 1) } }
+
+        graph.clock.time = millis(LocalDate.of(2026, 4, 1))
+        main.passTimeUntil { vm.state.value.cycle?.start == LocalDate.of(2026, 4, 1) }
+        watching.cancel()
     }
 }

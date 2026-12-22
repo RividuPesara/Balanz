@@ -28,6 +28,7 @@ import com.balanz.core.sms.SmsPipeline
 import com.balanz.core.ui.TransferPick
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -80,6 +82,7 @@ data class InboxState(
 
 private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate, val moneySenders: Set<String>)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class InboxViewModel @Inject constructor(
     private val transactions: TransactionRepo,
@@ -108,7 +111,7 @@ class InboxViewModel @Inject constructor(
         categories.observeActive(CategoryKind.EXPENSE),
         categories.observeActive(CategoryKind.INCOME),
         accounts.observeActive(),
-        settings.settings.map { CycleCalculator(it.cycleStartDay, zone).cycleAt(clock.now()).start }.distinctUntilChanged(),
+        settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { day -> CycleCalculator(day, zone).cycles(clock::now).map { it.start } },
         rules.observeAll().map { list -> list.filter { it.isEnabled && it.direction != Direction.IGNORE }.map { it.sender.uppercase() }.toSet() },
     ) { expense, income, accountList, start, moneySenders -> Lists(expense, income, accountList, start, moneySenders) }
 
