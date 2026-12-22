@@ -118,8 +118,7 @@ class BudgetViewModel @Inject constructor(
         budgetAccounts,
     ) { all, (cats, accountList), (e, empty, pick), (excluded, chosen, rollover) ->
         val accountNames = accountList.associate { it.id to it.name }
-        // a budget only follows the accounts it is for, so a savings account never eats into it
-        val w = all.copy(txns = all.txns.filter { it.accountId == null || it.accountId !in excluded })
+        val w = all.copy(txns = BudgetCalculator.counted(all.txns, excluded))
         val c = w.cycle
         val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
