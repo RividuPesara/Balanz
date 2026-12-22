@@ -14,9 +14,12 @@ import com.balanz.core.model.Category
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.ZoneId
@@ -31,6 +34,7 @@ data class AccountDetailState(
     val outThisCycle: Long = 0,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AccountDetailViewModel @Inject constructor(
     saved: SavedStateHandle,
@@ -48,9 +52,8 @@ class AccountDetailViewModel @Inject constructor(
         accounts.observeAll().map { list -> list.firstOrNull { it.id == accountId } },
         transactions.observeForAccount(accountId),
         categories.observeAll(),
-        settings.settings,
-    ) { account, txns, cats, s ->
-        val cycle = CycleCalculator(s.cycleStartDay, zone).cycleAt(clock.now())
+        settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { CycleCalculator(it, zone).cycles(clock::now) },
+    ) { account, txns, cats, cycle ->
         val inCycle = txns.filter { it.occurredAt >= cycle.startMillis(zone) && it.occurredAt < cycle.endMillis(zone) }
         AccountDetailState(
             loading = false,

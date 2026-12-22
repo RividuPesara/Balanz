@@ -98,9 +98,11 @@ class BudgetViewModel @Inject constructor(
     private val choosing = MutableStateFlow<Set<Long>?>(null)
     private val budgetAccounts = settings.settings.map { Triple(it.budgetExcludedAccounts, it.budgetAccountsChosen, it.rollover) }.distinctUntilChanged()
 
-    private val cycle = combine(settings.settings.map { it.cycleStartDay }.distinctUntilChanged(), offset) { day, back ->
-        val calc = CycleCalculator(day, zone)
-        var c = calc.cycleAt(clock.now())
+    private val today = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
+        .flatMapLatest { day -> CycleCalculator(day, zone).let { calc -> calc.cycles(clock::now).map { calc to it } } }
+
+    private val cycle = combine(today, offset) { (calc, now), back ->
+        var c = now
         repeat(-back) { c = calc.previous(c) }
         val trend = generateSequence(c) { calc.previous(it) }.take(TREND_CYCLES).toList().reversed()
         Triple(c, back == 0, trend)

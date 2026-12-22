@@ -230,4 +230,15 @@ class InboxViewModelTest {
         withTimeout(5_000) { vm.state.first { it.pending.size == 1 && it.pending.single().txn.possibleDuplicateOf == null } }
         assertNull(graph.transactions.get(drop))
     }
+
+    // the inbox works off the main thread where test time cannot be moved, so it starts just before midnight
+    @Test fun aNewMonthShowsWithoutLeavingTheScreen() = runBlocking<Unit> {
+        val april = java.time.LocalDate.of(2026, 4, 1)
+        val midnight = april.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        graph.clock.time = midnight - 500
+        graph.settings.setCycleStartDay(1)
+        withTimeout(5_000) { vm.state.first { it.cycleStart == april.minusMonths(1) } }
+        graph.clock.time = midnight
+        withTimeout(5_000) { vm.state.first { it.cycleStart == april } }
+    }
 }

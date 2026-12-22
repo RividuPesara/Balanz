@@ -106,7 +106,7 @@ class HomeViewModel @Inject constructor(
     private val zone: ZoneId = ZoneId.systemDefault()
 
     private val window = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
-        .map { day -> CycleCalculator(day, zone).let { calc -> calc.cycleAt(clock.now()).let { it to calc.previous(it) } } }
+        .flatMapLatest { day -> CycleCalculator(day, zone).let { calc -> calc.cycles(clock::now).map { it to calc.previous(it) } } }
         .flatMapLatest { (c, prev) ->
             transactions.observeBetween(prev.startMillis(zone), c.endMillis(zone)).map { Window(c, prev, it) }
         }

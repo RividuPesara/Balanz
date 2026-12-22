@@ -75,9 +75,11 @@ class HistoryViewModel @Inject constructor(
     private val offset = MutableStateFlow(0)
     private val filters = MutableStateFlow(HistoryFilters())
 
-    private val cycle = combine(settings.settings.map { it.cycleStartDay }.distinctUntilChanged(), offset) { day, back ->
-        val calc = CycleCalculator(day, zone)
-        var c = calc.cycleAt(clock.now())
+    private val today = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
+        .flatMapLatest { day -> CycleCalculator(day, zone).let { calc -> calc.cycles(clock::now).map { calc to it } } }
+
+    private val cycle = combine(today, offset) { (calc, now), back ->
+        var c = now
         repeat(-back) { c = calc.previous(c) }
         c to (back == 0)
     }
