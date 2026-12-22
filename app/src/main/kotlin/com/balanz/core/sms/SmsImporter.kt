@@ -46,6 +46,26 @@ class SmsImporter @Inject constructor(
             return ImportResult.NoPermission
         }
 
+        val result = read(messages, since, onProgress)
+        settings.setImportSince(since ?: 0)
+        settings.setLastImportAt(clock.now())
+        return result
+    }
+
+    // a bank added after setup is read from the same date as the others
+    suspend fun importSender(sender: String) {
+        val s = settings.current()
+        // setup ends with its own import
+        if (!s.onboardingDone) return
+        val messages = try {
+            inbox.messagesFrom(listOf(sender))
+        } catch (_: SecurityException) {
+            return
+        }
+        read(messages, s.importSince ?: ImportPeriod.CYCLE.since(clock.now(), s.cycleStartDay, ZoneId.systemDefault()))
+    }
+
+    private suspend fun read(messages: List<InboxSms>, since: Long?, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult.Done {
         // oldest first so balances move forward and gaps reconcile in order
         // a message that landed before the date stays out even if its sent time claims later
         val sorted = messages.filter { since == null || minOf(it.date, it.sentAt) >= since }.sortedBy { it.sentAt }
@@ -57,7 +77,7 @@ class SmsImporter @Inject constructor(
 
         sorted.forEachIndexed { index, sms ->
             val result = runCatching {
-                pipeline.process(IncomingSms(sms.address, sms.body, sentAt = sms.sentAt, receivedAt = sms.date, sentAtKnown = sms.sentAtKnown), engine)
+                pipeline.process(incoming(sms), engine)
             }
             when (result.getOrNull()) {
                 is ProcessResult.Recorded -> recorded++
@@ -68,7 +88,9 @@ class SmsImporter @Inject constructor(
             onProgress(index + 1, sorted.size)
         }
 
-        settings.setLastImportAt(clock.now())
+        pipeline.fillUnknownBalances(messages.sortedByDescending { it.sentAt }.map(::incoming), engine)
         return ImportResult.Done(sorted.size, recorded, unmatched, skipped, failed)
     }
+
+    private fun incoming(sms: InboxSms) = IncomingSms(sms.address, sms.body, sentAt = sms.sentAt, receivedAt = sms.date, sentAtKnown = sms.sentAtKnown)
 }

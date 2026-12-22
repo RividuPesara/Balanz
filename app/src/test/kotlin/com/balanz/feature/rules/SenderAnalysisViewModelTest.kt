@@ -37,7 +37,7 @@ class SenderAnalysisViewModelTest {
 
     @After fun tearDown() = graph.close()
 
-    private fun vm() = SenderAnalysisViewModel(SavedStateHandle(mapOf(SenderAnalysisViewModel.SENDER_ARG to "BOC")), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline)
+    private fun vm() = SenderAnalysisViewModel(SavedStateHandle(mapOf(SenderAnalysisViewModel.SENDER_ARG to "BOC")), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline, graph.reader(inbox))
 
     private fun debit(a: String, b: String) = "Loan installment of LKR $a recovered from your account no 009XXXXXX345 today. Account Balance - Rs. $b"
 
@@ -93,7 +93,7 @@ class SenderAnalysisViewModelTest {
             InboxSms("BOC", debit("1,000.00", "5,000.00"), 10_000, 10_000),
             InboxSms("BOC", debit("2,000.00", "3,000.00"), 20_000, 20_000),
         )
-        val vm = SenderAnalysisViewModel(SavedStateHandle(), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline)
+        val vm = SenderAnalysisViewModel(SavedStateHandle(), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline, graph.reader(inbox))
         vm.start("BOC")
         val row = withTimeout(5_000) { vm.state.first { !it.loading } }.rows.single()
 

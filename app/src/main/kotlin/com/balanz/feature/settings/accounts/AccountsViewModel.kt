@@ -7,6 +7,7 @@ import com.balanz.core.common.formatMoney
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.model.Account
+import com.balanz.core.sms.NewBankReader
 import com.balanz.core.sms.PackOffer
 import com.balanz.core.sms.PackOffers
 import com.balanz.core.sms.SmsInbox
@@ -45,6 +46,7 @@ class AccountEditViewModel @Inject constructor(
     private val accounts: AccountRepo,
     private val packs: PackOffers,
     private val inbox: SmsInbox,
+    private val reader: NewBankReader,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -123,6 +125,9 @@ class AccountEditViewModel @Inject constructor(
             val offer = packs.accountSaved(d.sender)
             // a new sender gets its messages sorted into draft rules right after saving
             val learn = d.sender.trim().takeIf { it.isNotEmpty() && !it.equals(original?.sender, ignoreCase = true) }
+            val unknown = original != null && original.balanceCents == null && d.balanceCents == null
+            // with an offer open the messages wait for its rules
+            if (offer == null && (learn != null || unknown)) reader.read(d.sender)
             _state.update { it.copy(packOffer = offer, learnSender = learn, done = offer == null) }
         }
     }
@@ -131,11 +136,15 @@ class AccountEditViewModel @Inject constructor(
         val offer = _state.value.packOffer ?: return
         viewModelScope.launch {
             packs.accept(offer)
+            reader.read(offer.sender)
             _state.update { it.copy(packOffer = null, done = true) }
         }
     }
 
-    fun declinePack() = _state.update { it.copy(packOffer = null, done = true) }
+    fun declinePack() {
+        _state.value.packOffer?.let { reader.read(it.sender) }
+        _state.update { it.copy(packOffer = null, done = true) }
+    }
 
     fun setArchived(archived: Boolean) {
         val id = accountId ?: return

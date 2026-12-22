@@ -78,6 +78,21 @@ class SmsPipeline @Inject constructor(
         }
     }
 
+    // the last sms can be older than the import period, it still says what the account holds
+    suspend fun fillUnknownBalances(newestFirst: List<IncomingSms>, engine: RuleEngine) {
+        newestFirst.groupBy { it.sender.uppercase() }.forEach { (sender, messages) ->
+            val candidates = accounts.forSender(sender)
+            candidates.filter { it.balanceCents == null }.forEach { account ->
+                messages.firstNotNullOfOrNull { sms ->
+                    val match = runCatching { engine.evaluate(sms.sender, sms.body) }.getOrNull() as? RuleResult.Matched
+                    match?.balanceCents?.takeIf { resolveAccount(candidates, match.accountDigits, match.accountTail)?.id == account.id }?.let { it to sms.sentAt }
+                }?.let { (balance, at) ->
+                    tx { if (accounts.get(account.id)?.balanceCents == null) accounts.updateBalance(account.id, balance, at) }
+                }
+            }
+        }
+    }
+
     suspend fun assignAccount(transactionId: Long, accountId: Long): Transaction? = tx {
         val txn = requireNotNull(transactions.get(transactionId)) { "no transaction $transactionId" }
         val account = requireNotNull(accounts.get(accountId)) { "no account $accountId" }
