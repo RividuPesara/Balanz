@@ -162,7 +162,7 @@ private fun TypeCard(
     var editing by rememberSaveable { mutableStateOf(false) }
     BalanzCard(contentPadding = PaddingValues(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(row.selected, { onToggle() }, enabled = row.usable)
+            Checkbox(row.selected && row.usable, { onToggle() }, enabled = row.usable)
             Column(Modifier.weight(1f)) {
                 Text(row.name.ifBlank { t.name }, style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
                 Text(if (t.count == 1) "Seen once" else "${t.count} messages", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
@@ -204,6 +204,15 @@ private fun TypeCard(
             if (problem == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Direction.entries.forEach { d -> SoftChip(d.label(), { onDirection(d) }, icon = d.icon(), selected = row.direction == d) }
+                }
+                val hint = when {
+                    row.missingAmount -> "No amount was found in this message, so it can only be ignored."
+                    !t.directionClear && !row.selected -> "The wording points both ways. Pick which way the money went."
+                    else -> null
+                }
+                if (hint != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.inkSecondary)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {

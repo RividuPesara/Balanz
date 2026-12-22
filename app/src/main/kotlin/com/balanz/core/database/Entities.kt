@@ -37,6 +37,8 @@ data class CategoryEntity(
     val suggestedBudgetCents: Long? = null,
     // paid once a cycle like rent so it stays out of the daily amount and the spending pace
     @ColumnInfo(defaultValue = "0") val isFixed: Boolean = false,
+    // null on budgets older than this column, those count as set long ago
+    val budgetSetAt: Long? = null,
 )
 
 @Entity(tableName = "sms_rules", indices = [Index("sender")])
@@ -120,6 +122,14 @@ data class UnmatchedSmsEntity(
     // kept so reprocessing can rebuild the same hash
     val sentAt: Long,
     val smsHash: String,
+)
+
+// only hashes are kept so a message the user removed cannot be read back
+@Entity(tableName = "dismissed_sms")
+data class DismissedSmsEntity(
+    @PrimaryKey val smsHash: String,
+    val bodyHash: String,
+    val sentAt: Long,
 )
 
 @Entity(tableName = "category_rules", indices = [Index("categoryId")])

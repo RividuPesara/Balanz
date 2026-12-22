@@ -8,9 +8,15 @@ import javax.inject.Inject
 
 data class PackOffer(val sender: String, val ruleNames: List<String>)
 
-class PackOffers @Inject constructor(private val rules: RuleRepo, private val categories: CategoryRepo) {
+class PackOffers @Inject constructor(private val rules: RuleRepo, private val categories: CategoryRepo, private val pipeline: SmsPipeline) {
 
-    suspend fun offerFor(sender: String): PackOffer? {
+    // messages kept while the bank had no account can be read as soon as it has one
+    suspend fun accountSaved(sender: String): PackOffer? {
+        if (sender.isNotBlank()) pipeline.reprocess(sender.trim())
+        return offerFor(sender)
+    }
+
+    private suspend fun offerFor(sender: String): PackOffer? {
         val s = sender.trim()
         if (s.isEmpty()) return null
         val pack = RulePacks.forSender(s)
@@ -22,5 +28,6 @@ class PackOffers @Inject constructor(private val rules: RuleRepo, private val ca
     suspend fun accept(offer: PackOffer) {
         val interest = categories.findActive("Interest", CategoryKind.INCOME)?.id
         rules.addPack(RulePacks.forSender(offer.sender, interest))
+        pipeline.reprocess(offer.sender)
     }
 }

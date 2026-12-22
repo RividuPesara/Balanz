@@ -121,7 +121,7 @@ class OnboardingViewModel @Inject constructor(
                     balanceCents = d.balanceCents, balanceUpdatedAt = null,
                 ),
             )
-            val offer = packs.offerFor(d.sender)
+            val offer = packs.accountSaved(d.sender)
             _state.update { it.copy(accountSheet = null, packOffer = offer, learnSender = d.sender.trim().takeIf { s -> offer == null && s.isNotEmpty() }) }
         }
     }

@@ -15,9 +15,9 @@ fun AccountEntity.toModel() = Account(id, name, iconKey, sender, accountSuffix, 
 
 fun Account.toEntity() = AccountEntity(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived)
 
-fun CategoryEntity.toModel() = Category(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed)
+fun CategoryEntity.toModel() = Category(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed, budgetSetAt)
 
-fun Category.toEntity() = CategoryEntity(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed)
+fun Category.toEntity() = CategoryEntity(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed, budgetSetAt)
 
 fun SmsRuleEntity.toModel() = SmsRule(
     id, name, sender, template, direction, askTransfer, defaultCategoryId, autoConfirm, priority, isEnabled, packId,

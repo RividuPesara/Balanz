@@ -163,6 +163,7 @@ class HomeViewModel @Inject constructor(
                 expenseCategories,
                 shown.filter { it.occurredAt >= c.startMillis(zone) && it.counts(budgetExcluded) },
                 shown.filter { it.occurredAt < c.startMillis(zone) && it.counts(budgetExcluded) }.takeIf { rollover },
+                c.startMillis(zone),
             ),
             pendingCount = pending,
             recent = latest.filter { it.counts(excluded) }.take(RECENT),

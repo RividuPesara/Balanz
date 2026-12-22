@@ -64,4 +64,11 @@ class RuleTesterTest {
         val counts = report.perRule.associate { it.rule.id to it.matches }
         assertEquals(mapOf(1L to 1, 2L to 1, 3L to 1), counts)
     }
+
+    @Test fun messagesTheEngineRefusesAreNotCountedAsMatches() {
+        val loose = card.copy(id = 9, template = "Paid Rs {amount} at the shop today {*}")
+        val reversed = PastMessage("BOC", "Paid Rs 5.00 at the shop today and reversed Rs 5.00")
+        assertEquals(0, RuleTester.testDraft(loose, emptyList(), listOf(reversed)).matches.size)
+        assertEquals(0, RuleTester.testLibrary(listOf(loose, loose.copy(id = 10)), emptyList(), listOf(reversed)).overlaps)
+    }
 }

@@ -3,6 +3,7 @@ package com.balanz.core.sms
 import android.content.Context
 import android.net.Uri
 import com.balanz.core.common.IoDispatcher
+import com.balanz.core.common.openForReplace
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.rules.ImportPlan
@@ -20,12 +21,13 @@ class RuleTransfer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val rules: RuleRepo,
     private val categories: CategoryRepo,
+    private val pipeline: SmsPipeline,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
     suspend fun export(target: Uri): Int = withContext(io) {
         val all = rules.observeAll().first()
         val names = categories.observeAll().first().associate { it.id to it.name }
-        val out = context.contentResolver.openOutputStream(target) ?: error("cannot open $target")
+        val out = context.openForReplace(target)
         out.bufferedWriter().use { it.write(RuleFile.encode(all, names)) }
         all.size
     }
@@ -35,6 +37,7 @@ class RuleTransfer @Inject constructor(
         RuleFile.decode(text).map { content ->
             val plan = RuleFile.plan(content, rules.observeAll().first(), categories.observeAll().first())
             rules.addAll(plan.rules)
+            plan.rules.map { it.sender.uppercase() }.distinct().forEach { pipeline.reprocess(it) }
             plan
         }
     }

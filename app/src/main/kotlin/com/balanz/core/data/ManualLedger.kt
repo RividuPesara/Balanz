@@ -2,6 +2,7 @@ package com.balanz.core.data
 
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import java.util.UUID
 import javax.inject.Inject
@@ -14,9 +15,11 @@ class ManualLedger @Inject constructor(
 ) {
     suspend fun save(txn: Transaction): Long = tx {
         val old = if (txn.id == 0L) null else transactions.get(txn.id)
+        listOfNotNull(old?.accountId, txn.accountId).distinct().forEach { startBalance(it) }
         old?.let { adjust(it, -1) }
         val id = if (txn.id == 0L) transactions.insert(txn) else txn.id.also { transactions.update(txn) }
         adjust(txn, 1)
+        old?.let { updatePartner(it, txn) }
         id
     }
 
@@ -30,8 +33,42 @@ class ManualLedger @Inject constructor(
 
     suspend fun delete(id: Long) = tx {
         val old = transactions.get(id) ?: return@tx
-        adjust(old, -1)
-        transactions.delete(id)
+        transactions.linkedWith(old)?.takeIf { it.source == TxnSource.MANUAL }?.let { remove(it) }
+        remove(old)
+    }
+
+    private suspend fun remove(txn: Transaction) {
+        txn.accountId?.let { startBalance(it) }
+        adjust(txn, -1)
+        transactions.delete(txn.id)
+    }
+
+    private suspend fun updatePartner(old: Transaction, new: Transaction) {
+        val partner = transactions.linkedWith(old) ?: return
+        val stillLinked = new.transferGroupId == old.transferGroupId
+        when {
+            stillLinked && partner.source == TxnSource.MANUAL && new.source == TxnSource.MANUAL -> {
+                val moved = partner.copy(amountCents = new.amountCents, occurredAt = new.occurredAt)
+                adjust(partner, -1)
+                transactions.update(moved)
+                adjust(moved, 1)
+            }
+            stillLinked -> Unit
+            partner.source == TxnSource.MANUAL -> remove(partner)
+            // the bank did report this side so the user is asked again what it was
+            else -> transactions.update(partner.copy(type = plainType(partner), transferGroupId = null, status = TxnStatus.PENDING))
+        }
+    }
+
+    private fun plainType(txn: Transaction): TxnType = when {
+        txn.source == TxnSource.INFERRED -> if (txn.type.isOutflow) TxnType.UNKNOWN_OUT else TxnType.UNKNOWN_IN
+        else -> if (txn.type.isOutflow) TxnType.EXPENSE else TxnType.INCOME
+    }
+
+    // entries made before the account had a balance still count towards it
+    private suspend fun startBalance(accountId: Long) {
+        val account = accounts.get(accountId) ?: return
+        if (account.sender == null && account.balanceCents == null) accounts.updateBalance(accountId, transactions.netForAccount(accountId), clock.now())
     }
 
     // accounts with an sms sender get their balance from the bank so only manual-only accounts follow hand entries

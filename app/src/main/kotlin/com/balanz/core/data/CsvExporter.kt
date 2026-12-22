@@ -3,6 +3,7 @@ package com.balanz.core.data
 import android.content.Context
 import android.net.Uri
 import com.balanz.core.common.IoDispatcher
+import com.balanz.core.common.openForReplace
 import com.balanz.core.model.Transaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,7 +26,7 @@ class CsvExporter @Inject constructor(
         val txns = transactions.all()
         val accountNames = accounts.observeAll().first().associate { it.id to it.name }
         val categoryNames = categories.observeAll().first().associate { it.id to it.name }
-        val out = context.contentResolver.openOutputStream(target) ?: error("cannot open $target")
+        val out = context.openForReplace(target)
         out.bufferedWriter().use { it.write(toCsv(txns, accountNames, categoryNames, ZoneId.systemDefault())) }
         txns.size
     }

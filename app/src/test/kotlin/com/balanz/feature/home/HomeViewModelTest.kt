@@ -173,6 +173,20 @@ class HomeViewModelTest {
         assertEquals(12_345_00L, after.totalBalanceCents)
     }
 
+    @Test fun aBudgetSetThisCycleHasNothingToCarryOver() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.settings.setRollover(true)
+        val (food, rent) = categories.observeActive(CategoryKind.EXPENSE).first()
+        graph.clock.time = millis(LocalDate.of(2026, 2, 10))
+        categories.setBudget(rent.id, 1_000_00)
+        graph.clock.time = millis(LocalDate.of(2026, 3, 10))
+        categories.setBudget(rent.id, 2_000_00)
+        categories.update(categories.get(food.id)!!.copy(monthlyBudgetCents = 20_000_00))
+        val s = withTimeout(5_000) { vm.state.first { it.budget?.budgeted?.size == 2 } }
+        val carried = s.budget!!.budgeted.associate { it.category.id to it.carriedCents }
+        assertEquals(mapOf(food.id to 0L, rent.id to 2_000_00L), carried)
+    }
+
     private suspend fun addTo(accountId: Long, type: TxnType, cents: Long, date: LocalDate) {
         graph.transactions.insert(
             Transaction(accountId = accountId, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(date)),

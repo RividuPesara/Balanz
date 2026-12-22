@@ -41,7 +41,7 @@ class OnboardingViewModelTest {
     private val inbox = FakeInbox()
     private val vm by lazy {
         OnboardingViewModel(
-            graph.accounts, categories, graph.settings, PackOffers(graph.rules, categories), inbox,
+            graph.accounts, categories, graph.settings, PackOffers(graph.rules, categories, graph.pipeline), inbox,
             SmsImporter(inbox, graph.accounts, graph.pipeline, graph.settings, graph.clock),
         )
     }

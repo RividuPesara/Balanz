@@ -11,4 +11,5 @@ data class Category(
     val isArchived: Boolean = false,
     val suggestedBudgetCents: Long? = null,
     val isFixed: Boolean = false,
+    val budgetSetAt: Long? = null,
 )

@@ -31,7 +31,7 @@ class CategoryActionReceiver : HiltBroadcastReceiver() {
         scope.launch {
             try {
                 runCatching {
-                    categories.get(categoryId)?.let { transactions.confirmCategory(txnId, it) }
+                    categories.get(categoryId)?.let { transactions.confirmIfPending(txnId, it) }
                 }.onFailure { Log.e(TAG, "could not set category from notification", it) }
                 NotificationManagerCompat.from(context).cancel(tag, txnId.toInt())
             } finally {

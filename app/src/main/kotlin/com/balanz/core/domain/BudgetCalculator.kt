@@ -52,7 +52,7 @@ data class BudgetSummary(
 object BudgetCalculator {
     // pending expenses count too so the number does not jump when the user categorises them
     // the previous cycle is only passed when leftover budget carries over
-    fun summarise(categories: List<Category>, cycleTransactions: List<Transaction>, previousCycle: List<Transaction>? = null): BudgetSummary {
+    fun summarise(categories: List<Category>, cycleTransactions: List<Transaction>, previousCycle: List<Transaction>? = null, cycleStart: Long = Long.MAX_VALUE): BudgetSummary {
         val spentByCategory = spent(cycleTransactions)
         val spentBefore = previousCycle?.let(::spent)
 
@@ -62,7 +62,8 @@ object BudgetCalculator {
             .map { c ->
                 val base = c.monthlyBudgetCents
                 // capped at one cycle's budget so a forgotten category cannot pile up months of leftovers
-                val carried = if (base == null || spentBefore == null) 0 else (base - (spentBefore[c.id] ?: 0)).coerceIn(0, base)
+                val existedBefore = c.budgetSetAt == null || c.budgetSetAt < cycleStart
+                val carried = if (base == null || spentBefore == null || !existedBefore) 0 else (base - (spentBefore[c.id] ?: 0)).coerceIn(0, base)
                 CategorySpend(c, spentByCategory[c.id] ?: 0, base?.plus(carried), carried)
             }
 

@@ -27,14 +27,14 @@ object RuleTester {
         val compiled = TemplateCompiler.compile(draft.template)
         val rivals = others
             .filter { it.id != draft.id && it.isEnabled && it.sender.equals(draft.sender, ignoreCase = true) }
-            .map { TemplateCompiler.compile(it.template) }
+            .map { it.template to TemplateCompiler.compile(it.template) }
         val fromSender = messages.filter { it.sender.equals(draft.sender, ignoreCase = true) }
 
         var conflicts = 0
         val matches = fromSender.mapNotNull { msg ->
             val text = normalize(msg.body)
-            val m = compiled.regex.matchEntire(text) ?: return@mapNotNull null
-            if (rivals.any { it.regex.matchEntire(text) != null }) conflicts++
+            val m = TemplateCompiler.match(draft.template, compiled, text) ?: return@mapNotNull null
+            if (rivals.any { (template, c) -> TemplateCompiler.match(template, c, text) != null }) conflicts++
             fun group(name: String) = compiled.tokens.indexOf(name).takeIf { it >= 0 }?.let { m.groupValues[it + 1] }
             MatchPreview(
                 text = text,
@@ -68,7 +68,7 @@ object RuleTester {
                     firstMatch(compiled, msg.sender, text)?.let { counts[it.id] = (counts[it.id] ?: 0) + 1 }
                 }
             }
-            val hits = compiled.count { (rule, c) -> rule.sender.equals(msg.sender, ignoreCase = true) && c.regex.matchEntire(text) != null }
+            val hits = compiled.count { (rule, c) -> rule.sender.equals(msg.sender, ignoreCase = true) && TemplateCompiler.match(rule.template, c, text) != null }
             if (hits > 1) overlaps++
         }
         return LibraryReport(messages.size, rules.map { RuleCount(it, counts[it.id] ?: 0) }, unmatched, overlaps, blocked)
@@ -78,7 +78,7 @@ object RuleTester {
         compiled.entries
             .filter { it.key.sender.equals(sender, ignoreCase = true) }
             .sortedBy { it.key.priority }
-            .firstOrNull { it.value.regex.matchEntire(text) != null }
+            .firstOrNull { TemplateCompiler.match(it.key.template, it.value, text) != null }
             ?.key
 
     private fun centsOrNull(raw: String): Long? = runCatching { raw.toCents() }.getOrNull()

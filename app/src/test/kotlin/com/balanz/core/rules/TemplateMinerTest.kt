@@ -91,4 +91,13 @@ class TemplateMinerTest {
         val t = TemplateMiner.mine(listOf("Paid Rs 100.00 plus Rs 5.00 at the counter today for you")).single()
         assertEquals(MinedType.Problem.MANY_AMOUNTS, t.problem)
     }
+
+    @Test fun moneyReceivedIsMoneyInEvenWhenTheMessageSaysPayment() {
+        fun direction(s: String) = TemplateMiner.mine(listOf(s)).single().direction
+        assertEquals(Direction.IN, direction("Payment of Rs 5,000.00 received to A/C XXXX921. Balance Rs 20,000.00"))
+        assertEquals(Direction.IN, direction("Payment of Rs 5,000.00 received from KEELLS to A/C XXXX921. Balance Rs 20,000.00"))
+        assertEquals(Direction.OUT, direction("Your payment of Rs 3,450.00 was received to account 0771234567. Thank you"))
+        assertEquals(Direction.IN, direction("Interest of Rs 50.00 paid to A/C XXXX921. Balance Rs 20,000.00"))
+        assertEquals(Direction.OUT, direction("Interest of Rs 50.00 charged and debited from A/C XXXX921. Balance Rs 20,000.00"))
+    }
 }

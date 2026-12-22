@@ -135,7 +135,7 @@ class BudgetViewModel @Inject constructor(
             cycle = c,
             isCurrent = w.current,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
-            summary = BudgetCalculator.summarise(cats, txns, previousCycle(w).takeIf { rollover }),
+            summary = BudgetCalculator.summarise(cats, txns, previousCycle(w).takeIf { rollover }, c.startMillis(zone)),
             uncategorisedCount = loose.size,
             uncategorisedCents = loose.sumOf { it.amountCents },
             edit = e,

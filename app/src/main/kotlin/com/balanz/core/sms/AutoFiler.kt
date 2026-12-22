@@ -4,6 +4,7 @@ import com.balanz.core.common.formatMoney
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.CategoryRuleMatcher
 import com.balanz.core.model.CategoryKind
@@ -21,6 +22,7 @@ class AutoFiler @Inject constructor(
     private val transactions: TransactionRepo,
     private val categories: CategoryRepo,
     private val tx: DbTransaction,
+    private val smsRules: RuleRepo,
 ) {
     suspend fun addRule(rule: CategoryRule): Int = tx {
         val id = rules.add(rule)
@@ -37,7 +39,11 @@ class AutoFiler @Inject constructor(
         if (!rule.enabled) return 0
         val category = categories.get(rule.categoryId)?.takeIf { !it.isArchived } ?: return 0
         val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
-        val waiting = transactions.observePending().first().filter { it.type == type && CategoryRuleMatcher.matches(rule, it) }
+        val active = rules.active()
+        // same limits as for a new message, a bank rule's own category or transfer prompt wins
+        val reserved = smsRules.observeAll().first().filter { it.askTransfer || it.defaultCategoryId != null }.map { it.id }.toSet()
+        val waiting = transactions.observePending().first()
+            .filter { it.type == type && it.ruleId !in reserved && CategoryRuleMatcher.match(active, it)?.rule?.id == rule.id }
         waiting.forEach { transactions.confirmCategory(it.id, category) }
         return waiting.size
     }
