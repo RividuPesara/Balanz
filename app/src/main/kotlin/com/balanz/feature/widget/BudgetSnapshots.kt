@@ -58,11 +58,12 @@ class BudgetSnapshots @Inject constructor(
     private val zone = ZoneId.systemDefault()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observe(): Flow<BudgetSnapshot> = settings.settings.map { it.cycleStartDay to it.rollover }.distinctUntilChanged().flatMapLatest { (day, rollover) ->
+    fun observe(): Flow<BudgetSnapshot> = settings.settings.map { Triple(it.cycleStartDay, it.rollover, it.budgetExcludedAccounts) }.distinctUntilChanged().flatMapLatest { (day, rollover, excluded) ->
         val calc = CycleCalculator(day, zone)
         calc.cycles(clock::now).flatMapLatest { c ->
             val before = calc.previous(c)
-            combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { txns, cats ->
+            combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { all, cats ->
+                val txns = BudgetCalculator.counted(all, excluded)
                 val start = c.startMillis(zone)
                 val now = txns.filter { it.occurredAt >= start }
                 val summary = BudgetCalculator.summarise(cats, now, txns.filter { it.occurredAt < start }.takeIf { rollover }, start)

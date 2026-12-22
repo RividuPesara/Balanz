@@ -54,6 +54,21 @@ class BudgetSnapshotsTest {
         assertEquals(1_000_00L, s.perDayCents)
     }
 
+    @Test fun spendingFromAnAccountLeftOutOfBudgetsIsNotCounted() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val categories = CategoryRepo(graph.db, graph.clock)
+        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first()
+        categories.setBudget(rent.id, 40_000_00)
+        val savings = graph.addAccount("Savings", "SAVE")
+        val bank = graph.addAccount("Bank", "BANK")
+        graph.settings.setBudgetAccounts(setOf(savings))
+        listOf(savings to 9_000_00L, bank to 5_000_00L, null to 1_000_00L).forEach { (account, cents) ->
+            graph.transactions.insert(Transaction(accountId = account, type = TxnType.EXPENSE, amountCents = cents, categoryId = rent.id, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 2))))
+        }
+        val snapshots = BudgetSnapshots(readyOpener(), graph.transactions, categories, graph.settings, graph.clock)
+        assertEquals(34_000_00L, withTimeout(5_000) { snapshots.current() }!!.leftCents)
+    }
+
     @Test fun overBudgetHasNoDailyAmount() {
         assertNull(BudgetSnapshot(leftCents = -500, daysLeft = 4).perDayCents)
         assertNull(BudgetSnapshot(leftCents = null, daysLeft = 4).perDayCents)
