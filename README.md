@@ -6,6 +6,13 @@
 
 <p align="center">A private Android budget tracker that builds itself from the SMS alerts your bank already sends.</p>
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="24%" alt="Home with the total balance, this month's money in and out and a spending chart">
+  <img src="docs/screenshots/inbox.png" width="24%" alt="Inbox with new payments waiting for a category">
+  <img src="docs/screenshots/budget.png" width="24%" alt="Budget with what is left this month and the bills already paid">
+  <img src="docs/screenshots/teach-a-rule.png" width="24%" alt="Teaching Balanz to read a bank message by marking the amount, balance and account">
+</p>
+
 
 ## What it is
 
