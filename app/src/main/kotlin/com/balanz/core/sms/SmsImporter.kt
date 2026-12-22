@@ -55,7 +55,7 @@ class SmsImporter @Inject constructor(
 
         sorted.forEachIndexed { index, sms ->
             val result = runCatching {
-                pipeline.process(IncomingSms(sms.address, sms.body, sentAt = sms.sentAt, receivedAt = sms.date), engine)
+                pipeline.process(IncomingSms(sms.address, sms.body, sentAt = sms.sentAt, receivedAt = sms.date, sentAtKnown = sms.sentAtKnown), engine)
             }
             when (result.getOrNull()) {
                 is ProcessResult.Recorded -> recorded++

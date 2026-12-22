@@ -1,5 +1,8 @@
 package com.balanz.core.domain
 
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -52,5 +55,14 @@ class CycleCalculatorTest {
     @Test fun invalidDayRejected() {
         assertThrows(IllegalArgumentException::class.java) { CycleCalculator(0) }
         assertThrows(IllegalArgumentException::class.java) { CycleCalculator(32) }
+    }
+
+    @Test fun aNewCycleIsEmittedWhenTheOldOneEnds() = runTest {
+        val utc = java.time.ZoneId.of("UTC")
+        val begin = java.time.Instant.parse("2026-01-31T20:00:00Z").toEpochMilli()
+        val seen = kotlinx.coroutines.withTimeoutOrNull(24 * 3_600_000L) {
+            CycleCalculator(1, utc).cycles { begin + testScheduler.currentTime }.take(2).toList()
+        }
+        assertEquals(listOf("2026-01-01", "2026-02-01"), seen?.map { it.start.toString() })
     }
 }

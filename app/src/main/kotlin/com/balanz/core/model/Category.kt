@@ -10,4 +10,5 @@ data class Category(
     val sortOrder: Int,
     val isArchived: Boolean = false,
     val suggestedBudgetCents: Long? = null,
+    val budgetSetAt: Long? = null,
 )

@@ -22,6 +22,7 @@ import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
+import com.balanz.core.sms.SmsPipeline
 import com.balanz.core.ui.isTransfer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +86,7 @@ class TransactionEditViewModel @Inject constructor(
     private val rules: RuleRepo,
     private val goals: GoalRepo,
     private val tags: TagRepo,
+    private val pipeline: SmsPipeline,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -139,7 +141,7 @@ class TransactionEditViewModel @Inject constructor(
     fun onAmount(text: String) = edit { it.copy(amount = text) }
 
     // a category only fits one side so switching sides drops it
-    fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null) }
+    fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null, goalId = it.goalId.takeIf { flow != MoneyFlow.IN }) }
 
     fun onAccount(id: Long?) = edit { it.copy(accountId = id, toAccountId = it.toAccountId.takeIf { to -> to != id }) }
 
@@ -181,6 +183,9 @@ class TransactionEditViewModel @Inject constructor(
         viewModelScope.launch {
             val txn = build(s, cents)
             val to = s.draft.toAccountId
+            val picked = txn.accountId?.takeIf { s.original?.source == TxnSource.SMS && s.original.accountId == null }
+            // the sms carries a bank balance that only the pipeline can apply to the account
+            if (picked != null && accounts.get(picked)?.sender != null) pipeline.assignAccount(txn.id, picked)
             val id = if (s.isNew && s.draft.flow == MoneyFlow.TRANSFER && to != null && to != s.draft.accountId) ledger.saveTransfer(txn, to) else ledger.save(txn)
             tags.setTags(id, s.draft.tagIds)
             _state.update { it.copy(done = true) }
@@ -207,7 +212,7 @@ class TransactionEditViewModel @Inject constructor(
             status = status,
             occurredAt = occurredAt(d.date, old),
             note = d.note.trim().ifEmpty { null },
-            goalId = d.goalId,
+            goalId = d.goalId.takeIf { d.flow != MoneyFlow.IN },
             // leaving a transfer breaks the pair so the other side is not left pointing at it
             transferGroupId = old?.transferGroupId.takeIf { type.isTransfer },
         )

@@ -43,7 +43,9 @@ object TransferMatcher {
 
     // each transaction is used in at most one pair, closest in time first
     fun suggestAll(transactions: List<Transaction>): List<TransferSuggestion> {
-        val pairs = transactions.flatMap { out -> transactions.filter { matches(out, it) }.map { TransferSuggestion(out, it) } }
+        val inflows = transactions.filter { it.type in INFLOWS }.groupBy { it.amountCents }
+        val pairs = transactions.filter { it.type in OUTFLOWS }
+            .flatMap { out -> inflows[out.amountCents].orEmpty().filter { matches(out, it) }.map { TransferSuggestion(out, it) } }
             .sortedBy { abs(it.outflow.occurredAt - it.inflow.occurredAt) }
         val used = mutableSetOf<Long>()
         return pairs.filter { p ->

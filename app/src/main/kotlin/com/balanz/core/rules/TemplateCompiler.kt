@@ -49,6 +49,9 @@ object TemplateCompiler {
         }
     }
 
+    fun match(template: String, compiled: Compiled, text: String): MatchResult? =
+        compiled.regex.matchEntire(text)?.takeIf { shapeHolds(template, compiled, it.groupValues) }
+
     // low counts mean a template loose enough to swallow unrelated messages
     fun fixedCharCount(template: String): Int =
         TOKEN.replace(template, "").count { !it.isWhitespace() }

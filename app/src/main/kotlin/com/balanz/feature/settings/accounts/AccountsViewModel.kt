@@ -116,18 +116,10 @@ class AccountEditViewModel @Inject constructor(
             } else {
                 // a typed balance replaces the known one and counts as current from now
                 val balanceChanged = d.balanceCents != original.balanceCents
-                accounts.update(
-                    original.copy(
-                        name = d.name.trim(),
-                        iconKey = d.iconKey,
-                        sender = d.sender.trim().ifEmpty { null },
-                        accountSuffix = d.suffix.ifEmpty { null },
-                        balanceCents = d.balanceCents,
-                        balanceUpdatedAt = if (balanceChanged) d.balanceCents?.let { clock.now() } else original.balanceUpdatedAt,
-                    ),
-                )
+                accounts.updateDetails(original.id, d.name.trim(), d.iconKey, d.sender.trim().ifEmpty { null }, d.suffix.ifEmpty { null })
+                if (balanceChanged) accounts.updateBalance(original.id, d.balanceCents, d.balanceCents?.let { clock.now() })
             }
-            val offer = packs.offerFor(d.sender)
+            val offer = packs.accountSaved(d.sender)
             _state.update { it.copy(packOffer = offer, done = offer == null) }
         }
     }

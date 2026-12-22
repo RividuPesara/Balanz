@@ -30,7 +30,7 @@ class InboxViewModelTest {
 
     private val graph by lazy { TestGraph(tmp.root) }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
-    private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db)) }
+    private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db), graph.rules) }
     private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, graph.rules, graph.clock) }
 
     @After fun tearDown() = graph.close()
@@ -123,5 +123,30 @@ class InboxViewModelTest {
         vm.ignoreSender("HNB")
         withTimeout(5_000) { vm.state.first { it.newSenders.isEmpty() } }
         assertEquals(setOf("HNB"), graph.settings.current().ignoredSenders)
+    }
+
+    @Test fun aCategoryRuleLeavesTransferPromptsAndEarlierRulesAlone() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val (food, rent) = categories.observeActive(com.balanz.core.model.CategoryKind.EXPENSE).first()
+        val ask = graph.rules.save(com.balanz.core.model.SmsRule(name = "ceft", sender = "BANKA", template = "CEFT {amount}", direction = com.balanz.core.model.Direction.OUT, askTransfer = true))
+        val transfer = add(a, TxnType.EXPENSE, 10_000)
+        graph.transactions.update(graph.transactions.get(transfer)!!.copy(ruleId = ask))
+        val plain = add(a, TxnType.EXPENSE, 20_000)
+        val big = com.balanz.core.model.RuleCondition(com.balanz.core.model.RuleField.AMOUNT, com.balanz.core.model.RuleOp.GTE, 1_000_00)
+        graph.categoryRules.add(com.balanz.core.model.CategoryRule(name = "first", categoryId = food.id, conditions = listOf(big)))
+
+        assertEquals(0, autoFiler.addRule(com.balanz.core.model.CategoryRule(name = "second", categoryId = rent.id, conditions = listOf(big))))
+        assertEquals(1, autoFiler.updateRule(graph.categoryRules.all().first { it.name == "first" }))
+        assertEquals(TxnStatus.PENDING, graph.transactions.get(transfer)!!.status)
+        assertEquals(food.id, graph.transactions.get(plain)!!.categoryId)
+    }
+
+    @Test fun aDismissedMessageStaysAway() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        val sms = com.balanz.core.sms.IncomingSms("BOC", "Your e-statement is ready", 10_000, 10_000)
+        val r = graph.pipeline.process(sms) as com.balanz.core.sms.ProcessResult.Unmatched
+        vm.dismissUnmatched(r.id)
+        withTimeout(5_000) { graph.unmatched.observeAll().first { it.isEmpty() } }
+        assertEquals(com.balanz.core.sms.ProcessResult.Duplicate, graph.pipeline.process(sms))
     }
 }

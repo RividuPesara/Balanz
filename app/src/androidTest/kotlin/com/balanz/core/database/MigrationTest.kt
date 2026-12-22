@@ -80,6 +80,21 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate4To5_keepsBudgetsAndAddsDismissedSms() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived) VALUES (1, 'Rent', 'EXPENSE', 'rent', '#000000', 4000000, 0, 0)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 5, true).use { db ->
+            db.query("SELECT monthlyBudgetCents, budgetSetAt FROM categories WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(4000000L, c.getLong(0))
+                assertTrue(c.isNull(1))
+            }
+            db.query("SELECT COUNT(*) FROM dismissed_sms").use { c -> assertTrue(c.moveToFirst()) }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

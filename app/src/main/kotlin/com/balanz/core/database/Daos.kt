@@ -31,14 +31,17 @@ interface AccountDao {
     @Insert
     suspend fun insert(account: AccountEntity): Long
 
-    @Update
-    suspend fun update(account: AccountEntity)
-
     @Query("UPDATE accounts SET isArchived = :archived WHERE id = :id")
     suspend fun setArchived(id: Long, archived: Boolean)
 
     @Query("UPDATE accounts SET balanceCents = :cents, balanceUpdatedAt = :at WHERE id = :id")
-    suspend fun updateBalance(id: Long, cents: Long, at: Long)
+    suspend fun updateBalance(id: Long, cents: Long?, at: Long?)
+
+    @Query("UPDATE accounts SET name = :name, iconKey = :iconKey, sender = :sender, accountSuffix = :suffix WHERE id = :id")
+    suspend fun updateDetails(id: Long, name: String, iconKey: String?, sender: String?, suffix: String?)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM accounts WHERE sender = :sender COLLATE NOCASE AND isArchived = 1)")
+    suspend fun hasArchived(sender: String): Boolean
 }
 
 @Dao
@@ -68,8 +71,9 @@ interface CategoryDao {
     suspend fun setSortOrder(id: Long, sortOrder: Int)
 
     // setting a budget by hand settles any draft for that category
-    @Query("UPDATE categories SET monthlyBudgetCents = :cents, suggestedBudgetCents = NULL WHERE id = :id")
-    suspend fun setBudget(id: Long, cents: Long?)
+    @Query("UPDATE categories SET monthlyBudgetCents = :cents, suggestedBudgetCents = NULL, " +
+        "budgetSetAt = CASE WHEN :cents IS NULL THEN NULL WHEN monthlyBudgetCents IS NULL THEN :at ELSE budgetSetAt END WHERE id = :id")
+    suspend fun setBudget(id: Long, cents: Long?, at: Long)
 
     @Query("UPDATE categories SET suggestedBudgetCents = :cents WHERE id = :id")
     suspend fun setSuggestion(id: Long, cents: Long?)
@@ -77,8 +81,9 @@ interface CategoryDao {
     @Query("UPDATE categories SET suggestedBudgetCents = NULL")
     suspend fun clearSuggestions()
 
-    @Query("UPDATE categories SET monthlyBudgetCents = suggestedBudgetCents, suggestedBudgetCents = NULL WHERE suggestedBudgetCents IS NOT NULL AND (:id IS NULL OR id = :id)")
-    suspend fun acceptSuggestions(id: Long?)
+    @Query("UPDATE categories SET monthlyBudgetCents = suggestedBudgetCents, suggestedBudgetCents = NULL, " +
+        "budgetSetAt = CASE WHEN monthlyBudgetCents IS NULL THEN :at ELSE budgetSetAt END WHERE suggestedBudgetCents IS NOT NULL AND (:id IS NULL OR id = :id)")
+    suspend fun acceptSuggestions(id: Long?, at: Long)
 
     @Query("UPDATE categories SET isArchived = :archived WHERE id = :id")
     suspend fun setArchived(id: Long, archived: Boolean)
@@ -138,8 +143,19 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY occurredAt ASC")
     suspend fun getAll(): List<TransactionEntity>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE smsHash = :hash)")
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE smsHash = :hash) OR EXISTS(SELECT 1 FROM dismissed_sms WHERE smsHash = :hash)")
     suspend fun hashExists(hash: String): Boolean
+
+    // service centre times are whole seconds, which tells a live copy from an earlier import
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM transactions WHERE rawSms = :body AND occurredAt BETWEEN :from AND :to AND occurredAt % 1000 = 0) " +
+            "OR EXISTS(SELECT 1 FROM unmatched_sms WHERE body = :body AND sentAt BETWEEN :from AND :to AND sentAt % 1000 = 0) " +
+            "OR EXISTS(SELECT 1 FROM dismissed_sms WHERE bodyHash = :bodyHash AND sentAt BETWEEN :from AND :to AND sentAt % 1000 = 0)",
+    )
+    suspend fun liveCopyExists(body: String, bodyHash: String, from: Long, to: Long): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun remember(sms: DismissedSmsEntity)
 
     @Query("SELECT * FROM transactions ORDER BY occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionEntity>>
@@ -159,6 +175,21 @@ interface TransactionDao {
     // inferred inflows can start long before the sms that revealed them
     @Query("SELECT * FROM transactions WHERE source = 'INFERRED' AND windowStart <= :at AND occurredAt >= :at")
     suspend fun getInferredCovering(at: Long): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE source = 'INFERRED' AND accountId = :accountId AND (windowStart IS NULL OR windowStart <= :at) AND occurredAt >= :at - 1 ORDER BY occurredAt")
+    suspend fun getGapsCovering(accountId: Long, at: Long): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE transferGroupId = :groupId AND id != :id LIMIT 1")
+    suspend fun getTransferPartner(groupId: String, id: Long): TransactionEntity?
+
+    @Query("SELECT COALESCE(SUM(CASE WHEN type IN ('EXPENSE', 'TRANSFER_OUT', 'UNKNOWN_OUT') THEN -amountCents ELSE amountCents END), 0) FROM transactions WHERE accountId = :accountId")
+    suspend fun netForAccount(accountId: Long): Long
+
+    @Query("SELECT id FROM transactions WHERE status = 'PENDING'")
+    fun observePendingIds(): Flow<List<Long>>
+
+    @Query("UPDATE OR IGNORE transaction_tags SET transactionId = :to WHERE transactionId = :from")
+    suspend fun moveTags(from: Long, to: Long)
 
     @Query("UPDATE transactions SET type = :type, transferGroupId = :groupId, categoryId = NULL, status = 'CONFIRMED' WHERE id = :id")
     suspend fun markTransfer(id: Long, type: TxnType, groupId: String)
@@ -184,7 +215,7 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE ruleId = :ruleId AND status = 'CONFIRMED' AND categoryId IS NOT NULL")
     suspend fun countConfirmedFromRule(ruleId: Long): Int
 
-    @Query("UPDATE transactions SET status = 'CONFIRMED' WHERE status = 'PENDING' AND occurredAt < :before")
+    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND occurredAt < :before")
     suspend fun confirmPendingBefore(before: Long): Int
 
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
@@ -213,6 +244,9 @@ interface UnmatchedSmsDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM unmatched_sms WHERE smsHash = :hash)")
     suspend fun hashExists(hash: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun remember(sms: DismissedSmsEntity)
 
     @Query("DELETE FROM unmatched_sms WHERE id = :id")
     suspend fun delete(id: Long)

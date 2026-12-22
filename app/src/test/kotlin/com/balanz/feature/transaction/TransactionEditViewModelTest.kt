@@ -48,6 +48,7 @@ class TransactionEditViewModelTest {
         graph.rules,
         graph.goals,
         graph.tags,
+        graph.pipeline,
         graph.clock,
     )
 
@@ -167,5 +168,29 @@ class TransactionEditViewModelTest {
         assertEquals(listOf("Holiday"), graph.tags.observeAll().first().map { it.name })
         assertEquals(1, graph.tags.tagIdsFor(txn.id).size)
         assertEquals(2_500_00L, graph.goals.observeProgress().first().single().savedCents)
+    }
+
+    @Test fun pickingTheAccountOfAnSmsMovesItsBalance() = runBlocking<Unit> {
+        val a = graph.addAccount("A", "BANK", "111", balance = 10_000_00)
+        graph.addAccount("B", "BANK", "222")
+        val at = graph.clock.now() + 1_000
+        val id = graph.transactions.insert(
+            Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 1_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at, balanceAfterCents = 9_000_00, rawSms = "Paid"),
+        )
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        v.ready()
+        v.onAccount(a)
+        v.save()
+        v.finished()
+        assertEquals(9_000_00L, graph.accounts.get(a)!!.balanceCents)
+        assertEquals(a, graph.transactions.get(id)!!.accountId)
+    }
+
+    @Test fun moneyInDropsTheGoal() = runBlocking<Unit> {
+        val v = vm()
+        v.ready()
+        v.onGoal(3)
+        v.onFlow(MoneyFlow.IN)
+        assertNull(v.state.value.draft.goalId)
     }
 }

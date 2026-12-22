@@ -45,7 +45,7 @@ class AccountEditViewModelTest {
     private fun vm(id: Long? = null) = AccountEditViewModel(
         SavedStateHandle(if (id == null) emptyMap() else mapOf(AccountEditViewModel.ACCOUNT_ID_ARG to id)),
         graph.accounts,
-        PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock)),
+        PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline),
         inbox,
         graph.clock,
     )
@@ -53,7 +53,7 @@ class AccountEditViewModelTest {
     @Test fun newAccountFromTheInboxStartsWithSenderAndDigits() {
         val vm = AccountEditViewModel(
             SavedStateHandle(mapOf(AccountEditViewModel.SENDER_ARG to "HNB", AccountEditViewModel.SUFFIX_ARG to "4521")),
-            graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock)), inbox, graph.clock,
+            graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.clock,
         )
         val d = vm.state.value.draft
         assertEquals(Triple("HNB", "HNB", "4521"), Triple(d.name, d.sender, d.suffix))
@@ -133,5 +133,40 @@ class AccountEditViewModelTest {
         val vm = vm()
         vm.scanSenders()
         assertEquals(SenderScan.NoPermission, withTimeout(5_000) { vm.state.first { it.scan != SenderScan.Loading } }.scan)
+    }
+
+    private val waiting = "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX487. Balance available Rs 900.00 - Thank you for banking with BOC"
+
+    @Test fun acceptingThePackReadsWaitingMessages() = runBlocking<Unit> {
+        graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", waiting, 1_000, 1_000))
+        val vm = vm()
+        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "487"))
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.packOffer != null } }
+        vm.acceptPack()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        assertEquals(1, graph.transactions.all().size)
+    }
+
+    @Test fun savingAnAccountWhoseBankHasRulesReadsWaitingMessages() = runBlocking<Unit> {
+        graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", waiting, 1_000, 1_000))
+        graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
+        val vm = vm()
+        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "487"))
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        assertEquals(1, graph.transactions.all().size)
+    }
+
+    @Test fun renamingKeepsABalanceThatArrivedMeanwhile() = runBlocking<Unit> {
+        val id = graph.addAccount("Old name", "X", balance = 10_000_00)
+        val vm = vm(id)
+        val loaded = withTimeout(5_000) { vm.state.first { it.original != null } }
+        graph.accounts.updateBalance(id, 9_000_00, 50_000)
+        vm.onChange(loaded.draft.copy(name = "New name"))
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        val a = graph.accounts.get(id)!!
+        assertEquals(Triple("New name", 9_000_00L, 50_000L), Triple(a.name, a.balanceCents, a.balanceUpdatedAt))
     }
 }

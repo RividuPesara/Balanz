@@ -65,4 +65,25 @@ class SenderAnalysisViewModelTest {
         assertTrue(added.all { it.status == TxnStatus.PENDING })
         assertTrue(graph.unmatched.forSenderOldestFirst("BOC").isEmpty())
     }
+
+    private suspend fun analysed(vararg bodies: String): SenderAnalysisViewModel {
+        messages = bodies.mapIndexed { i, b -> InboxSms("BOC", b, 1_000L + i, 1_000L + i) }
+        return vm().also { v -> withTimeout(5_000) { v.state.first { !it.loading } } }
+    }
+
+    @Test fun aTypeWithoutAnAmountCanOnlyBeIgnored() = runBlocking<Unit> {
+        val vm = analysed("Your e-statement for November is ready to view online")
+        assertEquals(1, vm.state.value.chosen.size)
+        vm.setDirection(0, Direction.OUT)
+        assertTrue(vm.state.value.chosen.isEmpty())
+        vm.setDirection(0, Direction.IGNORE)
+        assertEquals(1, vm.state.value.chosen.size)
+    }
+
+    @Test fun anUnclearDirectionWaitsForTheUser() = runBlocking<Unit> {
+        val vm = analysed("Debit reversal of Rs 5,000.00 on A/C XXXX921. Balance Rs 20,000.00")
+        assertTrue(vm.state.value.chosen.isEmpty())
+        vm.setDirection(0, Direction.IN)
+        assertEquals(Direction.IN, vm.state.value.chosen.single().direction)
+    }
 }

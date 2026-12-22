@@ -58,14 +58,15 @@ class BudgetSnapshots @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(): Flow<BudgetSnapshot> = settings.settings.map { it.cycleStartDay to it.rollover }.distinctUntilChanged().flatMapLatest { (day, rollover) ->
         val calc = CycleCalculator(day, zone)
-        val c = calc.cycleAt(clock.now())
-        val before = calc.previous(c)
-        combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { txns, cats ->
-            val start = c.startMillis(zone)
-            val now = txns.filter { it.occurredAt >= start }
-            val summary = BudgetCalculator.summarise(cats, now, txns.filter { it.occurredAt < start }.takeIf { rollover })
-            val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
-            BudgetSnapshot.of(summary, now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents }, c.endExclusive, today)
+        calc.cycles(clock::now).flatMapLatest { c ->
+            val before = calc.previous(c)
+            combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { txns, cats ->
+                val start = c.startMillis(zone)
+                val now = txns.filter { it.occurredAt >= start }
+                val summary = BudgetCalculator.summarise(cats, now, txns.filter { it.occurredAt < start }.takeIf { rollover }, start)
+                val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
+                BudgetSnapshot.of(summary, now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents }, c.endExclusive, today)
+            }
         }
     }
 

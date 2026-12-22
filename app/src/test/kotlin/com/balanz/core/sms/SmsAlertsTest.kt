@@ -130,4 +130,12 @@ class SmsAlertsTest {
         assertEquals(listOf(3L, 4L, 1L), SmsAlerts.pickQuick(active, listOf(4, 3, 99), 3).map { it.id })
         assertEquals(listOf(1L, 2L), SmsAlerts.pickQuick(active.take(2), emptyList(), null).map { it.id })
     }
+
+    @Test fun handledPaymentsLoseTheirNotification() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        listOf(1L, 2L).forEach { alerts.announce(ProcessResult.Recorded(txn(it, TxnType.EXPENSE, boc), null, null)) }
+        alerts.announce(ProcessResult.Unmatched(1, "Sampath"))
+        notifier.cancelHandled(setOf(2))
+        assertEquals(setOf("expenses" to 2, "unmatched" to 1), manager.activeNotifications.map { it.tag to it.id }.toSet())
+    }
 }

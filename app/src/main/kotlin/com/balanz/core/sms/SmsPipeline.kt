@@ -27,7 +27,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 
-data class IncomingSms(val sender: String, val body: String, val sentAt: Long, val receivedAt: Long)
+data class IncomingSms(val sender: String, val body: String, val sentAt: Long, val receivedAt: Long, val sentAtKnown: Boolean = true)
 
 sealed interface ProcessResult {
     data object UnknownSender : ProcessResult
@@ -79,7 +79,8 @@ class SmsPipeline @Inject constructor(
         val account = requireNotNull(accounts.get(accountId)) { "no account $accountId" }
         transactions.setAccount(transactionId, accountId)
         val balance = txn.balanceAfterCents
-        if (balance == null || !isNewer(account, txn.occurredAt)) {
+        if (balance == null || !isNext(account, txn, balance)) {
+            if (txn.accountId == null && !isNewer(account, txn.occurredAt)) settleGap(txn.copy(accountId = accountId))
             null
         } else {
             val direction = if (txn.type.isOutflow) Direction.OUT else Direction.IN
@@ -95,6 +96,7 @@ class SmsPipeline @Inject constructor(
 
         val hash = smsHash(sms.sender, sms.sentAt, sms.body)
         if (transactions.hashExists(hash) || unmatched.hashExists(hash)) return ProcessResult.Duplicate
+        if (!sms.sentAtKnown && transactions.liveCopyExists(sms.body, sms.sentAt)) return ProcessResult.Duplicate
         if (candidates.isEmpty()) return keepNewSender(sms, engine, hash)
 
         val match = when (val r = engine.evaluate(sms.sender, sms.body)) {
@@ -110,12 +112,8 @@ class SmsPipeline @Inject constructor(
         // zero amounts are card checks and holds that move no money
         val amount = match.amountCents?.takeIf { it > 0 } ?: return ProcessResult.Ignored
         val rule = match.rule
-        val account = resolveAccount(candidates, match.accountDigits)
+        val account = resolveAccount(candidates, match.accountDigits, match.accountTail)
         val balance = match.balanceCents
-        val canReconcile = account != null && balance != null && isNewer(account, sms.sentAt)
-
-        val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt) else null
-
         val trusted = !rule.needsTrust || transactions.confirmedFromRule(rule.id) >= SmsRule.TRUST_AFTER
         val confirmed = rule.autoConfirm && trusted && !rule.askTransfer && rule.defaultCategoryId != null
         val draft = Transaction(
@@ -135,9 +133,12 @@ class SmsPipeline @Inject constructor(
         // a bank rule's own category wins and transfer prompts must stay pending for the user
         val auto = if (rule.defaultCategoryId == null && !rule.askTransfer) CategoryRuleMatcher.match(categoryRules.active(), draft) else null
         val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = TxnStatus.CONFIRMED) } ?: draft
-        val saved = filed.copy(id = transactions.insert(filed))
 
+        val canReconcile = account != null && balance != null && isNext(account, draft, balance)
+        val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt) else null
+        val inserted = filed.copy(id = transactions.insert(filed))
         if (canReconcile) accounts.updateBalance(account.id, balance, sms.sentAt)
+        val saved = if (account != null && !canReconcile && !isNewer(account, sms.sentAt)) settleGap(inserted) else inserted
 
         // the inferred gap is often the transfer when the receiving bank sends no credit sms
         return ProcessResult.Recorded(saved, inferred, findTransfer(saved) ?: inferred?.let { findTransfer(it) })
@@ -148,9 +149,12 @@ class SmsPipeline @Inject constructor(
         val text = when (val r = engine.evaluate(sms.sender, sms.body)) {
             RuleResult.Blocked -> return ProcessResult.Blocked
             is RuleResult.NoMatch -> r.text
-            else -> return ProcessResult.UnknownSender
+            is RuleResult.Matched -> null
+            RuleResult.Ignored -> return ProcessResult.UnknownSender
         }
-        if (!BankText.looksLikeBank(text)) return ProcessResult.UnknownSender
+        // rules left over from an archived account do not make its bank new again
+        val wanted = if (text == null) !accounts.hasArchived(sms.sender) else BankText.looksLikeBank(text)
+        if (!wanted) return ProcessResult.UnknownSender
         val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
         return ProcessResult.NewSender(id, sms.sender)
     }
@@ -172,19 +176,62 @@ class SmsPipeline @Inject constructor(
 
     private suspend fun findTransfer(txn: Transaction): TransferSuggestion? {
         val window = TransferMatcher.WINDOW_MILLIS
-        val nearby = transactions.between(txn.occurredAt - window, txn.occurredAt + window)
+        val from = minOf(txn.windowStart ?: txn.occurredAt, txn.occurredAt - window)
+        val nearby = transactions.between(from, txn.occurredAt + window)
         val covering = transactions.inferredCovering(txn.occurredAt)
         return TransferMatcher.suggestFor(txn, (nearby + covering).distinctBy { it.id })
     }
+
+    // a late message explains money that was already booked as a gap so the gap shrinks by it
+    private suspend fun settleGap(txn: Transaction): Transaction {
+        val gaps = transactions.gapsCovering(txn.accountId ?: return txn, txn.occurredAt)
+        val gap = gaps.firstOrNull { signed(it) == signed(txn) } ?: gaps.firstOrNull { it.transferGroupId == null } ?: return txn
+        val rest = signed(gap) - signed(txn)
+        if (rest == 0L) return replaceGap(gap, txn)
+        val sameSide = (rest < 0) == gap.type.isOutflow
+        transactions.update(
+            if (sameSide) gap.copy(amountCents = abs(rest))
+            else gap.copy(amountCents = abs(rest), type = if (rest > 0) TxnType.UNKNOWN_IN else TxnType.UNKNOWN_OUT, categoryId = null, goalId = null, status = TxnStatus.PENDING),
+        )
+        return txn
+    }
+
+    // what the user already said about the gap now belongs to the message that explains it
+    private suspend fun replaceGap(gap: Transaction, txn: Transaction): Transaction {
+        val unexplained = gap.type == TxnType.UNKNOWN_IN || gap.type == TxnType.UNKNOWN_OUT
+        val merged = if (gap.status == TxnStatus.PENDING || txn.status == TxnStatus.CONFIRMED) txn else txn.copy(
+            type = if (unexplained) txn.type else gap.type,
+            categoryId = gap.categoryId,
+            status = TxnStatus.CONFIRMED,
+            note = txn.note ?: gap.note,
+            goalId = gap.goalId,
+            transferGroupId = gap.transferGroupId,
+        )
+        transactions.moveTags(gap.id, txn.id)
+        transactions.delete(gap.id)
+        transactions.update(merged)
+        return merged
+    }
+
+    private fun signed(txn: Transaction): Long = if (txn.type.isOutflow) -txn.amountCents else txn.amountCents
+
+    // two messages can share a second, then the balances tell which one came last
+    private fun isNext(account: Account, txn: Transaction, balance: Long): Boolean =
+        isNewer(account, txn.occurredAt) || (account.balanceUpdatedAt == txn.occurredAt && account.balanceCents == balance - signed(txn))
 
     // an older sms must never move the balance back or reconcile against a newer one
     private fun isNewer(account: Account, at: Long): Boolean = account.balanceUpdatedAt.let { it == null || at > it }
 
     companion object {
-        fun resolveAccount(candidates: List<Account>, digits: String?): Account? {
+        private const val MIN_TAIL = 3
+
+        fun resolveAccount(candidates: List<Account>, digits: String?, tail: String? = digits): Account? {
             if (digits.isNullOrEmpty()) return candidates.singleOrNull()
             val bySuffix = candidates.filter { a -> a.accountSuffix?.let { digits.endsWith(it) } == true }
             if (bySuffix.size == 1) return bySuffix.single()
+            // the user may have saved four digits while the bank only shows three
+            val byTail = candidates.filter { a -> tail != null && tail.length >= MIN_TAIL && a.accountSuffix?.endsWith(tail) == true }
+            if (bySuffix.isEmpty() && byTail.size == 1) return byTail.single()
             // a lone account with no suffix configured still owns its sender
             return candidates.singleOrNull()?.takeIf { it.accountSuffix == null && bySuffix.isEmpty() }
         }

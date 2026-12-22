@@ -27,6 +27,7 @@ class TxnNotifier @Inject constructor(
     companion object {
         const val EXTRA_OPEN = "com.balanz.extra.OPEN"
         const val EXTRA_ID = "com.balanz.extra.ID"
+        private val PAYMENT_TAGS = setOf(AlertChannel.EXPENSE.id, AlertChannel.INCOME.id, AlertChannel.UNKNOWN.id)
     }
 
     private val manager = NotificationManagerCompat.from(context)
@@ -61,6 +62,12 @@ class TxnNotifier @Inject constructor(
         } catch (_: SecurityException) {
             // permission revoked between the check and the post
         }
+    }
+
+    // only payment tags, other notifications use ids from different tables
+    fun cancelHandled(pendingIds: Set<Long>) {
+        val pending = pendingIds.map { it.toInt() }.toSet()
+        manager.activeNotifications.filter { it.tag in PAYMENT_TAGS && it.id !in pending }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     private fun openIntent(target: OpenTarget, id: Long): PendingIntent {

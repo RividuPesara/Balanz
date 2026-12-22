@@ -350,4 +350,102 @@ class SmsPipelineTest {
         assertEquals(null, r.transaction.categoryId)
         assertEquals(TxnStatus.PENDING, r.transaction.status)
     }
+
+    private suspend fun debitRule(sender: String = "BOC") =
+        rules.save(SmsRule(name = "debit", sender = sender, template = "Debit Rs {amount} from AC {account} bal Rs {balance}", direction = Direction.OUT))
+
+    private fun debit(amount: String, balance: String) = "Debit Rs $amount from AC XXXX487 bal Rs $balance"
+
+    @Test fun readingAWaitingMessageRemovesTheGapItLeft() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", debit("1,000.00", "9,000.00"), 10_000)
+        val later = sms("BOC", card("500.00", "8,500.00"), 20_000) as ProcessResult.Recorded
+        assertEquals(1_000_00L, later.inferred!!.amountCents)
+
+        debitRule()
+        assertEquals(1, pipeline.reprocess("BOC"))
+        assertEquals(listOf(TxnType.EXPENSE to 500_00L, TxnType.EXPENSE to 1_000_00L), allTxns().map { it.type to it.amountCents })
+    }
+
+    @Test fun aWaitingMessageThatExplainsPartOfAGapShrinksIt() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", debit("1,000.00", "9,000.00"), 10_000)
+        sms("BOC", card("500.00", "8,200.00"), 20_000)
+        debitRule()
+        pipeline.reprocess("BOC")
+        val gap = allTxns().single { it.source == TxnSource.INFERRED }
+        assertEquals(TxnType.UNKNOWN_OUT to 300_00L, gap.type to gap.amountCents)
+    }
+
+    @Test fun aGapTheUserAlreadyFiledPassesItsCategoryToTheRealMessage() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", debit("1,000.00", "9,000.00"), 10_000)
+        val later = sms("BOC", card("500.00", "8,500.00"), 20_000) as ProcessResult.Recorded
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!
+        txns.confirmCategory(later.inferred!!.id, food)
+        debitRule()
+        pipeline.reprocess("BOC")
+        val t = allTxns().single { it.amountCents == 1_000_00L }
+        assertEquals(listOf(TxnSource.SMS, food.id, TxnStatus.CONFIRMED), listOf(t.source, t.categoryId, t.status))
+    }
+
+    @Test fun twoMessagesInTheSameSecondBothMoveTheBalance() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "487", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", card("1,000.00", "9,000.00"), 10_000)
+        sms("BOC", card("30.00", "8,970.00"), 10_000)
+        assertEquals(8_970_00L, accounts.get(boc)!!.balanceCents)
+        assertNull((sms("BOC", card("500.00", "8,470.00"), 20_000) as ProcessResult.Recorded).inferred)
+    }
+
+    @Test fun sameSecondMessagesInTheWrongOrderLeaveNoGap() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "487", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", card("30.00", "8,970.00"), 10_000)
+        sms("BOC", card("1,000.00", "9,000.00"), 10_000)
+        assertEquals(8_970_00L, accounts.get(boc)!!.balanceCents)
+        assertTrue(allTxns().none { it.source == TxnSource.INFERRED })
+    }
+
+    @Test fun fourSavedDigitsMatchABankThatShowsThree() = runBlocking<Unit> {
+        val boc = addAccount("BOC Main", "BOC", "1487")
+        val df = addAccount("Dialog", "DF-Alert", "9132")
+        rules.addPack(RulePacks.boc())
+        rules.addPack(RulePacks.dialogFinance())
+        assertEquals(boc, (sms("BOC", card("1.00", "2.00"), 10_000) as ProcessResult.Recorded).transaction.accountId)
+        assertEquals(df, (sms("DF-Alert", dfOut("1.00", "2.00"), 10_000) as ProcessResult.Recorded).transaction.accountId)
+    }
+
+    @Test fun aPaymentThatFitsARuleIsKeptWhenThereIsNoAccountYet() = runBlocking<Unit> {
+        rules.addPack(RulePacks.boc())
+        assertTrue(sms("BOC", card("100.00", "900.00"), 10_000) is ProcessResult.NewSender)
+        assertEquals(1, unmatched.observeAll().first().size)
+    }
+
+    @Test fun anArchivedAccountIsNotOfferedAsANewBank() = runBlocking<Unit> {
+        rules.addPack(RulePacks.boc())
+        accounts.setArchived(addAccount("BOC Main", "BOC", "487"), true)
+        assertEquals(ProcessResult.UnknownSender, sms("BOC", card("100.00", "900.00"), 10_000))
+    }
+
+    @Test fun transferIsFoundWhenTheGapShowsUpDaysLater() = runBlocking<Unit> {
+        addAccount("Dialog", "DF-Alert", "132")
+        addAccount("BOC Main", "BOC", "487", balance = 1_000_00)
+        rules.addPack(RulePacks.dialogFinance())
+        rules.addPack(RulePacks.boc())
+        val out = sms("DF-Alert", dfOut("6,500.00", "96,713.95"), 20_000) as ProcessResult.Recorded
+        val card = sms("BOC", card("100.00", "7,400.00"), 2 * 24 * 3_600_000L) as ProcessResult.Recorded
+        assertEquals(out.transaction.id, card.transfer?.outflow?.id)
+    }
+
+    @Test fun deletedAndDismissedMessagesStayGone() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "487")
+        rules.addPack(RulePacks.boc())
+        val r = sms("BOC", card("100.00", "900.00"), 10_000) as ProcessResult.Recorded
+        txns.delete(r.transaction.id)
+        assertEquals(ProcessResult.Duplicate, sms("BOC", card("100.00", "900.00"), 10_000))
+    }
 }

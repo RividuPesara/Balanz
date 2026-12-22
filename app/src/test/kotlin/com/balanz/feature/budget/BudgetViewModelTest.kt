@@ -157,7 +157,10 @@ class BudgetViewModelTest {
     @Test fun rolloverAddsLastCyclesLeftoverOnlyWhenSwitchedOn() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        val now = graph.clock.time
+        graph.clock.time = LocalDate.of(2026, 2, 1).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         categories.setBudget(rent.id, 40_000_00)
+        graph.clock.time = now
         spend(30_000_00, LocalDate.of(2026, 2, 3), rent.id)
         val off = withTimeout(5_000) { vm.state.first { it.summary.budgeted.isNotEmpty() } }
         assertEquals(40_000_00L, off.summary.budgeted.single().budgetCents)

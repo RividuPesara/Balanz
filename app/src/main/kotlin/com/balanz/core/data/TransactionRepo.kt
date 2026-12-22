@@ -1,5 +1,7 @@
 package com.balanz.core.data
 
+import com.balanz.core.common.smsBodyHash
+import com.balanz.core.database.DismissedSmsEntity
 import com.balanz.core.database.TransactionDao
 import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
@@ -33,6 +35,10 @@ class TransactionRepo @Inject constructor(
 
     suspend fun hashExists(hash: String): Boolean = dao.hashExists(hash)
 
+    // for phones that only know when a message was received, not when it was sent
+    suspend fun liveCopyExists(body: String, receivedAt: Long): Boolean =
+        dao.liveCopyExists(body, smsBodyHash(body), receivedAt - DELIVERY_MILLIS, receivedAt)
+
     suspend fun insert(txn: Transaction): Long {
         require(txn.amountCents > 0) { "amount must be positive" }
         return dao.insert(txn.toEntity())
@@ -43,7 +49,21 @@ class TransactionRepo @Inject constructor(
     suspend fun setCategory(id: Long, categoryId: Long?, confirm: Boolean) =
         dao.setCategory(id, categoryId, if (confirm) TxnStatus.CONFIRMED else TxnStatus.PENDING)
 
-    suspend fun delete(id: Long) = dao.delete(id)
+    suspend fun delete(id: Long) = tx {
+        val txn = dao.getById(id) ?: return@tx
+        if (txn.smsHash != null) dao.remember(DismissedSmsEntity(txn.smsHash, smsBodyHash(txn.rawSms.orEmpty()), txn.occurredAt))
+        dao.delete(id)
+    }
+
+    fun observePendingIds(): Flow<List<Long>> = dao.observePendingIds()
+
+    suspend fun gapsCovering(accountId: Long, at: Long): List<Transaction> = models(dao.getGapsCovering(accountId, at))
+
+    suspend fun transferPartner(txn: Transaction): Transaction? = txn.transferGroupId?.let { dao.getTransferPartner(it, txn.id) }?.toModel()
+
+    suspend fun netForAccount(accountId: Long): Long = dao.netForAccount(accountId)
+
+    suspend fun moveTags(from: Long, to: Long) = dao.moveTags(from, to)
 
     suspend fun setGoal(id: Long, goalId: Long?) = dao.setGoal(id, goalId)
 
@@ -52,6 +72,11 @@ class TransactionRepo @Inject constructor(
         val txn = dao.getById(id)?.toModel() ?: return@tx
         val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
         dao.update(txn.copy(type = type, categoryId = category.id, status = TxnStatus.CONFIRMED, transferGroupId = null).toEntity())
+    }
+
+    // a notification can outlive the decision the user already made in the app
+    suspend fun confirmIfPending(id: Long, category: Category) = tx {
+        if (dao.getById(id)?.status == TxnStatus.PENDING) confirmCategory(id, category)
     }
 
     // a transfer whose other side never shows up in an sms still leaves spending and income totals
@@ -81,6 +106,10 @@ class TransactionRepo @Inject constructor(
         dao.markTransfer(outflowId, TxnType.TRANSFER_OUT, groupId)
         dao.markTransfer(inflowId, TxnType.TRANSFER_IN, groupId)
         groupId
+    }
+
+    private companion object {
+        const val DELIVERY_MILLIS = 10 * 60 * 1000L
     }
 
     private fun models(list: List<com.balanz.core.database.TransactionEntity>) = list.map { it.toModel() }

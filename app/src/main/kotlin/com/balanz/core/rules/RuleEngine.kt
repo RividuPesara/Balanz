@@ -12,6 +12,8 @@ sealed interface RuleResult {
         val balanceCents: Long?,
         val accountDigits: String?,
         val merchant: String?,
+        // the digits after the mask, 001XXXXXX132 gives 132
+        val accountTail: String? = accountDigits,
     ) : RuleResult
 
     data object Blocked : RuleResult
@@ -49,8 +51,7 @@ class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>, ignoredSende
 
         for (e in entries) {
             if (!e.rule.sender.equals(sender, ignoreCase = true)) continue
-            val m = e.compiled.regex.matchEntire(text) ?: continue
-            if (!TemplateCompiler.shapeHolds(e.rule.template, e.compiled, m.groupValues)) continue
+            val m = TemplateCompiler.match(e.rule.template, e.compiled, text) ?: continue
             if (e.rule.direction == Direction.IGNORE) return RuleResult.Ignored
 
             // group 0 is the whole message so captures start at 1
@@ -64,6 +65,7 @@ class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>, ignoredSende
                 // only the visible digits can be compared with the account suffix
                 accountDigits = group("account")?.filter(Char::isDigit),
                 merchant = group("merchant")?.trim(),
+                accountTail = group("account")?.takeLastWhile(Char::isDigit),
             )
         }
         return RuleResult.NoMatch(text)

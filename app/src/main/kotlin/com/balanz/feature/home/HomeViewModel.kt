@@ -13,7 +13,6 @@ import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
-import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,11 +92,11 @@ class HomeViewModel @Inject constructor(
 
     val state: StateFlow<HomeState> = combine(
         accountsAndExcluded,
-        categories.observeActive(CategoryKind.EXPENSE),
+        categories.observeAll(),
         window,
         transactions.observePendingCount(),
         recent,
-    ) { (accountList, excluded, rollover), expenseCategories, w, pending, (latest, categoryById) ->
+    ) { (accountList, excluded, rollover), allCategories, w, pending, (latest, categoryById) ->
         val c = w.cycle
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val now = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
@@ -114,7 +113,7 @@ class HomeViewModel @Inject constructor(
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
-            budget = BudgetCalculator.summarise(expenseCategories, now, before.takeIf { rollover }),
+            budget = BudgetCalculator.summarise(allCategories, now, before.takeIf { rollover }, c.startMillis(zone)),
             pendingCount = pending,
             recent = latest,
             categories = categoryById,

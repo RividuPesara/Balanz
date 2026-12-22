@@ -9,6 +9,8 @@ data class MinedType(
     val direction: Direction,
     val messages: List<String>,
     val problem: Problem?,
+    // false when the wording points both ways and the user has to choose
+    val directionClear: Boolean = true,
 ) {
     enum class Problem { MANY_AMOUNTS, UNSAFE, OVERLAPS }
 
@@ -64,6 +66,7 @@ object TemplateMiner {
     )
     private val OUT_WORDS = setOf("debit", "debited", "withdrawal", "withdrawn", "purchase", "paid", "payment", "pos", "atm", "spent", "charged", "sent", "fee", "charges")
     private val IN_WORDS = setOf("credit", "credited", "deposit", "deposited", "received", "salary", "interest", "refund", "refunded", "reversal", "reversed")
+    private val LEFT_WORDS = setOf("debit", "debited", "withdrawal", "withdrawn", "purchase", "spent", "charged", "sent")
     private val BALANCE_WORDS = Regex("""bal|avl|available""")
     private val MERCHANT_BEFORE = setOf("at", "to", "from")
     private val ACCOUNT_BEFORE = setOf("ending", "no", "a/c", "account", "acc", "card")
@@ -107,17 +110,18 @@ object TemplateMiner {
         val drafts = clusters.map { c ->
             val (template, manyAmounts) = template(c.pattern)
             val hasAmount = "{amount}" in template
-            val direction = if (!hasAmount && c.pattern.none { it is Gap && Kind.MONEY in it.kinds }) Direction.IGNORE else direction(c.messages.first())
+            val direction = if (!hasAmount && c.pattern.none { it is Gap && Kind.MONEY in it.kinds }) Direction.IGNORE to true else direction(c.messages.first())
             Triple(c, template, if (manyAmounts) MinedType.Problem.MANY_AMOUNTS else null) to direction
         }
-        return drafts.map { (t, direction) ->
+        return drafts.map { (t, side) ->
+            val (direction, clear) = side
             val (c, template, early) = t
             val problem = early ?: when {
                 !safe(template, direction, c.messages) -> MinedType.Problem.UNSAFE
                 drafts.any { (o, _) -> o.first !== c && fitsAny(template, o.first.messages) } -> MinedType.Problem.OVERLAPS
                 else -> null
             }
-            MinedType(name(c.pattern, direction), template, direction, c.messages.toList(), problem)
+            MinedType(name(c.pattern, direction), template, direction, c.messages.toList(), problem, clear)
         }.sortedByDescending { it.count }
     }
 
@@ -201,23 +205,26 @@ object TemplateMiner {
         return sb.toString() to many
     }
 
-    private fun direction(text: String): Direction {
+    private fun direction(text: String): Pair<Direction, Boolean> {
         val words = text.lowercase().replace("credit card", "card").split(LETTERS)
+        // payment received and interest paid mean money in although payment and paid alone mean money out
+        val arrived = ("payment" in words && "received" in words) || ("interest" in words && "paid" in words)
+        if (arrived && words.none { it in LEFT_WORDS }) return Direction.IN to true
         val out = words.count { it in OUT_WORDS }
         val inn = words.count { it in IN_WORDS }
-        return if (inn > out) Direction.IN else Direction.OUT
+        return (if (inn > out) Direction.IN else Direction.OUT) to (inn != out || inn == 0)
     }
 
     // the draft must pass the same checks a taught rule does and read every message it came from
     private fun safe(template: String, direction: Direction, messages: List<String>): Boolean {
         if (RuleValidator.validate(template, direction, messages.first()).isNotEmpty()) return false
         val compiled = TemplateCompiler.compile(template)
-        return messages.all { m -> compiled.regex.matchEntire(m)?.let { TemplateCompiler.shapeHolds(template, compiled, it.groupValues) } == true }
+        return messages.all { m -> TemplateCompiler.match(template, compiled, m) != null }
     }
 
     private fun fitsAny(template: String, messages: List<String>): Boolean {
         val compiled = runCatching { TemplateCompiler.compile(template) }.getOrNull() ?: return false
-        return messages.any { m -> compiled.regex.matchEntire(m)?.let { TemplateCompiler.shapeHolds(template, compiled, it.groupValues) } == true }
+        return messages.any { m -> TemplateCompiler.match(template, compiled, m) != null }
     }
 
     private fun name(pattern: List<P>, direction: Direction): String {

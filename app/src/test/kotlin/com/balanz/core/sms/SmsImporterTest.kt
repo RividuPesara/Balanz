@@ -127,4 +127,17 @@ class SmsImporterTest {
         assertEquals(1, r.failed)
         assertEquals(1, r.recorded)
     }
+
+    @Test fun aPhoneWithoutSentTimesDoesNotImportLiveMessagesAgain() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "487")
+        graph.rules.addPack(RulePacks.boc())
+        graph.pipeline.process(IncomingSms("BOC", card("100.00", "900.00"), sentAt = 100_000, receivedAt = 104_200))
+        graph.pipeline.process(IncomingSms("BOC", "Your e-statement is ready", sentAt = 200_000, receivedAt = 203_100))
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "900.00"), date = 104_200, dateSent = 0),
+            InboxSms("BOC", "Your e-statement is ready", date = 203_100, dateSent = 0),
+        )
+        val r = importer.import() as ImportResult.Done
+        assertEquals(0 to 2, r.recorded + r.unmatched to r.skipped)
+    }
 }

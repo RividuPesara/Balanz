@@ -32,9 +32,13 @@ class AccountRepo @Inject constructor(
         return dao.insert(clean.toEntity())
     }
 
-    suspend fun update(account: Account) = dao.update(account.toEntity())
+    suspend fun hasArchived(sender: String): Boolean = dao.hasArchived(sender)
+
+    // leaves the balance alone because a bank sms may have moved it while the form was open
+    suspend fun updateDetails(id: Long, name: String, iconKey: String?, sender: String?, suffix: String?) =
+        dao.updateDetails(id, name, iconKey, sender, suffix)
 
     suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
 
-    suspend fun updateBalance(id: Long, cents: Long, at: Long) = dao.updateBalance(id, cents, at)
+    suspend fun updateBalance(id: Long, cents: Long?, at: Long?) = dao.updateBalance(id, cents, at)
 }

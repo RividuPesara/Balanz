@@ -53,7 +53,7 @@ class DatabaseTest {
             .build()
 
         open().apply {
-            categoryDao().setBudget(categoryDao().findActive("Food", CategoryKind.EXPENSE)!!.id, 2_500_000)
+            categoryDao().setBudget(categoryDao().findActive("Food", CategoryKind.EXPENSE)!!.id, 2_500_000, at = 1)
             close()
         }
         open().apply {

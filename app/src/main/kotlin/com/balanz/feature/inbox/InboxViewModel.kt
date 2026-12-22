@@ -23,6 +23,7 @@ import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.sms.AutoFiler
 import com.balanz.core.sms.SmsPipeline
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -107,13 +109,12 @@ class InboxViewModel @Inject constructor(
         val byId = accountList.associateBy { it.id }
         val categoryById = (expense + income).associateBy { it.id }
         // a pending payment may pair with money that already arrived and was confirmed
-        val pairs = TransferMatcher.suggestAll((pending + recent).distinctBy { it.id })
+        val pairs = TransferMatcher.suggestAll((pending + recent).distinctBy { it.id }).flatMap { listOf(it.outflow.id to it, it.inflow.id to it) }.toMap()
         InboxState(
             loading = false,
             tab = t,
             pending = pending.map { txn ->
-                val pair = pairs.firstOrNull { it.outflow.id == txn.id || it.inflow.id == txn.id }
-                val hint = pair?.let { p ->
+                val hint = pairs[txn.id]?.let { p ->
                     val other = if (p.outflow.id == txn.id) p.inflow else p.outflow
                     byId[other.accountId]?.let { TransferHint(other, it.name, p.outflow.id, p.inflow.id) }
                 }
@@ -132,7 +133,7 @@ class InboxViewModel @Inject constructor(
             cycleStart = start,
             cycleStartMillis = start.atStartOfDay(zone).toInstant().toEpochMilli(),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 
     fun setTab(t: InboxTab) = tab.update { t }
 
@@ -183,7 +184,7 @@ class InboxViewModel @Inject constructor(
     }
 
     fun dismissUnmatched(id: Long) {
-        viewModelScope.launch { unmatchedRepo.delete(id) }
+        viewModelScope.launch { unmatchedRepo.dismiss(id) }
     }
 
     private companion object {

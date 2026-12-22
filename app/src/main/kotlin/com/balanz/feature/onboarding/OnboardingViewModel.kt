@@ -118,7 +118,8 @@ class OnboardingViewModel @Inject constructor(
                     balanceCents = d.balanceCents, balanceUpdatedAt = null,
                 ),
             )
-            _state.update { it.copy(accountSheet = null, packOffer = packs.offerFor(d.sender)) }
+            val offer = packs.accountSaved(d.sender)
+            _state.update { it.copy(accountSheet = null, packOffer = offer) }
         }
     }
 

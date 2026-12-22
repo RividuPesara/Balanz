@@ -23,7 +23,8 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class TypeRow(val type: MinedType, val selected: Boolean, val direction: Direction) {
-    val usable: Boolean get() = type.problem == null
+    val missingAmount: Boolean get() = direction != Direction.IGNORE && "{amount}" !in type.template
+    val usable: Boolean get() = type.problem == null && !missingAmount
 }
 
 data class AnalysisState(
@@ -66,7 +67,7 @@ class SenderAnalysisViewModel @Inject constructor(
                 loading = false,
                 read = messages.size,
                 covered = messages.size - loose.size,
-                rows = types.map { t -> TypeRow(t, t.problem == null, t.direction) },
+                rows = types.map { t -> TypeRow(t, t.problem == null && t.directionClear, t.direction) },
             )
         }
     }
@@ -74,7 +75,7 @@ class SenderAnalysisViewModel @Inject constructor(
     fun toggle(index: Int) = _state.update { s -> s.copy(rows = s.rows.mapIndexed { i, r -> if (i == index && r.usable) r.copy(selected = !r.selected) else r }) }
 
     fun setDirection(index: Int, direction: Direction) = _state.update { s ->
-        s.copy(rows = s.rows.mapIndexed { i, r -> if (i == index) r.copy(direction = direction) else r })
+        s.copy(rows = s.rows.mapIndexed { i, r -> if (i == index) r.copy(direction = direction, selected = r.selected || !r.type.directionClear) else r })
     }
 
     fun create() {

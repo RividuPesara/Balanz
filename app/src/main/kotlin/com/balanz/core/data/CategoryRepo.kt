@@ -26,14 +26,22 @@ class CategoryRepo @Inject constructor(
     suspend fun findActive(name: String, kind: CategoryKind): Category? = dao.findActive(name, kind)?.toModel()
 
     suspend fun add(category: Category): Long = db.withTransaction {
-        dao.insert(category.copy(id = 0, sortOrder = dao.nextSortOrder(category.kind)).toEntity())
+        dao.insert(category.copy(id = 0, sortOrder = dao.nextSortOrder(category.kind), budgetSetAt = category.monthlyBudgetCents?.let { clock.now() }).toEntity())
     }
 
-    suspend fun update(category: Category) = dao.update(category.toEntity())
+    suspend fun update(category: Category) = db.withTransaction {
+        val old = dao.getById(category.id)
+        val setAt = when {
+            category.monthlyBudgetCents == null -> null
+            old?.monthlyBudgetCents == null -> clock.now()
+            else -> old.budgetSetAt
+        }
+        dao.update(category.copy(budgetSetAt = setAt).toEntity())
+    }
 
     suspend fun setBudget(id: Long, cents: Long?) {
         require(cents == null || cents > 0) { "budget must be positive" }
-        dao.setBudget(id, cents)
+        dao.setBudget(id, cents, clock.now())
     }
 
     // a new round of suggestions replaces the old drafts
@@ -46,9 +54,9 @@ class CategoryRepo @Inject constructor(
 
     suspend fun clearSuggestions() = dao.clearSuggestions()
 
-    suspend fun acceptSuggestion(id: Long) = dao.acceptSuggestions(id)
+    suspend fun acceptSuggestion(id: Long) = dao.acceptSuggestions(id, clock.now())
 
-    suspend fun acceptAllSuggestions() = dao.acceptSuggestions(null)
+    suspend fun acceptAllSuggestions() = dao.acceptSuggestions(null, clock.now())
 
     suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
 
