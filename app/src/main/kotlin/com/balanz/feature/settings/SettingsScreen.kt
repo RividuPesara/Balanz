@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -41,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,10 +64,10 @@ import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
+import com.balanz.feature.settings.update.UpdateDialog
+import com.balanz.feature.settings.update.UpdateViewModel
+import com.balanz.feature.settings.update.WhatsNewDialog
 import java.time.LocalDate
-
-// opened in the browser because the app itself has no internet permission
-private const val RELEASES_URL = "https://github.com/RividuPesara/Balanz/releases/latest"
 
 @Composable
 fun SettingsRoute(
@@ -78,13 +78,13 @@ fun SettingsRoute(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onCategoryRules: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
+    updates: UpdateViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.current.collectAsStateWithLifecycle()
     val import by viewModel.import.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-    var noBrowser by remember { mutableStateOf(false) }
+    val update by updates.state.collectAsStateWithLifecycle()
+    var showNews by remember { mutableStateOf(false) }
     var askCycle by remember { mutableStateOf(false) }
     var askPeriod by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
@@ -105,19 +105,20 @@ fun SettingsRoute(
         onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
         onCategoryRules = onCategoryRules,
         onRollover = viewModel::setRollover,
-        version = version,
-        onUpdates = { noBrowser = runCatching { uriHandler.openUri(RELEASES_URL) }.isFailure },
+        version = updates.currentVersion,
+        onUpdates = updates::check,
+        onWhatsNew = { showNews = true },
     )
 
-    if (noBrowser) {
-        AlertDialog(
-            onDismissRequest = { noBrowser = false },
-            containerColor = Color.White,
-            title = { Text("No browser found") },
-            text = { Text("New versions are at $RELEASES_URL") },
-            confirmButton = { TextButton({ noBrowser = false }) { Text("OK") } },
-        )
-    }
+    UpdateDialog(
+        update,
+        updates.currentVersion,
+        onDownload = updates::download,
+        onInstall = { runCatching { context.startActivity(updates.installIntent()) }.onFailure { updates.installFailed() } },
+        onRetry = updates::check,
+        onDismiss = updates::dismiss,
+    )
+    if (showNews) WhatsNewDialog(updates.notes) { showNews = false }
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
     ImportDialog(import, viewModel::dismissImport)
@@ -172,6 +173,7 @@ fun SettingsScreen(
     onRollover: (Boolean) -> Unit = {},
     version: String = "",
     onUpdates: () -> Unit = {},
+    onWhatsNew: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -230,7 +232,10 @@ fun SettingsScreen(
             }
             SectionTitle("App")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                NavRow("Check for updates", "You have version $version. Opens GitHub in your browser", Icons.Outlined.SystemUpdate, onUpdates)
+                val checked = settings.lastUpdateCheckAt?.let { "Last checked ${DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString().lowercase()}" } ?: "Never checked"
+                NavRow("Check for updates", "Version $version. $checked", Icons.Outlined.SystemUpdate, onUpdates)
+                RowDivider()
+                NavRow("What's new", "Changes in this version", Icons.Outlined.NewReleases, onWhatsNew)
             }
         }
     }

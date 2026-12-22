@@ -18,6 +18,10 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
 
     suspend fun setLastImportAt(at: Long) = store.setLastImportAt(at)
 
+    suspend fun setLastUpdateCheckAt(at: Long) = store.setLastUpdateCheckAt(at)
+
+    suspend fun setSeenVersion(version: String) = store.setSeenVersion(version)
+
     suspend fun setTotalExcludedAccounts(ids: Set<Long>) = store.setTotalExcludedAccounts(ids)
 
     suspend fun ignoreSender(sender: String) = store.ignoreSender(sender)

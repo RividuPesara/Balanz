@@ -4,7 +4,7 @@
 
 <h1 align="center">Balanz</h1>
 
-<p align="center">An offline Android budget tracker that builds itself from the SMS alerts your bank already sends.</p>
+<p align="center">A private Android budget tracker that builds itself from the SMS alerts your bank already sends.</p>
 
 
 ## What it is
@@ -77,19 +77,21 @@ Balanz asks for permission to read and receive SMS, and to show notifications. O
 ./gradlew connectedDebugAndroidTest
 ```
 
-GitHub Actions runs both on every push (see `.github/workflows/build.yml`), along with a release build and a check that the APK requests no internet permission.
+GitHub Actions runs both on every pull request and on `main` (see `.github/workflows/build.yml`), along with a release build and a check that the APK asks for no new permissions.
 
 ## Updates
 
-Balanz has no internet access, so it cannot look for updates by itself. **Settings > Check for updates** opens the [releases page](https://github.com/RividuPesara/Balanz/releases/latest) in your browser, where you can download the newest APK and install it over the old one. To be told about new versions, add `https://github.com/RividuPesara/Balanz` to [Obtainium](https://github.com/ImranR98/Obtainium).
+**Settings > Check for updates** looks for a newer version, shows what's new, downloads it and opens Android's installer. Your data stays on the phone.
 
-Releases up to `v0.2.6` were each signed with a different key, so they have to be uninstalled once before moving to a newer one.
+This is the only time Balanz goes online. It never checks by itself, it only contacts GitHub, and it never sends your messages, payments or anything else about you. The code for it is in `core/update`. Before installing, Balanz checks that the file matches the fingerprint GitHub publishes and that it is signed with the same key as the app you have.
+
+Releases up to `v0.2.6` cannot update themselves. They were each signed with a different key, so they have to be uninstalled once before installing a newer one.
 
 ## Versions and releases
 
 The app version lives in `gradle.properties` as `appVersion` and follows `major.minor.patch`. The Android `versionCode` is worked out from it (`1.2.3` becomes `10203`), so each new version installs as an update.
 
-To publish a release, push a tag:
+To publish a release, put the new version and its changes in `app/src/main/assets/whats_new.txt`, one change per line. People see that list before they update and once afterwards. Then push a tag:
 
 ```bash
 git tag v0.2.0
