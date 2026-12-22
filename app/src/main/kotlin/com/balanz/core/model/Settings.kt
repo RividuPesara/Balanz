@@ -5,6 +5,8 @@ data class Settings(
     val blockKeywords: List<String> = DEFAULT_BLOCK_KEYWORDS,
     val onboardingDone: Boolean = false,
     val lastImportAt: Long? = null,
+    // where the last import began, 0 when it read everything
+    val importSince: Long? = null,
     val totalExcludedAccounts: Set<Long> = emptySet(),
     val ignoredSenders: Set<String> = emptySet(),
     val rollover: Boolean = false,

@@ -32,6 +32,7 @@ class SettingsScreenTest {
                     onImport = { opened += "import" },
                     version = "1.2.3",
                     onUpdates = { opened += "updates" },
+                    onReset = { opened += "reset" },
                 )
             }
         }
@@ -43,6 +44,17 @@ class SettingsScreenTest {
         compose.onNodeWithText("Re-import SMS").performScrollTo().performClick()
         compose.onNodeWithText("Version 1.2.3. Never checked").assertExists()
         compose.onNodeWithText("Check for updates").performScrollTo().performClick()
-        assertEquals(listOf("accounts", "blocklist", "import", "updates"), opened)
+        compose.onNodeWithText("Reset Balanz").performScrollTo().performClick()
+        assertEquals(listOf("accounts", "blocklist", "import", "updates", "reset"), opened)
+    }
+
+    @Test fun resetOnlyRunsAfterItIsConfirmed() {
+        var resets = 0
+        var cancels = 0
+        compose.setContent { BalanzTheme { ResetDialog({ resets++ }, { cancels++ }) } }
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(0 to 1, resets to cancels)
+        compose.onNodeWithText("Delete everything").performClick()
+        assertEquals(1, resets)
     }
 }

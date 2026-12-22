@@ -32,6 +32,8 @@ class TestGraph(dir: File) {
     val tags = com.balanz.core.data.TagRepo(db, clock)
     val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db), categoryRules)
 
+    fun reader(inbox: SmsInbox) = NewBankReader(SmsImporter(inbox, accounts, pipeline, settings, clock), scope)
+
     suspend fun addAccount(name: String, sender: String?, suffix: String? = null, balance: Long? = null): Long =
         accounts.add(Account(name = name, iconKey = null, sender = sender, accountSuffix = suffix, balanceCents = balance, balanceUpdatedAt = null))
 

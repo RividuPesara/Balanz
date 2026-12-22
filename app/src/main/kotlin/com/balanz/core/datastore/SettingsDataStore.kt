@@ -24,6 +24,7 @@ class SettingsDataStore @Inject constructor(
         val blockKeywords = stringPreferencesKey("blockKeywords")
         val onboardingDone = booleanPreferencesKey("onboardingDone")
         val lastImportAt = longPreferencesKey("lastImportAt")
+        val importSince = longPreferencesKey("importSince")
         val lastDbVersion = intPreferencesKey("lastDbVersion")
         val budgetAlertsSent = stringSetPreferencesKey("budgetAlertsSent")
         val totalExcludedAccounts = stringSetPreferencesKey("totalExcludedAccounts")
@@ -43,6 +44,7 @@ class SettingsDataStore @Inject constructor(
             blockKeywords = p[Keys.blockKeywords]?.let(::decode) ?: Settings.DEFAULT_BLOCK_KEYWORDS,
             onboardingDone = p[Keys.onboardingDone] ?: false,
             lastImportAt = p[Keys.lastImportAt],
+            importSince = p[Keys.importSince],
             totalExcludedAccounts = p[Keys.totalExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             ignoredSenders = p[Keys.ignoredSenders].orEmpty(),
             rollover = p[Keys.rollover] ?: false,
@@ -72,6 +74,10 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setLastImportAt(at: Long) {
         store.edit { it[Keys.lastImportAt] = at }
+    }
+
+    suspend fun setImportSince(at: Long) {
+        store.edit { it[Keys.importSince] = at }
     }
 
     suspend fun setLastUpdateCheckAt(at: Long) {

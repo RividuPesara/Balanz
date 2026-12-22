@@ -18,6 +18,8 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
 
     suspend fun setLastImportAt(at: Long) = store.setLastImportAt(at)
 
+    suspend fun setImportSince(at: Long) = store.setImportSince(at)
+
     suspend fun setLastUpdateCheckAt(at: Long) = store.setLastUpdateCheckAt(at)
 
     suspend fun setSeenVersion(version: String) = store.setSeenVersion(version)

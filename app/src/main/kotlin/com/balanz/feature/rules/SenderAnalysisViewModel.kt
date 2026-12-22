@@ -12,6 +12,7 @@ import com.balanz.core.rules.RuleResult
 import com.balanz.core.rules.RuleValidator
 import com.balanz.core.rules.TemplateCompiler
 import com.balanz.core.rules.TemplateMiner
+import com.balanz.core.sms.NewBankReader
 import com.balanz.core.sms.PastSms
 import com.balanz.core.sms.SmsPipeline
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,6 +59,7 @@ class SenderAnalysisViewModel @Inject constructor(
     private val rules: RuleRepo,
     private val past: PastSms,
     private val pipeline: SmsPipeline,
+    private val reader: NewBankReader,
 ) : ViewModel() {
 
     private var sender: String = saved.get<String>(SENDER_ARG).orEmpty()
@@ -123,6 +125,7 @@ class SenderAnalysisViewModel @Inject constructor(
             val ordered = chosen.sortedByDescending { TemplateCompiler.fixedCharCount(it.template) }
             rules.addAll(ordered.mapIndexed { i, r -> SmsRule(name = r.name.trim().ifEmpty { r.type.name }, sender = sender, template = r.template, direction = r.direction, priority = start + i) })
             val read = pipeline.reprocess(sender)
+            reader.read(sender)
             _state.update {
                 it.copy(
                     saving = false,

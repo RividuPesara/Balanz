@@ -1,5 +1,6 @@
 package com.balanz.feature.settings
 
+import android.app.ActivityManager
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Rule
@@ -85,6 +87,7 @@ fun SettingsRoute(
     val context = LocalContext.current
     val update by updates.state.collectAsStateWithLifecycle()
     var showNews by remember { mutableStateOf(false) }
+    var askReset by remember { mutableStateOf(false) }
     var askCycle by remember { mutableStateOf(false) }
     var askPeriod by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
@@ -108,6 +111,7 @@ fun SettingsRoute(
         version = updates.currentVersion,
         onUpdates = updates::check,
         onWhatsNew = { showNews = true },
+        onReset = { askReset = true },
     )
 
     UpdateDialog(
@@ -118,6 +122,13 @@ fun SettingsRoute(
         onRetry = updates::check,
         onDismiss = updates::dismiss,
     )
+    if (askReset) {
+        ResetDialog(
+            // android wipes the whole app and closes it, so nothing can be left behind
+            onReset = { context.getSystemService(ActivityManager::class.java).clearApplicationUserData() },
+            onDismiss = { askReset = false },
+        )
+    }
     if (showNews) WhatsNewDialog(updates.notes) { showNews = false }
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
@@ -174,6 +185,7 @@ fun SettingsScreen(
     version: String = "",
     onUpdates: () -> Unit = {},
     onWhatsNew: () -> Unit = {},
+    onReset: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -229,6 +241,8 @@ fun SettingsScreen(
             SectionTitle("Data")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {
                 NavRow("Export to CSV", "Every transaction as a spreadsheet file", Icons.Outlined.FileDownload, onExport)
+                RowDivider()
+                NavRow("Reset Balanz", "Delete everything and start again", Icons.Outlined.DeleteOutline, onReset)
             }
             SectionTitle("App")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {
@@ -239,6 +253,20 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+fun ResetDialog(onReset: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("Delete everything?") },
+        text = {
+            Text("All accounts, payments, budgets, goals and rules are deleted for good. Your SMS messages stay on your phone. Balanz closes, and the next time you open it you set it up again.")
+        },
+        confirmButton = { TextButton(onReset) { Text("Delete everything", color = Balanz.colors.expense) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

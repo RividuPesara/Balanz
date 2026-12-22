@@ -47,13 +47,14 @@ class AccountEditViewModelTest {
         graph.accounts,
         PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline),
         inbox,
+        graph.reader(inbox),
         graph.clock,
     )
 
     @Test fun newAccountFromTheInboxStartsWithSenderAndDigits() {
         val vm = AccountEditViewModel(
             SavedStateHandle(mapOf(AccountEditViewModel.SENDER_ARG to "HNB", AccountEditViewModel.SUFFIX_ARG to "4521")),
-            graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.clock,
+            graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox), graph.clock,
         )
         val d = vm.state.value.draft
         assertEquals(Triple("HNB", "HNB", "4521"), Triple(d.name, d.sender, d.suffix))
