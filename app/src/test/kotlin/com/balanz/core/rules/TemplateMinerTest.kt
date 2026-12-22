@@ -9,9 +9,9 @@ import org.junit.Test
 
 class TemplateMinerTest {
 
-    private fun pos(amount: String, bal: String) = "POS/ATM Transaction Rs $amount From A/C No XXXXXXXXXX487. Balance available Rs $bal - Thank you for banking with BOC"
-    private fun ceft(amount: String, bal: String) = "CEFT Transfer Debit Rs $amount From A/C No XXXXXXXXXX487. Balance available Rs $bal - Thank you for banking with BOC"
-    private fun credit(amount: String, bal: String) = "CEFT Transfer Credit Rs $amount To A/C No XXXXXXXXXX487. Balance available Rs $bal - Thank you for banking with BOC"
+    private fun pos(amount: String, bal: String) = "POS/ATM Transaction Rs $amount From A/C No XXXXXXXXXX345. Balance available Rs $bal - Thank you for banking with BOC"
+    private fun ceft(amount: String, bal: String) = "CEFT Transfer Debit Rs $amount From A/C No XXXXXXXXXX345. Balance available Rs $bal - Thank you for banking with BOC"
+    private fun credit(amount: String, bal: String) = "CEFT Transfer Credit Rs $amount To A/C No XXXXXXXXXX345. Balance available Rs $bal - Thank you for banking with BOC"
     private fun card(amount: String, shop: String, date: String) = "Your card ending 4521 was used for LKR $amount at $shop on $date. Avl Bal LKR 40,000.00"
 
     private fun engineFor(types: List<MinedType>) = RuleEngine(types.filter { it.problem == null }.mapIndexed { i, t -> SmsRule(name = t.name, sender = "BOC", template = t.template, direction = t.direction, priority = i) }, emptyList())
@@ -65,7 +65,7 @@ class TemplateMinerTest {
     }
 
     @Test fun declinedAndReminderMessagesAreDraftedAsIgnore() {
-        val declined = TemplateMiner.mine(listOf("Transaction of Rs 2,500.00 from A/C No XXXXXXXXXX487 was declined", "Transaction of Rs 90.00 from A/C No XXXXXXXXXX487 was declined"))
+        val declined = TemplateMiner.mine(listOf("Transaction of Rs 2,500.00 from A/C No XXXXXXXXXX345 was declined", "Transaction of Rs 90.00 from A/C No XXXXXXXXXX345 was declined"))
         assertEquals(Direction.IGNORE, declined.single().direction)
         val reminder = TemplateMiner.mine(listOf("Your bill of Rs 3,450.00 is due on 20/12/2026. Please pay to avoid disconnection"))
         assertEquals(Direction.IGNORE, reminder.single().direction)

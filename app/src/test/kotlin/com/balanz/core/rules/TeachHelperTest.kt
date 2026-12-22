@@ -54,8 +54,8 @@ class TeachHelperTest {
     }
 
     @Test fun suggestFindsLeadingDigitMask() {
-        val text = "Outward CEFTS of LKR 6,500.00 was performed on your account no 001XXXXXX132."
-        assertEquals(listOf("6,500.00", "001XXXXXX132"), TeachHelper.suggest(text).map { text.substring(it) })
+        val text = "Outward CEFTS of LKR 6,500.00 was performed on your account no 009XXXXXX678."
+        assertEquals(listOf("6,500.00", "009XXXXXX678"), TeachHelper.suggest(text).map { text.substring(it) })
     }
 
     @Test fun suggestSkipsPlainNumbers() {

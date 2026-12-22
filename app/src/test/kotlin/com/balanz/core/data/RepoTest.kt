@@ -49,10 +49,10 @@ class RepoTest {
         categories.findActive(name, kind)!!.id
 
     @Test fun addAccountCleansInputAndStampsBalance() = runTest {
-        val id = accounts.add(account("BOC Main", " BOC ", suffix = "XX487", balance = 245_724))
+        val id = accounts.add(account("BOC Main", " BOC ", suffix = "XX345", balance = 245_724))
         val saved = accounts.get(id)!!
         assertEquals("BOC", saved.sender)
-        assertEquals("487", saved.accountSuffix)
+        assertEquals("345", saved.accountSuffix)
         assertEquals(5_000L, saved.balanceUpdatedAt)
 
         val cash = accounts.get(accounts.add(account("Cash", "  ")))!!
@@ -61,9 +61,9 @@ class RepoTest {
     }
 
     @Test fun senderLookupIgnoresCaseAndArchived() = runTest {
-        accounts.add(account("BOC Main", "BOC", "487"))
+        accounts.add(account("BOC Main", "BOC", "345"))
         val old = accounts.add(account("BOC Old", "boc", "111"))
-        accounts.add(account("Dialog", "DF-Alert", "132"))
+        accounts.add(account("Dialog", "DF-Alert", "678"))
         accounts.setArchived(old, true)
 
         assertEquals(listOf("BOC Main"), accounts.forSender("Boc").map { it.name })

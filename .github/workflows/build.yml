@@ -32,6 +32,16 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: echo "VERSION_ARG=-PappVersion=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
+      - name: Load the release key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BALANZ_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BALANZ_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "BALANZ_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "BALANZ_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Unit tests and release build
         run: ./gradlew testDebugUnitTest assembleRelease $VERSION_ARG
 
@@ -41,14 +51,36 @@ jobs:
           git diff --exit-code -- app/schemas || \
             (echo "Room schema changed but the schema JSON is not committed" && exit 1)
 
-      - name: Check the APK has no INTERNET permission
+      - name: Check the APK asks for no new permissions
         run: |
           AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt
+          # internet and install packages are only used by check for updates
+          printf '%s\n' INTERNET REQUEST_INSTALL_PACKAGES RECEIVE_SMS READ_SMS POST_NOTIFICATIONS \
+            WAKE_LOCK ACCESS_NETWORK_STATE RECEIVE_BOOT_COMPLETED FOREGROUND_SERVICE \
+            DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | sort > allowed.txt
           for apk in app/build/outputs/apk/release/*.apk; do
-            if "$AAPT" dump permissions "$apk" | grep -q 'android.permission.INTERNET'; then
-              echo "INTERNET permission found in $apk" && exit 1
+            "$AAPT" dump permissions "$apk" | grep '^uses-permission' | grep -oE "[A-Z_]+'" | tr -d "'" | sort -u > asked.txt
+            if [ -n "$(comm -13 allowed.txt asked.txt)" ]; then
+              echo "New permissions in $apk" && comm -13 allowed.txt asked.txt && exit 1
             fi
           done
+
+      - name: Check the what's new text is for this version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          test "$(head -1 app/src/main/assets/whats_new.txt)" = "${GITHUB_REF_NAME#v}" || \
+            (echo "Update app/src/main/assets/whats_new.txt for $GITHUB_REF_NAME" && exit 1)
+
+      - name: Check the release is signed with the permanent key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          # android refuses an update signed with any other key
+          EXPECTED: ab7ed1283eb3ba7d20b159a47dbfc38be4691a9e508dd32d919d254d8a0b992b
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $EXPECTED" certs.txt || \
+            (echo "The APK is not signed with the release key" && exit 1)
 
       - name: Upload test reports
         if: failure()
@@ -95,6 +127,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: balanz-apk
@@ -105,7 +139,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv apk/*.apk "balanz-${GITHUB_REF_NAME}.apk"
+          tail -n +2 app/src/main/assets/whats_new.txt | sed '/^$/d; s/^/- /' > notes.md
           gh release create "$GITHUB_REF_NAME" "balanz-${GITHUB_REF_NAME}.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Balanz ${GITHUB_REF_NAME}" \
-            --generate-notes
+            --notes-file notes.md

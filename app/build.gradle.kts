@@ -29,10 +29,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // only release tags get the permanent key, other builds use the debug key and cannot update a released app
+    val releaseKeystore = providers.environmentVariable("BALANZ_KEYSTORE").orNull
+    if (releaseKeystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("BALANZ_KEYSTORE_PASSWORD").get()
+            keyAlias = "balanz"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
-            // the debug key makes the release apk installable without managing a keystore
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

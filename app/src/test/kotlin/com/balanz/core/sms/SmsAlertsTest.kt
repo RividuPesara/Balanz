@@ -58,7 +58,7 @@ class SmsAlertsTest {
     }
 
     @Test fun pendingExpenseAndInferredGapBothNotify() = runBlocking<Unit> {
-        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
         alerts.announce(
             ProcessResult.Recorded(
                 transaction = txn(1, TxnType.EXPENSE, boc, amount = 50000),
@@ -72,14 +72,14 @@ class SmsAlertsTest {
     }
 
     @Test fun autoConfirmedStaysQuiet() = runBlocking<Unit> {
-        val df = graph.addAccount("Dialog", "DF-Alert", "132")
+        val df = graph.addAccount("Dialog", "DF-Alert", "678")
         alerts.announce(ProcessResult.Recorded(txn(1, TxnType.INCOME, df, status = TxnStatus.CONFIRMED), null, null))
         assertTrue(posted().isEmpty())
     }
 
     @Test fun transferReplacesSeparatePrompts() = runBlocking<Unit> {
-        val df = graph.addAccount("Dialog", "DF-Alert", "132")
-        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val df = graph.addAccount("Dialog", "DF-Alert", "678")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
         val out = txn(1, TxnType.EXPENSE, df, amount = 650000)
         val inflow = txn(2, TxnType.INCOME, boc, amount = 650000)
         alerts.announce(ProcessResult.Recorded(inflow, null, TransferSuggestion(out, inflow)))
@@ -111,7 +111,7 @@ class SmsAlertsTest {
     }
 
     @Test fun expenseNotificationOffersThreeCategories() = runBlocking<Unit> {
-        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
         val expense = categories.observeActive(CategoryKind.EXPENSE).first()
         val food = expense.first { it.name == "Food" }
         repeat(2) {
@@ -132,7 +132,7 @@ class SmsAlertsTest {
     }
 
     @Test fun handledPaymentsLoseTheirNotification() = runBlocking<Unit> {
-        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
         listOf(1L, 2L).forEach { alerts.announce(ProcessResult.Recorded(txn(it, TxnType.EXPENSE, boc), null, null)) }
         alerts.announce(ProcessResult.Unmatched(1, "Sampath"))
         notifier.cancelHandled(setOf(2))

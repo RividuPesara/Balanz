@@ -33,6 +33,8 @@ class SettingsDataStore @Inject constructor(
         val budgetAccountsChosen = booleanPreferencesKey("budgetAccountsChosen")
         val dismissedRecurring = stringSetPreferencesKey("dismissedRecurring")
         val startingBalance = longPreferencesKey("startingBalance")
+        val lastUpdateCheckAt = longPreferencesKey("lastUpdateCheckAt")
+        val seenVersion = stringPreferencesKey("seenVersion")
     }
 
     val settings: Flow<Settings> = store.data.map { p ->
@@ -48,6 +50,8 @@ class SettingsDataStore @Inject constructor(
             budgetAccountsChosen = p[Keys.budgetAccountsChosen] ?: false,
             dismissedRecurring = p[Keys.dismissedRecurring].orEmpty(),
             startingBalanceCents = p[Keys.startingBalance],
+            lastUpdateCheckAt = p[Keys.lastUpdateCheckAt],
+            seenVersion = p[Keys.seenVersion],
         )
     }
 
@@ -68,6 +72,14 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setLastImportAt(at: Long) {
         store.edit { it[Keys.lastImportAt] = at }
+    }
+
+    suspend fun setLastUpdateCheckAt(at: Long) {
+        store.edit { it[Keys.lastUpdateCheckAt] = at }
+    }
+
+    suspend fun setSeenVersion(version: String) {
+        store.edit { it[Keys.seenVersion] = version }
     }
 
     suspend fun lastDbVersion(): Int? = store.data.first()[Keys.lastDbVersion]

@@ -14,6 +14,8 @@ data class Settings(
     val dismissedRecurring: Set<String> = emptySet(),
     // null means worked out from the account balances
     val startingBalanceCents: Long? = null,
+    val lastUpdateCheckAt: Long? = null,
+    val seenVersion: String? = null,
 ) {
     companion object {
         val DEFAULT_BLOCK_KEYWORDS = listOf("OTP", "PIN", "password", "verification code")

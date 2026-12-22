@@ -10,7 +10,7 @@ class BalanceReconcilerTest {
 
     private val acc = Account(
         id = 1, name = "BOC Main", iconKey = null, sender = "BOC",
-        accountSuffix = "487", balanceCents = 245724, balanceUpdatedAt = 0,
+        accountSuffix = "345", balanceCents = 245724, balanceUpdatedAt = 0,
     )
 
     @Test fun hiddenSalaryDetected() {

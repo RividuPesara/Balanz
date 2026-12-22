@@ -1,0 +1,8 @@
+0.3.0
+Update Balanz from Settings, without looking for the file yourself
+See what changed after every update
+A new logo
+Payments you delete stay deleted when you import your messages again
+Changing or deleting one side of a transfer now updates the other side
+Balances stay right when two bank messages arrive in the same second
+Every screen moves to the new month on time

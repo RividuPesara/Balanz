@@ -19,6 +19,7 @@ import com.balanz.core.notifications.OpenTarget
 import com.balanz.core.notifications.TxnNotifier
 import com.balanz.feature.onboarding.OnboardingRoute
 import com.balanz.feature.recovery.RecoveryRoute
+import com.balanz.feature.settings.update.WhatsNewDialog
 import com.balanz.navigation.BalanzMain
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -37,12 +38,16 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         setContent {
             val state by appViewModel.state.collectAsStateWithLifecycle()
+            val news by appViewModel.news.collectAsStateWithLifecycle()
             BalanzTheme {
                 when (val s = state) {
                     AppState.Loading -> GlowBackground {}
                     is AppState.Recovery -> RecoveryRoute(s.error)
                     AppState.Onboarding -> OnboardingRoute()
-                    AppState.Main -> BalanzMain(openTarget, onOpened = { openTarget = null })
+                    AppState.Main -> {
+                        BalanzMain(openTarget, onOpened = { openTarget = null })
+                        news?.let { WhatsNewDialog(it, appViewModel::newsSeen) }
+                    }
                 }
             }
         }

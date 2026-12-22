@@ -33,13 +33,13 @@ class RuleEditorViewModelTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val graph by lazy { TestGraph(tmp.root) }
-    private val sms = "Paid Rs 2,450.00 at KEELLS SUPER from AC XXXX487. Bal Rs 10,000.00"
+    private val sms = "Paid Rs 2,450.00 at KEELLS SUPER from AC XXXX345. Bal Rs 10,000.00"
 
     private val inbox = object : SmsInbox {
         override suspend fun senderCounts() = emptyList<SenderCount>()
         override suspend fun messagesFrom(senders: Collection<String>) = listOf(
             InboxSms("BANK", sms, 1, 1),
-            InboxSms("BANK", "Paid Rs 99.00 at CARGILLS from AC XXXX487. Bal Rs 9,901.00", 2, 2),
+            InboxSms("BANK", "Paid Rs 99.00 at CARGILLS from AC XXXX345. Bal Rs 9,901.00", 2, 2),
             InboxSms("BANK", "Your statement is ready", 3, 3),
         )
     }
@@ -70,7 +70,7 @@ class RuleEditorViewModelTest {
         vm.tapAt(offsetOf(vm, "SUPER"))
         assertEquals("KEELLS SUPER", vm.state.value.draft.let { it.text.substring(it.selection!!) })
         vm.assign("merchant")
-        vm.tapAt(offsetOf(vm, "XXXX487"))
+        vm.tapAt(offsetOf(vm, "XXXX345"))
         vm.assign("account")
         vm.tapAt(offsetOf(vm, "10,000.00"))
         vm.assign("balance")
@@ -115,7 +115,7 @@ class RuleEditorViewModelTest {
     }
 
     @Test fun savingOffersToCheckWaitingMessagesAndRecordsThem() = runBlocking<Unit> {
-        graph.addAccount("Main", "BANK", suffix = "487")
+        graph.addAccount("Main", "BANK", suffix = "345")
         graph.unmatched.insert(UnmatchedSms(sender = "BANK", body = sms, receivedAt = 10, sentAt = 10, smsHash = "h1"))
         val vm = vm(RuleEditorViewModel.SENDER_ARG to "BANK", RuleEditorViewModel.SAMPLE_ARG to sms)
         loaded(vm)

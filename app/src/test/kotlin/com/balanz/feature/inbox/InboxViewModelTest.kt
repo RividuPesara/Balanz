@@ -138,7 +138,7 @@ class InboxViewModelTest {
     }
 
     @Test fun newBankSendersAndChangedWordingAreGroupedOnTop() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
         val sms = { sender: String, body: String, at: Long -> runBlocking { graph.pipeline.process(com.balanz.core.sms.IncomingSms(sender, body, at, at)) } }
         sms("HNB", "Rs 2,500.00 debited from A/C XXXXXX4521. Avl Bal Rs 40,000.00", 10_000)
@@ -173,7 +173,7 @@ class InboxViewModelTest {
     }
 
     @Test fun aDismissedMessageStaysAway() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         val sms = com.balanz.core.sms.IncomingSms("BOC", "Your e-statement is ready", 10_000, 10_000)
         val r = graph.pipeline.process(sms) as com.balanz.core.sms.ProcessResult.Unmatched
         vm.dismissUnmatched(r.id)

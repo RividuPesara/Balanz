@@ -159,8 +159,8 @@ class BudgetViewModelTest {
 
     @Test fun firstSuggestAsksWhichAccountsThenSuggestsFromThoseOnly() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
-        val spending = graph.addAccount("BOC Main", "BOC", "487")
-        val savings = graph.addAccount("Savings", "DF-Alert", "132")
+        val spending = graph.addAccount("BOC Main", "BOC", "345")
+        val savings = graph.addAccount("Savings", "DF-Alert", "678")
         val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
         listOf(1L, 2L, 3L).forEach { back ->
             val day = LocalDate.of(2026, 3, 1).minusMonths(back).plusDays(4)
@@ -182,8 +182,8 @@ class BudgetViewModelTest {
 
     @Test fun leftOutAccountsAreNotInTheBudget() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
-        val spending = graph.addAccount("BOC Main", "BOC", "487")
-        val savings = graph.addAccount("Savings", "DF-Alert", "132")
+        val spending = graph.addAccount("BOC Main", "BOC", "345")
+        val savings = graph.addAccount("Savings", "DF-Alert", "678")
         val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
         categories.setBudget(food.id, 20_000_00)
         graph.settings.setBudgetAccounts(setOf(savings))

@@ -22,8 +22,10 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +64,9 @@ import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
+import com.balanz.feature.settings.update.UpdateDialog
+import com.balanz.feature.settings.update.UpdateViewModel
+import com.balanz.feature.settings.update.WhatsNewDialog
 import java.time.LocalDate
 
 @Composable
@@ -73,10 +78,13 @@ fun SettingsRoute(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onCategoryRules: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
+    updates: UpdateViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.current.collectAsStateWithLifecycle()
     val import by viewModel.import.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val update by updates.state.collectAsStateWithLifecycle()
+    var showNews by remember { mutableStateOf(false) }
     var askCycle by remember { mutableStateOf(false) }
     var askPeriod by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
@@ -97,7 +105,20 @@ fun SettingsRoute(
         onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
         onCategoryRules = onCategoryRules,
         onRollover = viewModel::setRollover,
+        version = updates.currentVersion,
+        onUpdates = updates::check,
+        onWhatsNew = { showNews = true },
     )
+
+    UpdateDialog(
+        update,
+        updates.currentVersion,
+        onDownload = updates::download,
+        onInstall = { runCatching { context.startActivity(updates.installIntent()) }.onFailure { updates.installFailed() } },
+        onRetry = updates::check,
+        onDismiss = updates::dismiss,
+    )
+    if (showNews) WhatsNewDialog(updates.notes) { showNews = false }
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
     ImportDialog(import, viewModel::dismissImport)
@@ -150,6 +171,9 @@ fun SettingsScreen(
     onExport: () -> Unit = {},
     onCategoryRules: () -> Unit = {},
     onRollover: (Boolean) -> Unit = {},
+    version: String = "",
+    onUpdates: () -> Unit = {},
+    onWhatsNew: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -205,6 +229,13 @@ fun SettingsScreen(
             SectionTitle("Data")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {
                 NavRow("Export to CSV", "Every transaction as a spreadsheet file", Icons.Outlined.FileDownload, onExport)
+            }
+            SectionTitle("App")
+            BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                val checked = settings.lastUpdateCheckAt?.let { "Last checked ${DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString().lowercase()}" } ?: "Never checked"
+                NavRow("Check for updates", "Version $version. $checked", Icons.Outlined.SystemUpdate, onUpdates)
+                RowDivider()
+                NavRow("What's new", "Changes in this version", Icons.Outlined.NewReleases, onWhatsNew)
             }
         }
     }
