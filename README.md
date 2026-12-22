@@ -55,7 +55,7 @@ cd balanz
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. You can also install it with `adb install app/build/outputs/apk/debug/app-debug.apk`.
 
-A release APK, signed with the debug key so it installs directly, is built with:
+A release APK is built with the command below. On your machine it is signed with the debug key, so it installs directly but cannot update a copy downloaded from the releases page.
 
 ```bash
 ./gradlew assembleRelease
@@ -79,6 +79,12 @@ Balanz asks for permission to read and receive SMS, and to show notifications. O
 
 GitHub Actions runs both on every push (see `.github/workflows/build.yml`), along with a release build and a check that the APK requests no internet permission.
 
+## Updates
+
+Balanz has no internet access, so it cannot look for updates by itself. **Settings > Check for updates** opens the [releases page](https://github.com/RividuPesara/Balanz/releases/latest) in your browser, where you can download the newest APK and install it over the old one. To be told about new versions, add `https://github.com/RividuPesara/Balanz` to [Obtainium](https://github.com/ImranR98/Obtainium).
+
+Releases up to `v0.2.6` were each signed with a different key, so they have to be uninstalled once before moving to a newer one.
+
 ## Versions and releases
 
 The app version lives in `gradle.properties` as `appVersion` and follows `major.minor.patch`. The Android `versionCode` is worked out from it (`1.2.3` becomes `10203`), so each new version installs as an update.
@@ -89,6 +95,8 @@ To publish a release, push a tag:
 git tag v0.2.0
 git push origin v0.2.0
 ```
+
+Release tags are signed with a permanent key kept in the `BALANZ_KEYSTORE_BASE64` and `BALANZ_KEYSTORE_PASSWORD` repository secrets, and the build stops if any other key was used.
 
 ## Project layout
 
@@ -107,3 +115,7 @@ app/src/main/kotlin/com/balanz/
 │   └── ui/              shared UI pieces
 └── feature/             one package per screen (home, inbox, budget, history, ...)
 ```
+
+## License
+
+Balanz is free software under the [GNU General Public License v3.0](LICENSE). The bundled Inter Tight font has its own licence in `app/src/main/assets/licenses`.

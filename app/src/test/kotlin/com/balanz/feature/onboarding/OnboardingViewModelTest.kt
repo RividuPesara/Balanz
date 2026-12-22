@@ -104,12 +104,12 @@ class OnboardingViewModelTest {
     }
 
     @Test fun importReportsTheResult() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
         inbox.messages = listOf(
             InboxSms(
                 "BOC",
-                "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX487. Balance available Rs 900.00 - Thank you for banking with BOC",
+                "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX345. Balance available Rs 900.00 - Thank you for banking with BOC",
                 date = 10_000, dateSent = 9_000,
             ),
         )

@@ -12,7 +12,7 @@ sealed interface RuleResult {
         val balanceCents: Long?,
         val accountDigits: String?,
         val merchant: String?,
-        // the digits after the mask, 001XXXXXX132 gives 132
+        // the digits after the mask, 009XXXXXX678 gives 678
         val accountTail: String? = accountDigits,
     ) : RuleResult
 

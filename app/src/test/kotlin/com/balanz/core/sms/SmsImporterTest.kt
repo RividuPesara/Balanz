@@ -39,10 +39,10 @@ class SmsImporterTest {
     @After fun tearDown() = graph.close()
 
     private fun card(amount: String, balance: String) =
-        "POS/ATM Transaction Rs $amount From A/C No XXXXXXXXXX487. Balance available Rs $balance - Thank you for banking with BOC"
+        "POS/ATM Transaction Rs $amount From A/C No XXXXXXXXXX345. Balance available Rs $balance - Thank you for banking with BOC"
 
     @Test fun importsOldestFirstSoBalancesEndCurrent() = runBlocking<Unit> {
-        val boc = graph.addAccount("BOC Main", "BOC", "487")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(RulePacks.boc())
         inbox.messages = listOf(
             InboxSms("BOC", card("100.00", "1,900.00"), date = 30_000, dateSent = 29_000),
@@ -59,7 +59,7 @@ class SmsImporterTest {
     }
 
     @Test fun periodLeavesOlderMessagesOut() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(RulePacks.boc())
         val zone = java.time.ZoneId.systemDefault()
         fun at(d: java.time.LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
@@ -79,7 +79,7 @@ class SmsImporterTest {
     }
 
     @Test fun aMessageThatLandedBeforeThePickedDateStaysOutWhateverItsSentTimeSays() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(RulePacks.boc())
         val zone = java.time.ZoneId.systemDefault()
         fun at(d: java.time.LocalDate) = d.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
@@ -97,7 +97,7 @@ class SmsImporterTest {
     }
 
     @Test fun rerunSkipsEverythingAlreadyStored() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(RulePacks.boc())
         inbox.messages = listOf(
             InboxSms("BOC", card("100.00", "2,000.00"), date = 20_000, dateSent = 19_000),
@@ -111,7 +111,7 @@ class SmsImporterTest {
     }
 
     @Test fun onlyAccountSendersAreRead() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.addAccount("Cash", null)
         inbox.messages = listOf(InboxSms("Mom", "call me", date = 1, dateSent = 1))
         importer.import()
@@ -120,14 +120,14 @@ class SmsImporterTest {
     }
 
     @Test fun missingPermissionIsReported() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         inbox.denied = true
         assertEquals(ImportResult.NoPermission, importer.import())
         assertNull(graph.settings.current().lastImportAt)
     }
 
     @Test fun progressAndLastImportTime() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         inbox.messages = listOf(InboxSms("BOC", "a statement", 1, 1), InboxSms("BOC", "another statement", 2, 2))
         graph.clock.time = 77_000
         val seen = mutableListOf<Pair<Int, Int>>()
@@ -138,7 +138,7 @@ class SmsImporterTest {
 
     // a rule that throws on one message must not stop the rest of the import
     @Test fun badMessageCountsAsFailedAndImportContinues() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.save(SmsRule(name = "huge", sender = "BOC", template = "Debit of Rs {amount} from your account", direction = Direction.OUT))
         inbox.messages = listOf(
             InboxSms("BOC", "Debit of Rs 99999999999999999999.00 from your account", 1, 1),
@@ -150,7 +150,7 @@ class SmsImporterTest {
     }
 
     @Test fun aPhoneWithoutSentTimesDoesNotImportLiveMessagesAgain() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(RulePacks.boc())
         graph.pipeline.process(IncomingSms("BOC", card("100.00", "900.00"), sentAt = 100_000, receivedAt = 104_200))
         graph.pipeline.process(IncomingSms("BOC", "Your e-statement is ready", sentAt = 200_000, receivedAt = 203_100))

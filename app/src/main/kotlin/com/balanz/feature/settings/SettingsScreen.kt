@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +66,9 @@ import com.balanz.core.ui.cycleDayHint
 import com.balanz.core.ui.rememberPermissionsLauncher
 import java.time.LocalDate
 
+// opened in the browser because the app itself has no internet permission
+private const val RELEASES_URL = "https://github.com/RividuPesara/Balanz/releases/latest"
+
 @Composable
 fun SettingsRoute(
     onAccounts: () -> Unit,
@@ -77,6 +82,9 @@ fun SettingsRoute(
     val settings by viewModel.current.collectAsStateWithLifecycle()
     val import by viewModel.import.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    var noBrowser by remember { mutableStateOf(false) }
     var askCycle by remember { mutableStateOf(false) }
     var askPeriod by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
@@ -97,7 +105,19 @@ fun SettingsRoute(
         onExport = { saver.launch("balanz-${LocalDate.now()}.csv") },
         onCategoryRules = onCategoryRules,
         onRollover = viewModel::setRollover,
+        version = version,
+        onUpdates = { noBrowser = runCatching { uriHandler.openUri(RELEASES_URL) }.isFailure },
     )
+
+    if (noBrowser) {
+        AlertDialog(
+            onDismissRequest = { noBrowser = false },
+            containerColor = Color.White,
+            title = { Text("No browser found") },
+            text = { Text("New versions are at $RELEASES_URL") },
+            confirmButton = { TextButton({ noBrowser = false }) { Text("OK") } },
+        )
+    }
 
     if (askCycle) CycleDayDialog(settings.cycleStartDay, { viewModel.setCycleDay(it); askCycle = false }, { askCycle = false })
     ImportDialog(import, viewModel::dismissImport)
@@ -150,6 +170,8 @@ fun SettingsScreen(
     onExport: () -> Unit = {},
     onCategoryRules: () -> Unit = {},
     onRollover: (Boolean) -> Unit = {},
+    version: String = "",
+    onUpdates: () -> Unit = {},
 ) {
     SheetScaffold(header = { BalanzTopBar("Settings") }) {
         Column(
@@ -205,6 +227,10 @@ fun SettingsScreen(
             SectionTitle("Data")
             BalanzCard(contentPadding = PaddingValues(0.dp)) {
                 NavRow("Export to CSV", "Every transaction as a spreadsheet file", Icons.Outlined.FileDownload, onExport)
+            }
+            SectionTitle("App")
+            BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                NavRow("Check for updates", "You have version $version. Opens GitHub in your browser", Icons.Outlined.SystemUpdate, onUpdates)
             }
         }
     }

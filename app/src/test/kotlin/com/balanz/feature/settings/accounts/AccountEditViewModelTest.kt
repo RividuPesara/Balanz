@@ -69,7 +69,7 @@ class AccountEditViewModelTest {
 
     @Test fun newBocAccountOffersThePackAndAcceptingAddsIt() = runBlocking<Unit> {
         val vm = vm()
-        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "487", balance = "12,500.50"))
+        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "345", balance = "12,500.50"))
         vm.save()
         val offer = withTimeout(5_000) { vm.state.first { it.packOffer != null } }.packOffer!!
         assertEquals("BOC", offer.sender)
@@ -78,7 +78,7 @@ class AccountEditViewModelTest {
         withTimeout(5_000) { vm.state.first { it.done } }
         val account = graph.accounts.observeAll().first().single()
         assertEquals(1_250_050L, account.balanceCents)
-        assertEquals("487", account.accountSuffix)
+        assertEquals("345", account.accountSuffix)
         assertTrue(graph.rules.forSender("BOC").isNotEmpty())
     }
 
@@ -103,7 +103,7 @@ class AccountEditViewModelTest {
     }
 
     @Test fun editingLoadsTheAccountAndStampsAChangedBalance() = runBlocking<Unit> {
-        val id = graph.addAccount("BOC Main", "BOC", "487", balance = 1_000_00)
+        val id = graph.addAccount("BOC Main", "BOC", "345", balance = 1_000_00)
         val vm = vm(id)
         val loaded = withTimeout(5_000) { vm.state.first { it.original != null } }
         assertEquals("1,000.00", loaded.draft.balance)
@@ -136,12 +136,12 @@ class AccountEditViewModelTest {
         assertEquals(SenderScan.NoPermission, withTimeout(5_000) { vm.state.first { it.scan != SenderScan.Loading } }.scan)
     }
 
-    private val waiting = "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX487. Balance available Rs 900.00 - Thank you for banking with BOC"
+    private val waiting = "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX345. Balance available Rs 900.00 - Thank you for banking with BOC"
 
     @Test fun acceptingThePackReadsWaitingMessages() = runBlocking<Unit> {
         graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", waiting, 1_000, 1_000))
         val vm = vm()
-        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "487"))
+        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "345"))
         vm.save()
         withTimeout(5_000) { vm.state.first { it.packOffer != null } }
         vm.acceptPack()
@@ -153,7 +153,7 @@ class AccountEditViewModelTest {
         graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", waiting, 1_000, 1_000))
         graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
         val vm = vm()
-        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "487"))
+        vm.onChange(AccountDraft(name = "BOC Main", sender = "BOC", suffix = "345"))
         vm.save()
         withTimeout(5_000) { vm.state.first { it.done } }
         assertEquals(1, graph.transactions.all().size)

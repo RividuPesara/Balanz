@@ -15,8 +15,8 @@ class AccountDraftTest {
 
     @Test fun suffixMustBeThreeOrFourDigits() {
         assertFalse(AccountDraft(name = "A", suffix = "12").isValid)
-        assertTrue(AccountDraft(name = "A", suffix = "487").isValid)
-        assertTrue(AccountDraft(name = "A", suffix = "4870").isValid)
+        assertTrue(AccountDraft(name = "A", suffix = "345").isValid)
+        assertTrue(AccountDraft(name = "A", suffix = "3450").isValid)
     }
 
     @Test fun balanceIsOptionalButMustParse() {

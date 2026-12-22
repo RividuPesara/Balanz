@@ -26,8 +26,8 @@ class RuleTransferTest {
     @After fun tearDown() = graph.close()
 
     @Test fun importedRulesReadWaitingMessages() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
-        val body = "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX487. Balance available Rs 900.00 - Thank you for banking with BOC"
+        graph.addAccount("BOC Main", "BOC", "345")
+        val body = "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX345. Balance available Rs 900.00 - Thank you for banking with BOC"
         graph.pipeline.process(IncomingSms("BOC", body, 1_000, 1_000))
         val file = File(tmp.root, "rules.json").apply { writeText(RuleFile.encode(RulePacks.boc(), emptyMap())) }
         val transfer = RuleTransfer(ApplicationProvider.getApplicationContext(), graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline, Dispatchers.IO)

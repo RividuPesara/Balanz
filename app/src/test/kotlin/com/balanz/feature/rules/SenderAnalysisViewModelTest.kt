@@ -39,12 +39,12 @@ class SenderAnalysisViewModelTest {
 
     private fun vm() = SenderAnalysisViewModel(SavedStateHandle(mapOf(SenderAnalysisViewModel.SENDER_ARG to "BOC")), graph.rules, PastSms(inbox, graph.unmatched), graph.pipeline)
 
-    private fun debit(a: String, b: String) = "Loan installment of LKR $a recovered from your account no 001XXXXXX487 today. Account Balance - Rs. $b"
+    private fun debit(a: String, b: String) = "Loan installment of LKR $a recovered from your account no 009XXXXXX345 today. Account Balance - Rs. $b"
 
     @Test fun groupsWhatNoRuleReadsAndAddsRulesThatReadTheWaitingMessages() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.addPack(RulePacks.boc())
-        val pos = "POS/ATM Transaction Rs 10.00 From A/C No XXXXXXXXXX487. Balance available Rs 90.00 - Thank you for banking with BOC"
+        val pos = "POS/ATM Transaction Rs 10.00 From A/C No XXXXXXXXXX345. Balance available Rs 90.00 - Thank you for banking with BOC"
         graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", debit("1,000.00", "5,000.00"), 10_000, 10_000))
         graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", debit("2,000.00", "3,000.00"), 20_000, 20_000))
         messages = listOf(InboxSms("BOC", pos, 5_000, 5_000))
@@ -88,7 +88,7 @@ class SenderAnalysisViewModelTest {
     }
 
     @Test fun anEditedDraftIsCheckedAgainstItsMessagesAndSavedAsEdited() = runBlocking<Unit> {
-        graph.addAccount("BOC Main", "BOC", "487")
+        graph.addAccount("BOC Main", "BOC", "345")
         messages = listOf(
             InboxSms("BOC", debit("1,000.00", "5,000.00"), 10_000, 10_000),
             InboxSms("BOC", debit("2,000.00", "3,000.00"), 20_000, 20_000),

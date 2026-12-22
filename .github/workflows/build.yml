@@ -32,6 +32,16 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: echo "VERSION_ARG=-PappVersion=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
+      - name: Load the release key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BALANZ_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BALANZ_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "BALANZ_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "BALANZ_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Unit tests and release build
         run: ./gradlew testDebugUnitTest assembleRelease $VERSION_ARG
 
@@ -49,6 +59,17 @@ jobs:
               echo "INTERNET permission found in $apk" && exit 1
             fi
           done
+
+      - name: Check the release is signed with the permanent key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          # android refuses an update signed with any other key
+          EXPECTED: ab7ed1283eb3ba7d20b159a47dbfc38be4691a9e508dd32d919d254d8a0b992b
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $EXPECTED" certs.txt || \
+            (echo "The APK is not signed with the release key" && exit 1)
 
       - name: Upload test reports
         if: failure()

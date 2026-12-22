@@ -21,11 +21,11 @@ class RuleTesterTest {
         template = "Enjoy great offers with BOC cards{*}",
     )
 
-    private val pos = PastMessage("BOC", "POS/ATM Transaction Rs 500.00 From A/C No XXXXXXXXXX487. Balance available Rs 1,957.24 - Thank you")
-    private val ceft = PastMessage("BOC", "CEFT Transfer Debit Rs 2,000.00 From A/C No XXXXXXXXXX487. Balance available Rs 957.24")
+    private val pos = PastMessage("BOC", "POS/ATM Transaction Rs 500.00 From A/C No XXXXXXXXXX345. Balance available Rs 1,957.24 - Thank you")
+    private val ceft = PastMessage("BOC", "CEFT Transfer Debit Rs 2,000.00 From A/C No XXXXXXXXXX345. Balance available Rs 957.24")
     private val offer = PastMessage("BOC", "Enjoy great offers with BOC cards this weekend")
     private val otp = PastMessage("BOC", "Your OTP is 123456")
-    private val other = PastMessage("DF-Alert", "POS/ATM Transaction Rs 9.00 From A/C No XXXXXXXXXX487. Balance available Rs 1.00")
+    private val other = PastMessage("DF-Alert", "POS/ATM Transaction Rs 9.00 From A/C No XXXXXXXXXX345. Balance available Rs 1.00")
 
     @Test fun draftReportCountsOnlyItsSender() {
         val report = RuleTester.testDraft(card, emptyList(), listOf(pos, ceft, other))
@@ -34,7 +34,7 @@ class RuleTesterTest {
         val m = report.matches.single()
         assertEquals(500_00L, m.amountCents)
         assertEquals(1_957_24L, m.balanceCents)
-        assertEquals("487", m.accountDigits)
+        assertEquals("345", m.accountDigits)
         assertNull(m.merchant)
         assertEquals(0, report.conflicts)
     }

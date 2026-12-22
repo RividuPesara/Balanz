@@ -16,44 +16,44 @@ class RuleEngineTest {
     private fun match(sender: String, body: String) = engine.evaluate(sender, body) as RuleResult.Matched
 
     @Test fun bocCardAtm() {
-        val r = match("BOC", "POS/ATM Transaction Rs 216.48 From A/C No XXXXXXXXXX487. Balance available Rs 2457.24 - Thank you for banking with BOC")
+        val r = match("BOC", "POS/ATM Transaction Rs 216.48 From A/C No XXXXXXXXXX345. Balance available Rs 2457.24 - Thank you for banking with BOC")
         assertEquals("Card / ATM", r.rule.name)
         assertEquals(21648L, r.amountCents)
         assertEquals(245724L, r.balanceCents)
-        assertTrue(r.accountDigits!!.endsWith("487"))
+        assertTrue(r.accountDigits!!.endsWith("345"))
     }
 
     @Test fun bocCeftHitsCeftRuleNotGeneric() {
-        val r = match("BOC", "CEFT Transfer Debit Rs 6075.00 From A/C No XXXXXXXXXX487. Balance available Rs 2673.72 - Thank you for banking with BOC")
+        val r = match("BOC", "CEFT Transfer Debit Rs 6075.00 From A/C No XXXXXXXXXX345. Balance available Rs 2673.72 - Thank you for banking with BOC")
         assertEquals("CEFT debit", r.rule.name)
         assertTrue(r.rule.askTransfer)
     }
 
     // standing order has no rule of its own so priority 90 picks it up
     @Test fun bocUnknownDebitFallsToGeneric() {
-        val r = match("BOC", "Standing Order Debit Rs 1,500.00 From A/C No XXXXXXXXXX487. Balance available Rs 1,173.72 - Thank you for banking with BOC")
+        val r = match("BOC", "Standing Order Debit Rs 1,500.00 From A/C No XXXXXXXXXX345. Balance available Rs 1,173.72 - Thank you for banking with BOC")
         assertEquals("Other debit", r.rule.name)
         assertEquals(150000L, r.amountCents)
         assertEquals(117372L, r.balanceCents)
     }
 
     @Test fun dfOutwardWithComma() {
-        val r = match("DF-Alert", "Outward CEFTS of LKR 6,500.00 was performed on your account no 001XXXXXX132. Account Balance - Rs. 96,713.95")
+        val r = match("DF-Alert", "Outward CEFTS of LKR 6,500.00 was performed on your account no 009XXXXXX678. Account Balance - Rs. 96,713.95")
         assertEquals("CEFTS out", r.rule.name)
         assertEquals(650000L, r.amountCents)
         assertEquals(9671395L, r.balanceCents)
-        assertEquals("001132", r.accountDigits)
+        assertEquals("009678", r.accountDigits)
     }
 
     @Test fun dfInward() {
-        val r = match("DF-Alert", "Inward CEFTS of LKR 100,000.00 was performed on your account no 001XXXXXX132. Account Balance - Rs. 196,713.95")
+        val r = match("DF-Alert", "Inward CEFTS of LKR 100,000.00 was performed on your account no 009XXXXXX678. Account Balance - Rs. 196,713.95")
         assertEquals("CEFTS in", r.rule.name)
         assertEquals(Direction.IN, r.rule.direction)
         assertEquals(10000000L, r.amountCents)
     }
 
     @Test fun dfInterest() {
-        val r = match("DF-Alert", "Dear Customer, LKR 368.77 Savings Interest was credited to your savings account no 001XXXXXX132 - Dialog Finance. Account Balance - Rs. 93,213.95")
+        val r = match("DF-Alert", "Dear Customer, LKR 368.77 Savings Interest was credited to your savings account no 009XXXXXX678 - Dialog Finance. Account Balance - Rs. 93,213.95")
         assertEquals("Interest", r.rule.name)
         assertEquals(36877L, r.amountCents)
         assertEquals(9321395L, r.balanceCents)
@@ -79,17 +79,17 @@ class RuleEngineTest {
 
     // a valid card sms still gets dropped once it mentions a blocked word
     @Test fun blockRunsBeforeRules() {
-        val r = engine.evaluate("BOC", "POS/ATM Transaction Rs 216.48 From A/C No XXXXXXXXXX487. Balance available Rs 2457.24 - PIN reset done")
+        val r = engine.evaluate("BOC", "POS/ATM Transaction Rs 216.48 From A/C No XXXXXXXXXX345. Balance available Rs 2457.24 - PIN reset done")
         assertEquals(RuleResult.Blocked, r)
     }
 
     @Test fun whitespaceAndCaseAreTolerated() {
-        val r = match("boc", "pos/atm   transaction Rs 216.48\nFrom A/C No XXXXXXXXXX487.  Balance available Rs 2457.24")
+        val r = match("boc", "pos/atm   transaction Rs 216.48\nFrom A/C No XXXXXXXXXX345.  Balance available Rs 2457.24")
         assertEquals("Card / ATM", r.rule.name)
     }
 
     @Test fun otherSenderNeverMatches() {
-        val r = engine.evaluate("Sampath", "POS/ATM Transaction Rs 216.48 From A/C No XXXXXXXXXX487. Balance available Rs 2457.24")
+        val r = engine.evaluate("Sampath", "POS/ATM Transaction Rs 216.48 From A/C No XXXXXXXXXX345. Balance available Rs 2457.24")
         assertTrue(r is RuleResult.NoMatch)
     }
 
@@ -102,7 +102,7 @@ class RuleEngineTest {
         val rules = bocPack.map { if (it.name == "CEFT debit") it.copy(isEnabled = false) else it }
         val r = RuleEngine(rules, emptyList()).evaluate(
             "BOC",
-            "CEFT Transfer Debit Rs 6075.00 From A/C No XXXXXXXXXX487. Balance available Rs 2673.72",
+            "CEFT Transfer Debit Rs 6075.00 From A/C No XXXXXXXXXX345. Balance available Rs 2673.72",
         ) as RuleResult.Matched
         assertEquals("Other debit", r.rule.name)
     }

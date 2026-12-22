@@ -76,7 +76,7 @@ fun AccountForm(
         senderTrailing?.invoke()
         BalanzTextField(
             draft.suffix, { onChange(draft.copy(suffix = it.filter(Char::isDigit).take(4))) }, "Account number ending",
-            placeholder = "487",
+            placeholder = "345",
             keyboardType = KeyboardType.Number,
             isError = draft.suffixError != null,
             supporting = draft.suffixError ?: "Needed when one bank sends SMS for several accounts",
