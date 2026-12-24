@@ -79,4 +79,25 @@ class BudgetSnapshotsTest {
         val store = SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "opener.preferences_pb") })
         return DatabaseOpener({ graph.db }, store, scope, Dispatchers.IO).also { it.open() }
     }
+
+    @Test fun aLikelyTransferIsNotSpending() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        listOf(Triple(bank, TxnType.EXPENSE, 7_025_00L), Triple(savings, TxnType.INCOME, 7_000_00L), Triple(bank, TxnType.EXPENSE, 300_00L)).forEach { (account, type, cents) ->
+            graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 2))))
+        }
+        val snapshots = BudgetSnapshots(readyOpener(), graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock)
+        assertEquals(300_00L, withTimeout(5_000) { snapshots.current() }!!.spentCents)
+    }
+
+    @Test fun paymentsNotFiledYetAreMentionedNextToWhatIsLeft() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val categories = CategoryRepo(graph.db, graph.clock)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        categories.setBudget(food.id, 40_000_00)
+        graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 7_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 2))))
+        val s = withTimeout(5_000) { BudgetSnapshots(readyOpener(), graph.transactions, categories, graph.settings, graph.clock).current() }!!
+        assertEquals(40_000_00L to 7_000_00L, s.leftCents to s.unfiledCents)
+    }
 }

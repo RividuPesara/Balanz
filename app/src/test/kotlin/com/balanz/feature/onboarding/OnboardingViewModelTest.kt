@@ -123,4 +123,16 @@ class OnboardingViewModelTest {
         vm.finish()
         withTimeout(5_000) { graph.settings.settings.first { it.onboardingDone } }
     }
+
+    @Test fun setupKeepsOldPaymentsOutOfTheInboxUnlessAsked() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "345")
+        graph.rules.addPack(com.balanz.core.rules.RulePacks.boc())
+        graph.clock.time = 400L * 24 * 3_600_000
+        inbox.messages = listOf(InboxSms("BOC", "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX345. Balance available Rs 900.00 - Thank you for banking with BOC", date = 10_000, dateSent = 9_000))
+        vm.setImportPeriod(com.balanz.core.domain.ImportPeriod.ALL, null)
+        vm.runImport()
+        withTimeout(5_000) { vm.state.first { it.import is ImportState.Finished } }
+        assertEquals(1, graph.transactions.all().size)
+        assertEquals(0, graph.transactions.observePendingCount().first())
+    }
 }

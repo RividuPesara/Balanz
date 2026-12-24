@@ -8,6 +8,7 @@ import com.balanz.core.database.DatabaseOpener
 import com.balanz.core.domain.BudgetCalculator
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.model.TxnType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,7 @@ data class BudgetSnapshot(
     val ratio: Double = 0.0,
     val daysLeft: Int = 0,
     val spendableCents: Long? = leftCents,
+    val unfiledCents: Long = 0,
 ) {
     // what can still be spent each day so the budget lasts the cycle
     val perDayCents: Long? get() = spendableCents?.takeIf { it > 0 && daysLeft > 0 }?.let { it / daysLeft }
@@ -68,7 +70,8 @@ class BudgetSnapshots @Inject constructor(
                 val now = txns.filter { it.occurredAt >= start }
                 val summary = BudgetCalculator.summarise(cats, now, txns.filter { it.occurredAt < start }.takeIf { rollover }, start)
                 val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
-                BudgetSnapshot.of(summary, now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents }, c.endExclusive, today)
+                BudgetSnapshot.of(summary, MoneyTotals.of(now).outCents, c.endExclusive, today)
+                    .copy(unfiledCents = now.filter { it.type == TxnType.EXPENSE && it.categoryId == null }.sumOf { it.amountCents })
             }
         }
     }

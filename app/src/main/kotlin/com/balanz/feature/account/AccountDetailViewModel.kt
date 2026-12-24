@@ -9,10 +9,10 @@ import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.Transaction
-import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,16 +52,18 @@ class AccountDetailViewModel @Inject constructor(
         accounts.observeAll().map { list -> list.firstOrNull { it.id == accountId } },
         transactions.observeForAccount(accountId),
         categories.observeAll(),
-        settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { CycleCalculator(it, zone).cycles(clock::now) },
-    ) { account, txns, cats, cycle ->
-        val inCycle = txns.filter { it.occurredAt >= cycle.startMillis(zone) && it.occurredAt < cycle.endMillis(zone) }
+        settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { CycleCalculator(it, zone).cycles(clock::now) }
+            // every account is needed here, a transfer only shows when both of its sides do
+            .flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)) },
+    ) { account, txns, cats, inCycle ->
+        val totals = MoneyTotals.of(MoneyTotals.countable(inCycle).filter { it.accountId == accountId })
         AccountDetailState(
             loading = false,
             account = account,
             transactions = txns,
             categories = cats.associateBy { it.id },
-            inThisCycle = inCycle.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
-            outThisCycle = inCycle.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
+            inThisCycle = totals.inCents,
+            outThisCycle = totals.outCents,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDetailState())
 

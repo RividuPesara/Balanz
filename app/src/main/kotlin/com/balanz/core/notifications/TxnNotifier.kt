@@ -18,6 +18,8 @@ import javax.inject.Singleton
 
 enum class OpenTarget { INBOX, UNMATCHED, BUDGET }
 
+data class OpenRequest(val target: OpenTarget, val id: Long)
+
 data class QuickAction(val label: String, val categoryId: Long)
 
 @Singleton
@@ -27,7 +29,7 @@ class TxnNotifier @Inject constructor(
     companion object {
         const val EXTRA_OPEN = "com.balanz.extra.OPEN"
         const val EXTRA_ID = "com.balanz.extra.ID"
-        private val PAYMENT_TAGS = setOf(AlertChannel.EXPENSE.id, AlertChannel.INCOME.id, AlertChannel.UNKNOWN.id)
+        private val PAYMENT_TAGS = setOf(AlertChannel.EXPENSE.id, AlertChannel.INCOME.id, AlertChannel.UNKNOWN.id, AlertChannel.TRANSFER.id)
     }
 
     private val manager = NotificationManagerCompat.from(context)
@@ -63,6 +65,8 @@ class TxnNotifier @Inject constructor(
             // permission revoked between the check and the post
         }
     }
+
+    fun cancelPayments(ids: List<Long>) = PAYMENT_TAGS.forEach { tag -> ids.forEach { manager.cancel(tag, it.toInt()) } }
 
     // only payment tags, other notifications use ids from different tables
     fun cancelHandled(pendingIds: Set<Long>) {

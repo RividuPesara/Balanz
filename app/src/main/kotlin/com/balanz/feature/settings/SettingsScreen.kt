@@ -56,12 +56,14 @@ import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatTile
 import com.balanz.core.designsystem.component.ToggleRow
+import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.domain.ImportPeriod
 import com.balanz.core.model.Settings
 import com.balanz.core.ui.BalanzPermissions
 import com.balanz.core.ui.DayOfMonthPicker
 import com.balanz.core.ui.ImportPeriodPicker
+import com.balanz.core.ui.ReviewThisMonthRow
 import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.cycleDayHint
@@ -92,7 +94,8 @@ fun SettingsRoute(
     var askPeriod by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(ImportPeriod.DEFAULT) }
     var from by rememberSaveable { mutableStateOf<LocalDate?>(null) }
-    val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport(period, from) }
+    var reviewOlder by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberPermissionsLauncher { granted -> if (granted.values.all { it }) viewModel.runImport(period, from, reviewOlder) }
     val exportMessage by viewModel.exportMessage.collectAsStateWithLifecycle()
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(viewModel::exportCsv) }
 
@@ -147,12 +150,13 @@ fun SettingsRoute(
                     )
                     Spacer(Modifier.height(14.dp))
                     ImportPeriodPicker(period, from, settings.cycleStartDay, { p, d -> period = p; from = d })
+                    ReviewThisMonthRow(period, reviewOlder, { reviewOlder = it }, Modifier.padding(top = 14.dp).bleed(14.dp))
                 }
             },
             confirmButton = {
                 TextButton({
                     askPeriod = false
-                    if (BalanzPermissions.canReadSms(context)) viewModel.runImport(period, from) else launcher.launch(BalanzPermissions.sms.toTypedArray())
+                    if (BalanzPermissions.canReadSms(context)) viewModel.runImport(period, from, reviewOlder) else launcher.launch(BalanzPermissions.sms.toTypedArray())
                 }) { Text("Import") }
             },
             dismissButton = { TextButton({ askPeriod = false }) { Text("Cancel") } },
@@ -226,7 +230,7 @@ fun SettingsScreen(
                     "Carry over leftover budget",
                     settings.rollover,
                     onRollover,
-                    subtitle = "What a budget didn't use last month is added to this one, up to one extra month's worth",
+                    subtitle = "Unused budget moves to the next month, up to one month's worth",
                 )
             }
             SectionTitle("SMS")

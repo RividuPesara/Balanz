@@ -45,7 +45,7 @@ private fun DrawScope.iridescentEdges(c: BalanzColors) {
 fun GlowBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val c = Balanz.colors
     Box(
-        modifier.fillMaxSize().background(c.background).drawBehind { iridescentEdges(c) },
+        modifier.fillMaxSize().background(c.background).drawBehind { iridescentEdges(c) }.sideInsetsPadding(),
         content = content,
     )
 }
@@ -65,7 +65,8 @@ fun AuroraBackground(modifier: Modifier = Modifier, content: @Composable BoxScop
                 blob(c.auroraBlue, 0.75f, 0.92f, 0.9f)
                 blob(c.auroraDeep.copy(alpha = 0.9f), 0.1f, 1.02f, 0.7f)
                 blob(c.auroraLilac.copy(alpha = 0.8f), 0.45f, 1.05f, 0.45f)
-            },
+            }
+            .sideInsetsPadding(),
         content = content,
     )
 }

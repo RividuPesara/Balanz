@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -47,6 +49,7 @@ import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.EmptyState
+import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.SoftChip
@@ -98,6 +101,7 @@ class AnalysisActions(
 
 @Composable
 fun SenderAnalysisScreen(state: AnalysisState, actions: AnalysisActions, setup: Boolean = false) {
+    var showOthers by rememberSaveable { mutableStateOf(false) }
     SheetScaffold(
         header = {
             BalanzTopBar(
@@ -113,7 +117,8 @@ fun SenderAnalysisScreen(state: AnalysisState, actions: AnalysisActions, setup: 
                     Text(
                         when {
                             state.loading -> "Reading your messages…"
-                            setup -> "We found ${state.rows.size} kinds of message from ${state.sender}. Tick the ones Balanz should read and fix anything that looks wrong. You can change them later in Rules."
+                            setup && state.payments.isEmpty() -> "Balanz can already read the payments from ${state.sender}. Its other messages are listed below."
+                            setup -> "We found ${state.payments.size} more ${if (state.payments.size == 1) "kind" else "kinds"} of payment message from ${state.sender}. Tick the ones Balanz should read and fix anything that looks wrong. You can change them later in Rules."
                             state.rows.isEmpty() -> "Read ${state.read} messages. Your rules already cover all of them."
                             else -> "Read ${state.read} messages. ${state.covered} already fit your rules. The rest look like ${state.rows.size} kinds of message. Values that change, like amounts and dates, are left open."
                         },
@@ -125,8 +130,13 @@ fun SenderAnalysisScreen(state: AnalysisState, actions: AnalysisActions, setup: 
                 if (!state.loading && state.rows.isEmpty()) {
                     item { EmptyState("Nothing new to learn", "Every message from ${state.sender} is already read by a rule.", icon = Icons.Outlined.AutoAwesome) }
                 }
-                itemsIndexed(state.rows, key = { i, r -> "$i${r.type.template}" }) { i, row ->
-                    TypeCard(row, { actions.toggle(i) }, { actions.direction(i, it) }, actions.teach, { actions.rename(i, it) }, { actions.editTemplate(i, it) }, { actions.resetTemplate(i) })
+                val card: @Composable (Int) -> Unit = { i ->
+                    TypeCard(state.rows[i], { actions.toggle(i) }, { actions.direction(i, it) }, actions.teach, { actions.rename(i, it) }, { actions.editTemplate(i, it) }, { actions.resetTemplate(i) })
+                }
+                items(state.payments, key = { it }) { card(it) }
+                if (state.others.isNotEmpty()) {
+                    item(key = "others") { OthersRow(state.others.size, showOthers) { showOthers = !showOthers } }
+                    if (showOthers) items(state.others, key = { it }) { card(it) }
                 }
             }
             if (state.rows.any { it.usable }) {
@@ -142,10 +152,26 @@ fun SenderAnalysisScreen(state: AnalysisState, actions: AnalysisActions, setup: 
     }
 }
 
-private fun MinedType.Problem.message(): String = when (this) {
-    MinedType.Problem.MANY_AMOUNTS -> "Has more than one amount, so it's safer to teach it by hand."
-    MinedType.Problem.UNSAFE -> "The wording changes too much to read safely. Teach it by hand."
-    MinedType.Problem.OVERLAPS -> "Would also read another kind of message. Teach it by hand."
+// setup has no teach screen yet, so there it points to where one can be found later
+private fun MinedType.Problem.message(canTeach: Boolean): String {
+    val how = if (canTeach) "Teach it by hand." else "You can teach it later from the inbox."
+    return when (this) {
+        MinedType.Problem.MANY_AMOUNTS -> "Has more than one amount, so Balanz can't tell which to use. $how"
+        MinedType.Problem.UNSAFE -> "The wording changes too much to read safely. $how"
+        MinedType.Problem.OVERLAPS -> "Would also read another kind of message. $how"
+    }
+}
+
+@Composable
+private fun OthersRow(count: Int, showing: Boolean, onToggle: () -> Unit) {
+    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+        ListRow(
+            if (count == 1) "1 kind that isn't a payment" else "$count kinds that aren't payments",
+            subtitle = "Adverts and notices. The ticked ones are ignored from now on",
+            trailing = { Icon(if (showing) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (showing) "Hide" else "Show", tint = Balanz.colors.inkSecondary) },
+            onClick = onToggle,
+        )
+    }
 }
 
 @Composable
@@ -217,7 +243,7 @@ private fun TypeCard(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.WarningAmber, null, tint = Balanz.colors.warning, modifier = Modifier.padding(end = 6.dp))
-                    Text(problem.message(), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.inkSecondary, modifier = Modifier.weight(1f))
+                    Text(problem.message(onTeach != null), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.inkSecondary, modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
                 onTeach?.let { teach -> SoftChip("Teach by hand", { teach(t.sample) }, icon = Icons.Rounded.School, selected = true) }

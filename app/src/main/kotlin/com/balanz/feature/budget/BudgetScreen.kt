@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.balanz.core.common.amountProblem
 import com.balanz.core.common.formatMoney
 import com.balanz.core.designsystem.component.BalanzCard
 import com.balanz.core.designsystem.component.BalanzTextField
@@ -74,6 +75,8 @@ import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
 import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
+import com.balanz.core.ui.cycleLabel
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -130,7 +133,7 @@ fun BudgetRoute(
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,
                     isError = e.showError,
-                    supporting = if (e.showError) "Enter an amount above zero" else null,
+                    supporting = if (e.showError) amountProblem(e.text) else null,
                 )
             },
             confirmButton = { TextButton(viewModel::saveEdit) { Text("Save") } },
@@ -160,8 +163,6 @@ class BudgetActions(
     val chooseAccounts: () -> Unit = {},
 )
 
-private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
-
 private val budgetTabs = listOf("Budgets", "Where it went")
 
 @Composable
@@ -178,8 +179,8 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                     Spacer(Modifier.height(8.dp))
                     BalanzCard(contentPadding = PaddingValues(0.dp)) {
                         ListRow(
-                            "${state.uncategorisedCount} ${if (state.uncategorisedCount == 1) "payment" else "payments"} without a category",
-                            subtitle = "Not counted in any budget yet",
+                            "${state.uncategorisedCount} not filed yet",
+                            subtitle = "Pick categories to count them in a budget",
                             leading = { IconBadge(Icons.Outlined.Inbox, tint = Balanz.colors.warning, container = Balanz.colors.warning.copy(alpha = 0.12f)) },
                             trailing = { MoneyText(state.uncategorisedCents, MaterialTheme.typography.titleSmall, prefix = "") },
                             onClick = actions.inbox,
@@ -287,7 +288,7 @@ private fun CycleRow(state: BudgetState, actions: BudgetActions) {
         CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous cycle", actions.previous)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                state.cycle?.let { it.start.format(cycleDay) + " to " + it.endExclusive.minusDays(1).format(cycleDay) }.orEmpty(),
+                state.cycle?.let { cycleLabel(it, LocalDate.now()) }.orEmpty(),
                 style = MaterialTheme.typography.titleMedium,
                 color = Balanz.colors.ink,
             )
@@ -309,8 +310,8 @@ private fun SummaryCard(state: BudgetState, onSuggest: () -> Unit, onAccounts: (
     Spacer(Modifier.height(12.dp))
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         if (left == null) {
-            Text("Spent this month", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
-            MoneyText(state.noBudgetSpentCents, MaterialTheme.typography.displaySmall)
+            Text(if (state.isCurrent) "Spent this month" else "Spent that month", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+            MoneyText(state.spentCents, MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(6.dp))
             Text(
                 "Balanz can suggest a budget for each category from your income and what you usually spend.",
@@ -441,7 +442,9 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
     val income = state.incomeCents
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         Text(
-            if (income != null) {
+            if (state.incomeUnclear) {
+                "Drafts from what you usually spend. ${formatMoney(state.unexplainedInCents)} came in lately without an explanation, so your income isn't clear yet. File it in the inbox and suggest again to have savings worked in."
+            } else if (income != null) {
                 "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
             } else {
                 "Drafts from what you usually spend. Nothing counts until you accept it."
@@ -450,6 +453,7 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
             color = Balanz.colors.muted,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
         )
+        if (state.incomeUnclear) TextButton(actions.inbox, Modifier.padding(start = 4.dp)) { Text("Open the inbox", style = MaterialTheme.typography.labelLarge) }
         state.suggestions.forEach { c ->
             val tint = parseHex(c.colorHex)
             val current = c.monthlyBudgetCents
@@ -682,7 +686,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(t.start.format(savedMonth), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
-                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 }
                 Text(
                     (if (t.savedCents < 0) "-" else "+") + formatMoney(kotlin.math.abs(t.savedCents)),

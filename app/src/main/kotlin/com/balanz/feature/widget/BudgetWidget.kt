@@ -3,6 +3,8 @@ package com.balanz.feature.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +35,7 @@ import com.balanz.core.notifications.TxnNotifier
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.flow.emptyFlow
 import dagger.hilt.components.SingletonComponent
 
 @EntryPoint
@@ -58,11 +61,17 @@ private val track = color(0xFFF5F6F7)
 class BudgetWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java).snapshots().current()
+        val snapshots = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java).snapshots()
+        val first = snapshots.current()
+        // an update that lands while the widget is still drawing does not run this again, so the content follows the budget itself
+        val live = if (first == null) emptyFlow() else snapshots.observe()
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(TxnNotifier.EXTRA_OPEN, OpenTarget.BUDGET.name)
-        provideContent { Content(snapshot, open) }
+        provideContent {
+            val snapshot by live.collectAsState(first)
+            Content(snapshot, open)
+        }
     }
 
     @Composable
@@ -107,6 +116,9 @@ class BudgetWidget : GlanceAppWidget() {
                 style = TextStyle(color = muted, fontSize = 13.sp),
                 maxLines = 1,
             )
+            if (left != null && s.unfiledCents > 0) {
+                Text("${formatMoney(s.unfiledCents)} not filed yet", style = TextStyle(color = amber, fontSize = 13.sp), maxLines = 1)
+            }
         }
     }
 }

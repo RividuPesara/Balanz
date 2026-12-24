@@ -116,4 +116,18 @@ class SenderAnalysisViewModelTest {
         assertEquals(fixed.template, saved.template)
         assertTrue(row.template != saved.template)
     }
+
+    @Test fun advertsAreKeptApartFromPayments() = runBlocking<Unit> {
+        val vm = analysed(
+            "Your e-statement for November is ready to view online",
+            debit("1,000.00", "5,000.00"),
+            "Dear customer visit our new branch in Kandy this weekend",
+        )
+        val s = vm.state.value
+        assertEquals(listOf(Direction.OUT), s.payments.map { s.rows[it].direction })
+        assertEquals(2, s.others.size)
+        // changing one does not make it jump out from under the finger
+        vm.setDirection(s.others.first(), Direction.OUT)
+        assertEquals(s.others, vm.state.value.others)
+    }
 }

@@ -44,9 +44,10 @@ import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.TotalsNotes
 import com.balanz.core.ui.TransactionRow
+import com.balanz.core.ui.cycleLabel
 import com.balanz.core.ui.dayHeading
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun HistoryRoute(bottomPadding: Dp, onOpen: (Long) -> Unit, onAdd: () -> Unit, viewModel: HistoryViewModel = hiltViewModel()) {
@@ -68,8 +69,6 @@ class HistoryActions(
     val tag: (Long?) -> Unit = {},
 )
 
-private val cycleDay = DateTimeFormatter.ofPattern("d MMM")
-
 private val typeLabels = mapOf(TypeFilter.ALL to "All", TypeFilter.OUT to "Money out", TypeFilter.IN to "Money in", TypeFilter.TRANSFER to "Transfers")
 
 @Composable
@@ -85,7 +84,7 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         val c = state.cycle
                         Text(
-                            c?.let { it.start.format(cycleDay) + " to " + it.endExclusive.minusDays(1).format(cycleDay) }.orEmpty(),
+                            c?.let { cycleLabel(it, state.today) }.orEmpty(),
                             style = MaterialTheme.typography.titleMedium,
                             color = Balanz.colors.ink,
                         )
@@ -99,6 +98,16 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
                 Row(Modifier.padding(top = 12.dp, start = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill(formatMoney(state.inCents), Balanz.colors.income, icon = Icons.AutoMirrored.Rounded.TrendingUp)
                     StatusPill("-" + formatMoney(state.outCents), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
+                }
+            }
+            if (state.unexplainedInCents > 0 || state.unexplainedOutCents > 0 || state.likelyTransfers > 0) {
+                item(key = "notes") {
+                    TotalsNotes(
+                        state.unexplainedInCents, state.unexplainedOutCents, state.likelyTransfers,
+                        Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                        onUnexplainedIn = { actions.type(TypeFilter.IN) },
+                        onUnexplainedOut = { actions.type(TypeFilter.OUT) },
+                    )
                 }
             }
             item(key = "filters") { Filters(state, actions) }

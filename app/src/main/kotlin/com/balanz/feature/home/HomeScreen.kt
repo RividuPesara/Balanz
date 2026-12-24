@@ -2,6 +2,7 @@ package com.balanz.feature.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.common.formatMoney
@@ -63,6 +65,7 @@ import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.model.Account
 import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
+import com.balanz.core.ui.TotalsNotes
 import com.balanz.core.ui.TransactionRow
 import com.balanz.core.ui.accountSubtitle
 import java.time.LocalTime
@@ -121,7 +124,7 @@ fun HomeScreen(
             BalanceCard(state, shown, { shown = !shown }, { choosing = true })
 
             SectionTitle("This month")
-            CycleCard(state, onBudget, onStarting)
+            CycleCard(state, onBudget, onInbox, onStarting)
 
             SectionTitle("Accounts")
             if (state.accounts.isEmpty() && !state.loading) {
@@ -193,7 +196,7 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
 }
 
 @Composable
-private fun CycleCard(state: HomeState, onBudget: () -> Unit, onStarting: (Long?) -> Unit) {
+private fun CycleCard(state: HomeState, onBudget: () -> Unit, onInbox: () -> Unit, onStarting: (Long?) -> Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
     if (editing) StartingBalanceDialog(state, { onStarting(it); editing = false }, { editing = false })
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
@@ -210,6 +213,12 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit, onStarting: (Long?
                 modifier = Modifier.padding(top = 6.dp).clickable { editing = true },
             )
         }
+        TotalsNotes(
+            state.unexplainedInCents, state.unexplainedOutCents, state.likelyTransfers,
+            Modifier.padding(top = 6.dp),
+            toReview = state.reviewCount,
+            onReview = onInbox,
+        )
         val pace = state.pace
         val cycle = state.cycle
         if (pace != null && cycle != null) {
@@ -218,7 +227,7 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit, onStarting: (Long?
                 PaceLevel.SLIGHTLY_AHEAD -> Balanz.colors.warning
                 else -> Balanz.colors.primary
             }
-            val said = versusText(pace, state.spentCents)
+            val said = versusText(pace, state.spentCents, state.unfiledCents)
             Spacer(Modifier.height(18.dp))
             Text("Spending so far", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
             Text(said, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
@@ -290,7 +299,11 @@ private fun StartingBalanceDialog(state: HomeState, onSave: (Long?) -> Unit, onD
     )
 }
 
-private fun versusText(pace: SpendPace, spentCents: Long): String {
+// the budget line only follows filed payments, so it looks better than it is until the rest are filed
+private fun versusText(pace: SpendPace, spentCents: Long, unfiledCents: Long): String =
+    paceText(pace, spentCents) + if (pace.byBudget && unfiledCents > 0) ", without ${formatMoney(unfiledCents)} not filed yet" else ""
+
+private fun paceText(pace: SpendPace, spentCents: Long): String {
     val diff = pace.diffCents ?: return "LKR ${formatMoney(spentCents)} spent this month"
     return when {
         pace.byBudget && diff > 0 -> "LKR ${formatMoney(diff)} over your budget pace"
@@ -316,12 +329,15 @@ private fun DateAxis(cycle: Cycle, todayIndex: Int, days: Int) {
     }
 }
 
+// a cut off number reads as a different amount, so it shrinks instead
+private val fitFigure = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 16.sp)
+
 @Composable
 private fun Figure(label: String, cents: Long, color: Color, modifier: Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         Spacer(Modifier.height(2.dp))
-        Text((if (cents < 0) "-" else "") + formatMoney(kotlin.math.abs(cents)), style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1)
+        Text((if (cents < 0) "-" else "") + formatMoney(kotlin.math.abs(cents)), style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1, autoSize = fitFigure)
     }
 }
 

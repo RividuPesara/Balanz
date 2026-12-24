@@ -92,4 +92,9 @@ class TeachHelperTest {
         val placed = TeachHelper.place(marks, Mark(12..21, "merchant"))
         assertEquals(listOf(Mark(0..3, "*"), Mark(12..21, "merchant")), placed)
     }
+
+    @Test fun anAmountThatStartsWithADotIsSuggested() {
+        val text = "Balance Rs .50 now"
+        assertEquals(listOf(".50"), TeachHelper.suggest(text).map { text.substring(it) })
+    }
 }

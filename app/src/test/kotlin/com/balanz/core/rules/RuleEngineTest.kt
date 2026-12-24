@@ -170,4 +170,10 @@ class RuleEngineTest {
             assertTrue("${rule.name} $issues", issues.isEmpty())
         }
     }
+
+    @Test fun amountsUnderOneRupeeWithNoLeadingZeroAreRead() {
+        val r = match("BOC", "POS/ATM Transaction Rs 200.00 From A/C No XXXXXXXXXX345. Balance available Rs .50 - Thank you for banking with BOC")
+        assertEquals(200_00L, r.amountCents)
+        assertEquals(50L, r.balanceCents)
+    }
 }

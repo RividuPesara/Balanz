@@ -3,7 +3,7 @@ package com.balanz.core.rules
 object TemplateCompiler {
     private val TOKEN = Regex("""\{(amount|balance|account|merchant|\*)\}""")
     // cents are optional because some banks send whole amounts like 1,500
-    private const val MONEY ="""([\d,]+(?:\.\d{1,2})?)"""
+    private const val MONEY = """([\d,]+(?:\.\d{1,2})?|\.\d{1,2})"""
     private val WHITESPACE = Regex("""\s+""")
 
     data class Compiled(val regex: Regex, val tokens: List<String>)
@@ -36,7 +36,7 @@ object TemplateCompiler {
     private fun literal(s: String): String =
         s.split(WHITESPACE).joinToString("""\s+""") { if (it.isEmpty()) "" else Regex.escape(it) }
 
-    private val SHAPE_MONEY = Regex("""\d[\d,]*\.\d{2}\b""")
+    private val SHAPE_MONEY = Regex("""\d[\d,]*\.\d{2}\b|(?<!\S)\.\d{2}\b""")
     private val SHAPE_WORDS = Regex("""\b(debited|credited|withdrawn|withdrawal|deposited|deposit|reversed|reversal|refund(?:ed)?|failed|declined|otp)\b""", RegexOption.IGNORE_CASE)
 
     // a loose wildcard may only stand in for words, never for another amount or a word that flips the meaning

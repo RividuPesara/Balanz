@@ -41,7 +41,7 @@ import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.designsystem.component.AuroraBackground
 import com.balanz.core.designsystem.component.BalanzCard
+import com.balanz.core.designsystem.component.DarkDialogBarIcons
 import com.balanz.core.designsystem.component.GlowBackground
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
@@ -92,6 +93,7 @@ import com.balanz.core.ui.AccountForm
 import com.balanz.core.ui.BalanzPermissions
 import com.balanz.core.ui.DayOfMonthPicker
 import com.balanz.core.ui.ImportPeriodPicker
+import com.balanz.core.ui.ReviewThisMonthRow
 import com.balanz.core.ui.ImportProgress
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.SenderScan
@@ -120,7 +122,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
             OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, viewModel::next)
             OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, viewModel::next)
             OnboardingStep.CYCLE -> CycleStep(state.cycleDay, viewModel::setCycleDay, viewModel::saveCycleDay)
-            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, state.cycleDay, viewModel::setImportPeriod, viewModel::runImport, viewModel::finish)
+            OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, state.cycleDay, viewModel::setImportPeriod, state.reviewOlder, viewModel::setReviewOlder, viewModel::runImport, viewModel::finish)
         }
     }
 
@@ -143,6 +145,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
 
     state.learnSender?.let { sender ->
         Dialog(viewModel::doneLearning, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            DarkDialogBarIcons()
             SenderAnalysisRoute(onBack = viewModel::doneLearning, onTeach = null, setup = true, sender = sender)
         }
     }
@@ -253,11 +256,11 @@ private fun WhySmsStep(onNext: () -> Unit) {
         SmsPreview()
         Spacer(Modifier.height(12.dp))
         BalanzCard(contentPadding = PaddingValues(0.dp)) {
-            Point(Icons.Rounded.Sms, "Only senders you add", "Messages from anyone else are never read or stored.")
+            Point(Icons.Rounded.Sms, "Bank messages only", "It records the senders you add and tells you if it spots another bank.")
             RowDivider()
             Point(Icons.Rounded.Lock, "OTPs are dropped", "Codes and PINs are blocked before anything is saved.")
             RowDivider()
-            Point(Icons.Rounded.WifiOff, "Nothing leaves the phone", "Balanz has no internet permission at all.")
+            Point(Icons.Rounded.PhoneAndroid, "Your data stays here", "The internet is only used to check for and download updates.")
         }
     }
 }
@@ -409,6 +412,8 @@ private fun ImportStep(
     from: LocalDate?,
     monthStartDay: Int,
     onPeriod: (ImportPeriod, LocalDate?) -> Unit,
+    reviewOlder: Boolean,
+    onReviewOlder: (Boolean) -> Unit,
     onImport: () -> Unit,
     onFinish: () -> Unit,
 ) {
@@ -434,6 +439,10 @@ private fun ImportStep(
             secondary = "Skip" to onFinish,
         ) {
             ImportPeriodPicker(period, from, monthStartDay, onPeriod)
+            if (period.reachesOlder) {
+                Spacer(Modifier.height(16.dp))
+                BalanzCard(contentPadding = PaddingValues(0.dp)) { ReviewThisMonthRow(period, reviewOlder, onReviewOlder) }
+            }
         }
         is ImportState.Running -> StepScaffold("Reading your SMS", "This runs once and can take a minute.", "Importing", {}, primaryEnabled = false) {
             BalanzCard { ImportProgress(import) }

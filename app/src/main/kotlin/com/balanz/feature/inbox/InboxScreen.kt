@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -71,6 +72,7 @@ import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.ui.CategoryChip
 import com.balanz.core.ui.TransferPickerDialog
 import com.balanz.core.ui.MoneyText
+import com.balanz.core.ui.LocalRuleNames
 import com.balanz.core.ui.formatWhen
 import com.balanz.core.ui.signedCents
 import com.balanz.core.ui.title
@@ -82,6 +84,7 @@ import java.time.format.DateTimeFormatter
 fun InboxRoute(
     bottomPadding: Dp,
     requestedTab: InboxTab?,
+    requestedId: Long?,
     onTabConsumed: () -> Unit,
     onTeach: (Long) -> Unit,
     onOpen: (Long) -> Unit,
@@ -97,6 +100,8 @@ fun InboxRoute(
     LaunchedEffect(requestedTab) {
         requestedTab?.let { viewModel.setTab(it); onTabConsumed() }
     }
+    var focusId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(requestedId) { if (requestedId != null) focusId = requestedId }
     InboxScreen(
         state = state,
         bottomPadding = bottomPadding,
@@ -119,6 +124,8 @@ fun InboxRoute(
             keepBoth = viewModel::keepBoth,
             removeDuplicate = viewModel::removeDuplicate,
         ),
+        focusId = focusId,
+        onFocused = { focusId = null },
     )
     pick?.let { p ->
         TransferPickerDialog(p, state.accounts, viewModel::pickTransferAccount, viewModel::linkPicked, viewModel::transferWithoutLink, viewModel::cancelTransfer)
@@ -158,7 +165,16 @@ class InboxActions(
 )
 
 @Composable
-fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
+fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions, focusId: Long? = null, onFocused: () -> Unit = {}) {
+    val list = rememberLazyListState()
+    LaunchedEffect(focusId, state.loading, state.tab) {
+        if (focusId == null || state.loading) return@LaunchedEffect
+        if (state.tab == InboxTab.PENDING) {
+            val row = state.pending.indexOfFirst { it.txn.id == focusId }
+            if (row >= 0) list.scrollToItem(state.recurring.size + row)
+        }
+        onFocused()
+    }
     SheetScaffold(header = { BalanzTopBar("Inbox", onBack = actions.back) }) {
         Column(Modifier.fillMaxSize()) {
             SegmentedToggle(
@@ -173,6 +189,7 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions) {
             if (state.tab == InboxTab.PENDING && state.olderCount > 0) OlderNotice(state, actions.keepOlder)
             LazyColumn(
                 Modifier.weight(1f),
+                state = list,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -245,7 +262,7 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             IconBadge(icon, tint = tint, container = tint.copy(alpha = 0.12f))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(txn.title(null), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
+                Text(txn.title(null, LocalRuleNames.current[txn.ruleId]), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
                 Text(
                     listOfNotNull(item.account?.name, formatWhen(txn.occurredAt)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
@@ -264,7 +281,7 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             Spacer(Modifier.height(12.dp))
             Column(Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
                 Text(
-                    item.duplicateOf?.let { "This may already be counted as ${it.title(null)} on ${formatWhen(it.occurredAt)}" } ?: "This may already be counted",
+                    item.duplicateOf?.let { "This may already be counted as ${it.title(null, LocalRuleNames.current[it.ruleId])} on ${formatWhen(it.occurredAt)}" } ?: "This may already be counted",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Balanz.colors.ink,
                 )
@@ -317,7 +334,10 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
 
 private fun transferHintText(txn: Transaction, hint: TransferHint): String {
     val other = hint.other
+    val charge = "The extra ${formatMoney(hint.feeCents)} looks like a bank charge."
     return when {
+        hint.feeCents > 0 && other.type.isOutflow -> "LKR ${formatMoney(other.amountCents)} left ${hint.otherAccount}. $charge"
+        hint.feeCents > 0 -> "LKR ${formatMoney(other.amountCents)} arrived in ${hint.otherAccount}. $charge"
         !hint.splits && other.type.isOutflow -> "Same amount left ${hint.otherAccount}"
         !hint.splits -> "Same amount arrived in ${hint.otherAccount}"
         txn.amountCents > other.amountCents -> "LKR ${formatMoney(other.amountCents)} of this may be the transfer ${if (other.type.isOutflow) "from" else "to"} ${hint.otherAccount}"

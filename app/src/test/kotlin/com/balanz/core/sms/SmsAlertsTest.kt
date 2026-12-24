@@ -86,6 +86,15 @@ class SmsAlertsTest {
         assertEquals(listOf("LKR 6,500 moved from Dialog to BOC Main. Tap to confirm"), posted().map { it.text() })
     }
 
+    @Test fun aTransferPromptNamesWhatArrivedNotTheCharge() = runBlocking<Unit> {
+        val df = graph.addAccount("Dialog", "DF-Alert", "678")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
+        val out = txn(1, TxnType.EXPENSE, boc, amount = 7_025_00)
+        val inflow = txn(2, TxnType.INCOME, df, amount = 7_000_00)
+        alerts.announce(ProcessResult.Recorded(out, null, TransferSuggestion(out, inflow)))
+        assertEquals(listOf("LKR 7,000 moved from BOC Main to Dialog. Tap to confirm"), posted().map { it.text() })
+    }
+
     @Test fun unmatchedAsksToTeach() = runBlocking<Unit> {
         alerts.announce(ProcessResult.Unmatched(7, "Sampath"))
         assertEquals("New message from Sampath. Teach Balanz to read it?", posted().single().text())
@@ -137,5 +146,28 @@ class SmsAlertsTest {
         alerts.announce(ProcessResult.Unmatched(1, "Sampath"))
         notifier.cancelHandled(setOf(2))
         assertEquals(setOf("expenses" to 2, "unmatched" to 1), manager.activeNotifications.map { it.tag to it.id }.toSet())
+    }
+
+    @Test fun aTransferTakesDownThePromptItsFirstHalfLeft() = runBlocking<Unit> {
+        val df = graph.addAccount("Dialog", "DF-Alert", "678")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
+        val out = txn(1, TxnType.EXPENSE, boc, amount = 7_025_00)
+        val inflow = txn(2, TxnType.INCOME, df, amount = 7_000_00)
+        alerts.announce(ProcessResult.Recorded(out, null, null))
+        alerts.announce(ProcessResult.Recorded(txn(3, TxnType.EXPENSE, boc), null, null))
+        alerts.announce(ProcessResult.Recorded(inflow, null, TransferSuggestion(out, inflow)))
+        assertEquals(setOf("transfers" to 1, "expenses" to 3), manager.activeNotifications.map { it.tag to it.id }.toSet())
+    }
+
+    @Test fun aHandledTransferLosesItsNotification() = runBlocking<Unit> {
+        val df = graph.addAccount("Dialog", "DF-Alert", "678")
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
+        val out = txn(1, TxnType.EXPENSE, boc)
+        val inflow = txn(2, TxnType.INCOME, df)
+        alerts.announce(ProcessResult.Recorded(inflow, null, TransferSuggestion(out, inflow)))
+        notifier.cancelHandled(setOf(1, 2))
+        assertEquals(1, manager.activeNotifications.size)
+        notifier.cancelHandled(emptySet())
+        assertEquals(0, manager.activeNotifications.size)
     }
 }

@@ -88,6 +88,7 @@ fun TransferPickerDialog(
 private fun CandidateRow(txn: Transaction, c: TransferCandidate, onClick: () -> Unit) {
     val other = c.txn
     val note = when {
+        c.feeCents > 0 -> "The other LKR ${formatMoney(c.feeCents)} is kept as a bank charge"
         !c.splits -> null
         other.amountCents > txn.amountCents -> "LKR ${formatMoney(other.amountCents - txn.amountCents)} of it stays unexplained"
         else -> "LKR ${formatMoney(txn.amountCents - other.amountCents)} of this stays unexplained"
@@ -97,7 +98,7 @@ private fun CandidateRow(txn: Transaction, c: TransferCandidate, onClick: () -> 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(other.title(null), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
+            Text(other.title(null, LocalRuleNames.current[other.ruleId]), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
             Text(formatWhen(other.occurredAt), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Balanz.colors.warning) }
         }

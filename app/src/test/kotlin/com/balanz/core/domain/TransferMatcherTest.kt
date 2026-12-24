@@ -92,4 +92,32 @@ class TransferMatcherTest {
         assertEquals(listOf(2L, 7L), found.map { it.txn.id })
         assertEquals(listOf(false, true), found.map { it.splits })
     }
+
+    @Test fun aSmallBankChargeStillMatches() {
+        val inflow = t(2, TxnType.INCOME, account = 2, at = 101 * min)
+        assertTrue(TransferMatcher.matches(out.copy(amountCents = 6_525_00), inflow))
+        assertTrue(TransferMatcher.matches(out.copy(amountCents = 6_500_35), inflow))
+        assertFalse(TransferMatcher.suggestFor(inflow, listOf(out.copy(amountCents = 6_525_00)))!!.splits)
+    }
+
+    @Test fun aBigDifferenceOrMoneyGainedIsNotACharge() {
+        val inflow = t(2, TxnType.INCOME, account = 2, at = 101 * min)
+        assertFalse(TransferMatcher.matches(out.copy(amountCents = 7_000_00), inflow))
+        assertFalse(TransferMatcher.matches(out.copy(amountCents = 6_475_00), inflow))
+        assertFalse(TransferMatcher.matches(out.copy(amountCents = 80_00), inflow.copy(amountCents = 20_00)))
+    }
+
+    @Test fun theExactAmountWinsOverACloserOneWithACharge() {
+        val exact = t(2, TxnType.INCOME, account = 2, at = 120 * min)
+        val charged = t(3, TxnType.INCOME, account = 2, at = 101 * min, amount = 6_475_00)
+        assertEquals(exact, TransferMatcher.suggestFor(out, listOf(charged, exact))!!.inflow)
+        assertEquals(exact, TransferMatcher.suggestAll(listOf(out, charged, exact)).single().inflow)
+    }
+
+    @Test fun aTransferWithAChargeCanBePickedByHand() {
+        val inflow = t(2, TxnType.INCOME, account = 2, at = 101 * min, amount = 6_475_00)
+        val found = TransferMatcher.candidates(out, 2, listOf(inflow)).single()
+        assertFalse(found.splits)
+        assertEquals(out.id, TransferMatcher.candidates(inflow, 1, listOf(out)).single().txn.id)
+    }
 }

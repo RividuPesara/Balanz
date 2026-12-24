@@ -10,12 +10,13 @@ import com.balanz.core.data.TagRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.MoneyTotals
+import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.Tag
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
-import com.balanz.core.ui.isTransfer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,9 @@ data class HistoryState(
     val days: List<DayGroup> = emptyList(),
     val inCents: Long = 0,
     val outCents: Long = 0,
+    val unexplainedInCents: Long = 0,
+    val unexplainedOutCents: Long = 0,
+    val likelyTransfers: Int = 0,
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
     val tags: List<Tag> = emptyList(),
@@ -81,12 +85,13 @@ class HistoryViewModel @Inject constructor(
     private val cycle = combine(today, offset) { (calc, now), back ->
         var c = now
         repeat(-back) { c = calc.previous(c) }
-        c to (back == 0)
+        Triple(c, back == 0, calc.previous(c))
     }
 
     // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
-    private val cycleTxns = cycle.flatMapLatest { (c, current) ->
-        transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
+    // the cycle before is read too so a transfer across the first night pairs up the same way as on home
+    private val cycleTxns = cycle.flatMapLatest { (c, current, before) ->
+        transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
     }
 
     val state: StateFlow<HistoryState> = combine(
@@ -95,16 +100,21 @@ class HistoryViewModel @Inject constructor(
         accounts.observeActive(),
         categories.observeAll(),
         combine(tags.observeAll(), tags.observeLinks()) { t, l -> t to l },
-    ) { (c, current, txns), f, accountList, cats, (tagList, links) ->
-        val shown = txns.filter { matches(it, f, links[it.id].orEmpty()) }
+    ) { (c, current, all), f, accountList, cats, (tagList, links) ->
+        val shown = all.filter { it.occurredAt >= c.startMillis(zone) && matches(it, f, links[it.id].orEmpty()) }
+        val shownIds = shown.map { it.id }.toSet()
+        val totals = MoneyTotals.of(MoneyTotals.countable(all).filter { it.id in shownIds })
         HistoryState(
             loading = false,
             cycle = c,
             isCurrent = current,
             filters = f,
             days = shown.groupBy { day(it.occurredAt) }.toSortedMap(compareByDescending { it }).map { (d, list) -> DayGroup(d, list) },
-            inCents = shown.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
-            outCents = shown.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
+            inCents = totals.inCents,
+            outCents = totals.outCents,
+            unexplainedInCents = totals.unexplainedInCents,
+            unexplainedOutCents = totals.unexplainedOutCents,
+            likelyTransfers = TransferMatcher.likely(all).count { it.outflow.id in shownIds || it.inflow.id in shownIds },
             accounts = accountList,
             categories = cats,
             tags = tagList,

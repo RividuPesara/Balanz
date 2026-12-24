@@ -31,4 +31,14 @@ class MoneyTest {
     @Test fun negativeAmounts() {
         assertEquals("-2.55", formatMoney(-255))
     }
+
+    @Test fun aTypedAmountSaysWhatIsWrongWithIt() {
+        assertEquals(null, amountProblem("1,250.50"))
+        assertEquals(null, amountProblem("999,999,999,999.99"))
+        assertEquals("Enter an amount above zero", amountProblem("0"))
+        assertEquals("Enter an amount above zero", amountProblem("abc"))
+        assertEquals("That amount is too large", amountProblem("1,000,000,000,000.01"))
+        assertEquals("That amount is too large", amountProblem("99999999999999999999999"))
+        assertEquals("Use at most two decimal places", amountProblem("12.345"))
+    }
 }

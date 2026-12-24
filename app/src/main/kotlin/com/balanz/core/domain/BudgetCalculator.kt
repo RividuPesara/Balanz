@@ -52,7 +52,7 @@ data class BudgetSummary(
 object BudgetCalculator {
     // a budget only follows the accounts it is for, cash with no account always counts
     fun counted(transactions: List<Transaction>, excludedAccounts: Set<Long>): List<Transaction> =
-        transactions.filter { it.accountId == null || it.accountId !in excludedAccounts }
+        MoneyTotals.countable(transactions).filter { it.accountId == null || it.accountId !in excludedAccounts }
 
     // pending expenses count too so the number does not jump when the user categorises them
     // the previous cycle is only passed when leftover budget carries over

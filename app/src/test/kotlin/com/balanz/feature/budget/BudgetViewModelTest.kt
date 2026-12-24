@@ -221,4 +221,50 @@ class BudgetViewModelTest {
         main.passTimeUntil { vm.state.value.cycle?.start == LocalDate.of(2026, 4, 1) }
         watching.cancel()
     }
+
+    private suspend fun bankMoney(account: Long, type: TxnType, cents: Long, date: LocalDate) = graph.transactions.insert(
+        Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(date)),
+    )
+
+    @Test fun likelyTransfersAreNotSpendingOrIncome() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        bankMoney(bank, TxnType.EXPENSE, 21_025_00, LocalDate.of(2026, 3, 5))
+        bankMoney(savings, TxnType.INCOME, 21_000_00, LocalDate.of(2026, 3, 5))
+        bankMoney(bank, TxnType.EXPENSE, 700_00, LocalDate.of(2026, 3, 6))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.uncategorisedCount > 0 } }
+        assertEquals(700_00L, s.uncategorisedCents)
+        assertEquals(700_00L to 0L, s.trend.last().let { it.spentCents to it.inCents })
+    }
+
+    @Test fun suggestionsLeaveIncomeOutWhileMuchOfItIsUnexplained() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(10_000_00, month.plusDays(1))
+            bankMoney(bank, TxnType.UNKNOWN_IN, 150_000_00, month.plusDays(2))
+            spend(30_000_00 + back * 5_000_00, month.plusDays(3), food.id)
+        }
+        graph.settings.setBudgetAccounts(emptySet())
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
+        vm.suggest()
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
+        assertTrue(s.incomeUnclear)
+        assertNull(s.incomeCents)
+        assertEquals(450_000_00L, s.unexplainedInCents)
+        // only what was really spent, nothing worked out from an income that is mostly missing
+        assertEquals(listOf(food.id), s.suggestions.map { it.id })
+    }
+
+    @Test fun spendingWithoutACategoryStillShowsAsSpent() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        spend(1_500_00, LocalDate.of(2026, 3, 6), categories.observeActive(CategoryKind.EXPENSE).first().first().id)
+        spend(700_00, LocalDate.of(2026, 3, 7), null)
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.uncategorisedCount == 1 } }
+        assertEquals(2_200_00L, s.spentCents)
+    }
 }

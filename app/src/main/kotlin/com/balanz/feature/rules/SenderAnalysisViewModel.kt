@@ -50,6 +50,9 @@ data class AnalysisState(
     val saving: Boolean = false,
     val result: String? = null,
 ) {
+    // indexes point into rows so an edit always reaches the right one
+    val payments: List<Int> get() = rows.indices.filter { rows[it].type.direction != Direction.IGNORE }
+    val others: List<Int> get() = rows.indices.filter { rows[it].type.direction == Direction.IGNORE }
     val chosen: List<TypeRow> get() = rows.filter { it.selected && it.usable }
 }
 

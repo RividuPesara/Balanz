@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -136,7 +137,7 @@ fun BellButton(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
         CircleIconButton(Icons.Outlined.Notifications, if (count > 0) "$count to review" else "Inbox", onClick, Modifier.size(40.dp))
         if (count > 0) {
             Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp).height(18.dp).widthIn(min = 18.dp)
+                Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp).heightIn(min = 18.dp).widthIn(min = 18.dp)
                     .clip(CircleShape).background(Balanz.colors.expense).padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {

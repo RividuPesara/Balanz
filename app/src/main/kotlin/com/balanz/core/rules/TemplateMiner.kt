@@ -20,6 +20,8 @@ data class MinedType(
 
 // groups a sender's messages by shape and drafts a template per group, in the spirit of spell and drain log parsing
 object TemplateMiner {
+    private val LINKS = setOf("of", "for", "on", "at", "to", "from", "in", "was", "is")
+    private val OPENERS = setOf("your", "the", "a", "an", "dear", "customer")
 
     enum class Kind { MONEY, ACCOUNT, DATE, TIME, NUMBER }
 
@@ -50,7 +52,7 @@ object TemplateMiner {
         """(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{1,2}[ \-](?i:$MONTHS)[a-z]*[ \-,]*\d{2,4})""" +
             """|(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?)""" +
             """|(\d*[Xx*]{2,}\d{2,4})""" +
-            """|(\d[\d,]*\.\d{2}(?!\d)|(?<=(?i:rs|lkr|usd)\.?\s?)\d[\d,]*)""" +
+            """|(\d[\d,]*\.\d{2}(?!\d)|(?<!\S)\.\d{2}(?!\d)|(?<=(?i:rs|lkr|usd)\.?\s?)\d[\d,]*)""" +
             """|(\d+)""",
     )
     private val GROUP_KINDS = listOf(Kind.DATE, Kind.TIME, Kind.ACCOUNT, Kind.MONEY, Kind.NUMBER)
@@ -249,12 +251,13 @@ object TemplateMiner {
     }
 
     private fun name(pattern: List<P>, direction: Direction): String {
-        val words = pattern.filterIsInstance<Fixed>().map { it.text.trim(',', '.', ':', '-') }.filter { it.any(Char::isLetter) }.take(3).joinToString(" ")
+        val words = pattern.filterIsInstance<Fixed>().map { it.text.trim(',', '.', ':', '-') }.filter { it.any(Char::isLetter) }
+            .dropWhile { it.lowercase() in OPENERS }.take(3).dropLastWhile { it.lowercase() in LINKS }.joinToString(" ").replaceFirstChar(Char::uppercase)
         val side = when (direction) {
             Direction.OUT -> "Money out"
             Direction.IN -> "Money in"
             Direction.IGNORE -> "Ignore"
         }
-        return if (words.isEmpty()) side else "$side: $words"
+        return words.ifEmpty { side }
     }
 }

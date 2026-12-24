@@ -23,4 +23,8 @@ class BankTextTest {
         assertEquals("4521", BankText.accountDigits("debited from Acc No: 1002004521 today"))
         assertNull(BankText.accountDigits("Rs 500.00 paid"))
     }
+
+    @Test fun anAmountThatStartsWithADotIsMoney() {
+        assertTrue(BankText.looksLikeBank("Interest of Rs .75 credited to A/C No XXXXXXXXXX345"))
+    }
 }

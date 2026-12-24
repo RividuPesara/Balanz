@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.balanz.core.designsystem.component.GlowBackground
 import com.balanz.core.designsystem.theme.BalanzTheme
+import com.balanz.core.notifications.OpenRequest
 import com.balanz.core.notifications.OpenTarget
 import com.balanz.core.notifications.TxnNotifier
 import com.balanz.feature.onboarding.OnboardingRoute
@@ -27,13 +28,15 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val appViewModel: AppViewModel by viewModels()
 
-    private var openTarget by mutableStateOf<OpenTarget?>(null)
+    private var openRequest by mutableStateOf<OpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // a restored activity already handled the tap that started it
-        if (savedInstanceState == null) openTarget = targetOf(intent)
-        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT))
+        if (savedInstanceState == null) openRequest = requestOf(intent)
+        // the app is always light, so the bar icons stay dark in the phone's dark mode too
+        val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         // three button navigation otherwise gets a grey scrim drawn over the floating bar
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         setContent {
@@ -45,7 +48,7 @@ class MainActivity : ComponentActivity() {
                     is AppState.Recovery -> RecoveryRoute(s.error)
                     AppState.Onboarding -> OnboardingRoute()
                     AppState.Main -> {
-                        BalanzMain(openTarget, onOpened = { openTarget = null })
+                        BalanzMain(openRequest, onOpened = { openRequest = null })
                         news?.let { WhatsNewDialog(it, appViewModel::newsSeen) }
                     }
                 }
@@ -55,9 +58,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        targetOf(intent)?.let { openTarget = it }
+        requestOf(intent)?.let { openRequest = it }
     }
 
-    private fun targetOf(intent: Intent?): OpenTarget? =
+    private fun requestOf(intent: Intent?): OpenRequest? =
         intent?.getStringExtra(TxnNotifier.EXTRA_OPEN)?.let { name -> OpenTarget.entries.firstOrNull { it.name == name } }
+            ?.let { OpenRequest(it, intent.getLongExtra(TxnNotifier.EXTRA_ID, -1)) }
 }

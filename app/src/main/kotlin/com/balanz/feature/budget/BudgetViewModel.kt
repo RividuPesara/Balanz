@@ -2,6 +2,7 @@ package com.balanz.feature.budget
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.balanz.core.common.amountProblem
 import com.balanz.core.common.formatMoney
 import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.data.AccountRepo
@@ -14,6 +15,7 @@ import com.balanz.core.domain.BudgetPlanner
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
@@ -40,10 +42,10 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 
 data class BudgetEdit(val category: Category, val text: String, val showError: Boolean = false) {
-    val cents: Long? get() = text.toCentsOrNull()?.takeIf { it > 0 }
+    val cents: Long? get() = text.takeIf { amountProblem(it) == null }?.toCentsOrNull()
 }
 
-data class CycleSpend(val start: LocalDate, val spentCents: Long, val inCents: Long = 0) {
+data class CycleSpend(val start: LocalDate, val spentCents: Long, val inCents: Long = 0, val unexplainedInCents: Long = 0) {
     val savedCents: Long get() = inCents - spentCents
 }
 
@@ -61,6 +63,8 @@ data class BudgetState(
     val trend: List<CycleSpend> = emptyList(),
     val suggestions: List<Category> = emptyList(),
     val incomeCents: Long? = null,
+    val unexplainedInCents: Long = 0,
+    val incomeUnclear: Boolean = false,
     val noHistory: Boolean = false,
     val insights: SpendingInsights = SpendingInsights(),
     val accounts: List<Account> = emptyList(),
@@ -72,6 +76,7 @@ data class BudgetState(
 
     val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
     val noBudgetSpentCents: Long get() = summary.noBudget.sumOf { it.spentCents } + summary.archivedSpentCents
+    val spentCents: Long get() = noBudgetSpentCents + uncategorisedCents
 
     // what can still be spent each day so the budget lasts to the end of the cycle, with unpaid bills set aside
     val perDayCents: Long? get() {
@@ -129,8 +134,10 @@ class BudgetViewModel @Inject constructor(
             val from = t.startMillis(zone)
             val to = t.endMillis(zone)
             val inCycle = w.txns.filter { it.occurredAt >= from && it.occurredAt < to }
-            CycleSpend(t.start, inCycle.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents }, inCycle.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents })
+            MoneyTotals.of(inCycle).let { CycleSpend(t.start, it.outCents, it.inCents, it.unexplainedInCents) }
         }
+        val planned = trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES)
+        val unclear = BudgetPlanner.incomeUnclear(planned.sumOf { it.inCents }, planned.sumOf { it.unexplainedInCents })
         BudgetState(
             loading = false,
             cycle = c,
@@ -142,7 +149,9 @@ class BudgetViewModel @Inject constructor(
             edit = e,
             trend = trend,
             suggestions = cats.filter { it.suggestedBudgetCents != null && !it.isArchived && it.kind == CategoryKind.EXPENSE }.sortedBy { it.sortOrder },
-            incomeCents = BudgetPlanner.income(trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES).map { it.inCents }),
+            incomeCents = if (unclear) null else BudgetPlanner.income(planned.map { it.inCents }),
+            unexplainedInCents = planned.sumOf { it.unexplainedInCents },
+            incomeUnclear = unclear,
             noHistory = empty,
             insights = SpendingInsights.of(txns, accountNames, zone),
             accounts = accountList.filter { !it.isArchived },
@@ -203,14 +212,16 @@ class BudgetViewModel @Inject constructor(
     // the last few finished cycles stand for a normal month better than the one still running
     private suspend fun plan() {
         val current = settings.current()
-        val counted = { t: Transaction -> t.accountId == null || t.accountId !in current.budgetExcludedAccounts }
         val calc = CycleCalculator(current.cycleStartDay, zone)
         val now = calc.cycleAt(clock.now())
         val past = generateSequence(calc.previous(now)) { calc.previous(it) }.take(PLAN_CYCLES).toList()
-        val windows = past.map { cycle -> transactions.between(cycle.startMillis(zone), cycle.endMillis(zone)).filter(counted) }
+        val all = BudgetCalculator.counted(transactions.between(past.last().startMillis(zone), now.endMillis(zone)), current.budgetExcludedAccounts)
+        val windows = past.map { cycle -> all.filter { it.occurredAt >= cycle.startMillis(zone) && it.occurredAt < cycle.endMillis(zone) } }
         // this cycle is included so a rent that just went up is already seen
-        val fixed = BudgetPlanner.fixedCosts((windows.flatten() + transactions.between(now.startMillis(zone), now.endMillis(zone)).filter(counted)).distinctBy { it.id })
-        val incomes = windows.map { txns -> txns.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents } }
+        val fixed = BudgetPlanner.fixedCosts(all)
+        val totals = windows.map(MoneyTotals::of)
+        // shares of an income that is mostly missing would be far too small
+        val incomes = if (BudgetPlanner.incomeUnclear(totals.sumOf { it.inCents }, totals.sumOf { it.unexplainedInCents })) emptyList() else totals.map { it.inCents }
         val spends = windows.filter { txns -> txns.any { it.type == TxnType.EXPENSE } }.map { txns ->
             txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null && it.id !in fixed.txnIds }
                 .groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.amountCents } }

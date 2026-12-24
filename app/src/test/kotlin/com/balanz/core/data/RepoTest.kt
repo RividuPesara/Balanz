@@ -166,4 +166,45 @@ class RepoTest {
         assertEquals(0, txns.observePendingCount().first())
         assertEquals(TxnStatus.CONFIRMED, txns.get(id)!!.status)
     }
+
+    private suspend fun side(account: Long, type: TxnType, cents: Long, hash: String) = txns.insert(
+        Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 1_000, rawSms = hash, smsHash = hash),
+    )
+
+    @Test fun linkingATransferWithAChargeKeepsOnlyTheChargeAsSpending() = runTest {
+        val out = side(1, TxnType.EXPENSE, 21_025_00, "out")
+        val inflow = side(2, TxnType.INCOME, 21_000_00, "in")
+        txns.linkTransfer(out, inflow)
+
+        assertEquals(TxnType.TRANSFER_OUT to 21_000_00L, txns.get(out)!!.let { it.type to it.amountCents })
+        assertEquals(TxnType.TRANSFER_IN to 21_000_00L, txns.get(inflow)!!.let { it.type to it.amountCents })
+        val charge = txns.all().single { it.id != out && it.id != inflow }
+        assertEquals(TxnType.EXPENSE to 25_00L, charge.type to charge.amountCents)
+        assertEquals(TxnStatus.CONFIRMED, charge.status)
+        assertEquals(1L, charge.accountId)
+        assertEquals("Bank charge", charge.note)
+        assertEquals(inflow, txns.linkedWith(txns.get(out)!!)!!.id)
+        assertEquals(out, txns.linkedWith(txns.get(inflow)!!)!!.id)
+        assertNull(txns.linkedWith(charge))
+    }
+
+    @Test fun unlinkingPutsTheChargeBackEvenAfterItWasFiled() = runTest {
+        val out = side(1, TxnType.EXPENSE, 21_000_35, "out")
+        val inflow = side(2, TxnType.INCOME, 21_000_00, "in")
+        txns.linkTransfer(out, inflow)
+        val charge = txns.all().single { it.id != out && it.id != inflow }
+        txns.confirmCategory(charge.id, categories.get(categoryId("Misc"))!!)
+
+        txns.unlinkTransfer(inflow)
+        assertEquals(mapOf(out to 21_000_35L, inflow to 21_000_00L), txns.all().associate { it.id to it.amountCents })
+        assertEquals(TxnType.EXPENSE, txns.get(out)!!.type)
+    }
+
+    @Test fun deletingTheTransferTakesItsChargeToo() = runTest {
+        val out = side(1, TxnType.EXPENSE, 7_025_00, "out")
+        val inflow = side(2, TxnType.INCOME, 7_000_00, "in")
+        txns.linkTransfer(out, inflow)
+        txns.delete(out)
+        assertEquals(listOf(inflow), txns.all().map { it.id })
+    }
 }

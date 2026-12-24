@@ -11,12 +11,13 @@ import com.balanz.core.domain.BudgetCalculator
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.MoneyTotals
+import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.domain.SpendPace
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
-import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +44,11 @@ data class HomeState(
     val startingCents: Long = 0,
     val startingIsYours: Boolean = false,
     val spentCents: Long = 0,
+    val unexplainedInCents: Long = 0,
+    val unexplainedOutCents: Long = 0,
+    val reviewCount: Int = 0,
+    val unfiledCents: Long = 0,
+    val likelyTransfers: Int = 0,
     val cumulative: List<Float> = emptyList(),
     val previousCumulative: List<Float> = emptyList(),
     val budgetedCumulative: List<Float> = emptyList(),
@@ -130,12 +136,11 @@ class HomeViewModel @Inject constructor(
     ) { home, expenseCategories, w, pending, (latest, categoryById) ->
         val (accountList, excluded, rollover, budgetExcluded) = home
         val c = w.cycle
-        val shown = w.txns.filter { it.counts(excluded) }
+        val shown = MoneyTotals.countable(w.txns).filter { it.counts(excluded) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
-        // unreviewed items stay out of the figures so a half seen transfer never shows as both in and out
-        val confirmed = shown.filter { it.status == TxnStatus.CONFIRMED }
-        val now = confirmed.filter { it.occurredAt >= c.startMillis(zone) }
-        val before = confirmed.filter { it.occurredAt < c.startMillis(zone) }
+        val now = shown.filter { it.occurredAt >= c.startMillis(zone) }
+        val before = shown.filter { it.occurredAt < c.startMillis(zone) }
+        val totals = MoneyTotals.of(now)
         val todayIndex = ChronoUnit.DAYS.between(c.start, today).toInt()
         // a bill lands in one go so an even pace would call every rent day overspending
         val budgetedIds = expenseCategories.filter { it.monthlyBudgetCents != null && !it.isFixed }.map { it.id }.toSet()
@@ -145,20 +150,25 @@ class HomeViewModel @Inject constructor(
             excluded = excluded,
             cycle = c,
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
-            inCents = now.filter { it.type == TxnType.INCOME }.sumOf { it.amountCents },
+            inCents = totals.inCents,
             startingCents = if (home.earliest == null || home.earliest >= c.startMillis(zone)) {
                 home.startingOverride ?: startingBalance(accountList.filter { it.id !in excluded }, w.txns, c.startMillis(zone))
             } else {
                 0
             },
             startingIsYours = home.startingOverride != null,
-            spentCents = now.filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents },
+            spentCents = totals.outCents,
+            unexplainedInCents = totals.unexplainedInCents,
+            unexplainedOutCents = totals.unexplainedOutCents,
+            reviewCount = totals.reviewCount,
+            unfiledCents = now.filter { it.type == TxnType.EXPENSE && it.categoryId == null && it.counts(budgetExcluded) }.sumOf { it.amountCents },
+            likelyTransfers = TransferMatcher.likely(w.txns).count { it.outflow.occurredAt >= c.startMillis(zone) && (it.outflow.counts(excluded) || it.inflow.counts(excluded)) },
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = cumulative(w.previous, before),
             // the same rows as left to spend so the chart and the bar never disagree
             budgetedCumulative = cumulative(c, shown.filter { it.categoryId in budgetedIds && it.counts(budgetExcluded) }).take(todayIndex + 1),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
-            // left to spend matches the budget tab, which still counts what waits for review
+            // left to spend matches the budget tab
             budget = BudgetCalculator.summarise(
                 expenseCategories,
                 shown.filter { it.occurredAt >= c.startMillis(zone) && it.counts(budgetExcluded) },

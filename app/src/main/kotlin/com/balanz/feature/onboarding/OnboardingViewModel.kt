@@ -48,6 +48,7 @@ data class OnboardingState(
     val import: ImportState = ImportState.Idle,
     val importPeriod: ImportPeriod = ImportPeriod.DEFAULT,
     val importFrom: LocalDate? = null,
+    val reviewOlder: Boolean = false,
 )
 
 @HiltViewModel
@@ -169,11 +170,13 @@ class OnboardingViewModel @Inject constructor(
 
     fun setImportPeriod(period: ImportPeriod, from: LocalDate?) = _state.update { it.copy(importPeriod = period, importFrom = from) }
 
+    fun setReviewOlder(on: Boolean) = _state.update { it.copy(reviewOlder = on) }
+
     fun runImport() {
         if (_state.value.import is ImportState.Running) return
         _state.update { it.copy(import = ImportState.Running(0, 0)) }
         viewModelScope.launch {
-            val result = importer.import(_state.value.importPeriod, _state.value.importFrom) { done, total -> _state.update { it.copy(import = ImportState.Running(done, total)) } }
+            val result = importer.import(_state.value.importPeriod, _state.value.importFrom, _state.value.reviewOlder) { done, total -> _state.update { it.copy(import = ImportState.Running(done, total)) } }
             _state.update { it.copy(import = ImportState.Finished(result is ImportResult.Done, result.summary())) }
         }
     }

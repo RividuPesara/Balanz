@@ -5,7 +5,7 @@ object TeachHelper {
 
     val TOKENS = setOf("amount", "balance", "account", "merchant", "*")
 
-    private val money = Regex("""\d[\d,]*\.\d{2}""")
+    private val money = Regex("""\d[\d,]*\.\d{2}|(?<!\S)\.\d{2}(?!\d)""")
     private val masked = Regex("""\d*[Xx*]{3,}\d{3,4}""")
 
     // ranges index into the normalised sample shown on the teach screen

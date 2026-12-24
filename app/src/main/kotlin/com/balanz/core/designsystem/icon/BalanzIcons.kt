@@ -73,6 +73,8 @@ object BalanzIcons {
         "savings" to Icons.Rounded.Savings,
     )
 
+    val accountLabels: Map<String, String> = mapOf("bank" to "Bank", "wallet" to "Wallet", "card" to "Card", "savings" to "Savings")
+
     fun category(key: String?): ImageVector = categories[key] ?: Icons.Rounded.Category
 
     fun account(key: String?): ImageVector = accounts[key] ?: Icons.Rounded.AccountBalance

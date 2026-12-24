@@ -34,6 +34,8 @@ object BudgetPlanner {
     const val SAVINGS_SHARE = 0.2
     private const val STEP = 500_00L
 
+    fun incomeUnclear(knownCents: Long, unexplainedCents: Long): Boolean = unexplainedCents > knownCents / 2
+
     // the median keeps one bonus month from inflating every budget
     fun income(incomes: List<Long>): Long? = incomes.filter { it > 0 }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
 
