@@ -1,4 +1,7 @@
-0.3.1
-A bank you add later shows its balance and payments straight away
-The total no longer misses an account whose last message is older than your import
-Reset Balanz from Settings when you want to start again
+0.3.2
+Scrolling the inbox no longer crashes the app
+Home, History and Budget now show the same totals
+Moving money between your own accounts is matched even when the bank takes a small charge
+A bank message sent twice is flagged instead of counted twice
+You can leave older payments out of review when you import
+Smaller fixes to setup, the widget, dark mode, landscape and large text
