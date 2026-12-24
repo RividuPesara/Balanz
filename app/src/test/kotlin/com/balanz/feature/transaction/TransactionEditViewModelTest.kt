@@ -43,7 +43,7 @@ class TransactionEditViewModelTest {
 
     private fun vm(vararg args: Pair<String, Any>) = vm(SavedStateHandle(mapOf(*args)))
 
-    private fun vm(saved: SavedStateHandle) = TransactionEditViewModel(
+    private fun vm(saved: SavedStateHandle) = graph.screen(TransactionEditViewModel(
         saved,
         graph.transactions,
         ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock),
@@ -54,7 +54,7 @@ class TransactionEditViewModelTest {
         graph.tags,
         graph.pipeline,
         graph.clock,
-    )
+    ))
 
     private suspend fun TransactionEditViewModel.ready() = withTimeout(5_000) { state.first { !it.loading } }
 

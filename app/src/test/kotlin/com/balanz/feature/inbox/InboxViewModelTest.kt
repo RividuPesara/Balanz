@@ -34,7 +34,7 @@ class InboxViewModelTest {
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db), graph.rules) }
     private val ledger by lazy { ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock) }
-    private val vm by lazy { InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, ledger, graph.rules, graph.clock) }
+    private val vm by lazy { graph.screen(InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, ledger, graph.rules, graph.clock)) }
 
     @After fun tearDown() = graph.close()
 

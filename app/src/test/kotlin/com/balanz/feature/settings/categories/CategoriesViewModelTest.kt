@@ -1,5 +1,6 @@
 package com.balanz.feature.settings.categories
 
+import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.database.FixedClock
 import com.balanz.core.database.inMemoryDb
@@ -9,6 +10,7 @@ import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
+import com.balanz.core.sms.stop
 import com.balanz.feature.MainDispatcherRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -32,7 +34,10 @@ class CategoriesViewModelTest {
     private val repo = CategoryRepo(db, FixedClock())
     private val vm by lazy { CategoriesViewModel(repo) }
 
-    @After fun tearDown() = db.close()
+    @After fun tearDown() {
+        vm.viewModelScope.stop()
+        db.close()
+    }
 
     private suspend fun loaded() = withTimeout(5_000) { vm.state.first { it.active.isNotEmpty() } }
 

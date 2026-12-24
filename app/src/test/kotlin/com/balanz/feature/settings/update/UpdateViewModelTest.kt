@@ -39,7 +39,7 @@ class UpdateViewModelTest {
     private val graph by lazy { TestGraph(tmp.root) }
     private val github = FakeGitHub()
     private val installer = ApkInstaller(app)
-    private val vm by lazy { UpdateViewModel(UpdateApi(github.endpoints, Dispatchers.IO), installer, graph.settings, graph.clock, AppVersion("0.2.7"), BundledNotes(ReleaseNotes("0.2.7", listOf("A")))) }
+    private val vm by lazy { graph.screen(UpdateViewModel(UpdateApi(github.endpoints, Dispatchers.IO), installer, graph.settings, graph.clock, AppVersion("0.2.7"), BundledNotes(ReleaseNotes("0.2.7", listOf("A"))))) }
 
     @After fun tearDown() {
         github.close()

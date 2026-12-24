@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.balanz.core.database.DatabaseOpener
 import com.balanz.core.datastore.SettingsDataStore
 import com.balanz.core.sms.TestGraph
+import com.balanz.core.sms.stop
 import com.balanz.core.update.AppVersion
 import com.balanz.core.update.BundledNotes
 import com.balanz.core.update.ReleaseNotes
@@ -12,7 +13,6 @@ import com.balanz.feature.MainDispatcherRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -37,14 +37,14 @@ class AppViewModelTest {
     private val graph by lazy { TestGraph(tmp.root) }
 
     @After fun tearDown() {
-        scope.cancel()
+        scope.stop()
         graph.close()
     }
 
     private fun vm(version: String): AppViewModel {
         val store = SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "$version.preferences_pb") })
         val opener = DatabaseOpener({ graph.db }, store, scope, Dispatchers.IO).also { it.open() }
-        return AppViewModel(opener, graph.settings, AppVersion(version), BundledNotes(ReleaseNotes(version, listOf("Something new"))))
+        return graph.screen(AppViewModel(opener, graph.settings, AppVersion(version), BundledNotes(ReleaseNotes(version, listOf("Something new")))))
     }
 
     @Test fun someoneNewSeesNoNewsButTheNextUpdateShowsItOnce() = runBlocking<Unit> {

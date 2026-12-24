@@ -1,6 +1,8 @@
 package com.balanz.core.sms
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
@@ -15,13 +17,22 @@ import com.balanz.core.model.Account
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.File
+
+fun CoroutineScope.stop() {
+    val job = coroutineContext.job
+    runBlocking { withTimeout(10_000) { job.cancelAndJoin() } }
+}
 
 class TestGraph(dir: File) {
     val db = inMemoryDb()
     val clock = FixedClock(5_000)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val screens = mutableListOf<ViewModel>()
     val accounts = AccountRepo(db.accountDao(), clock)
     val rules = RuleRepo(db, clock)
     val transactions = TransactionRepo(db.transactionDao(), DbTransaction(db))
@@ -37,8 +48,12 @@ class TestGraph(dir: File) {
     suspend fun addAccount(name: String, sender: String?, suffix: String? = null, balance: Long? = null): Long =
         accounts.add(Account(name = name, iconKey = null, sender = sender, accountSuffix = suffix, balanceCents = balance, balanceUpdatedAt = null))
 
+    fun <T : ViewModel> screen(vm: T): T = vm.also { screens += it }
+
+    // a query still running when the database closes fails whichever test comes next
     fun close() {
+        screens.forEach { it.viewModelScope.stop() }
+        scope.stop()
         db.close()
-        scope.cancel()
     }
 }

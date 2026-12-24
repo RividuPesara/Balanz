@@ -40,10 +40,10 @@ class OnboardingViewModelTest {
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val inbox = FakeInbox()
     private val vm by lazy {
-        OnboardingViewModel(
+        graph.screen(OnboardingViewModel(
             graph.accounts, categories, graph.settings, PackOffers(graph.rules, categories, graph.pipeline), inbox,
             SmsImporter(inbox, graph.accounts, graph.pipeline, graph.settings, graph.clock),
-        )
+        ))
     }
 
     @After fun tearDown() = graph.close()

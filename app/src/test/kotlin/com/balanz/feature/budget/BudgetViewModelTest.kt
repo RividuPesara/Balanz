@@ -35,7 +35,7 @@ class BudgetViewModelTest {
 
     private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = millis(LocalDate.of(2026, 3, 21)) } }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
-    private val vm by lazy { BudgetViewModel(graph.transactions, categories, graph.accounts, graph.settings, graph.clock) }
+    private val vm by lazy { graph.screen(BudgetViewModel(graph.transactions, categories, graph.accounts, graph.settings, graph.clock)) }
 
     @After fun tearDown() = graph.close()
 

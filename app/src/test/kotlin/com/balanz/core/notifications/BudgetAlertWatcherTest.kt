@@ -16,10 +16,10 @@ import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.sms.TestGraph
+import com.balanz.core.sms.stop
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -45,7 +45,7 @@ class BudgetAlertWatcherTest {
     private val graph by lazy { TestGraph(tmp.root) }
 
     @After fun tearDown() {
-        scope.cancel()
+        scope.stop()
         graph.close()
     }
 

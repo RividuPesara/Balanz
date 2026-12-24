@@ -38,7 +38,7 @@ class AccountDetailViewModelTest {
         graph.clock.time = millis(LocalDate.of(2026, 3, 31))
         val cash = graph.addAccount("Cash", sender = null)
         graph.transactions.insert(Transaction(accountId = cash, type = TxnType.EXPENSE, amountCents = 500_00, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = graph.clock.now()))
-        val vm = AccountDetailViewModel(SavedStateHandle(mapOf(AccountDetailViewModel.ACCOUNT_ID_ARG to cash)), graph.accounts, graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock)
+        val vm = graph.screen(AccountDetailViewModel(SavedStateHandle(mapOf(AccountDetailViewModel.ACCOUNT_ID_ARG to cash)), graph.accounts, graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock))
         val watching = launch { vm.state.collect {} }
         withTimeout(5_000) { vm.state.first { it.outThisCycle == 500_00L } }
 
@@ -55,7 +55,7 @@ class AccountDetailViewModelTest {
         listOf(Triple(bank, TxnType.EXPENSE, 7_025_00L), Triple(savings, TxnType.INCOME, 7_000_00L), Triple(bank, TxnType.EXPENSE, 300_00L)).forEach { (account, type, cents) ->
             graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 2))))
         }
-        val vm = AccountDetailViewModel(SavedStateHandle(mapOf(AccountDetailViewModel.ACCOUNT_ID_ARG to bank)), graph.accounts, graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock)
+        val vm = graph.screen(AccountDetailViewModel(SavedStateHandle(mapOf(AccountDetailViewModel.ACCOUNT_ID_ARG to bank)), graph.accounts, graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock))
         val s = withTimeout(5_000) { vm.state.first { !it.loading && it.transactions.size == 2 } }
         assertEquals(300_00L, s.outThisCycle)
     }

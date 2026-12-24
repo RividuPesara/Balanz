@@ -27,7 +27,7 @@ class GoalsViewModelTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val graph by lazy { TestGraph(tmp.root) }
-    private val vm by lazy { GoalsViewModel(graph.goals) }
+    private val vm by lazy { graph.screen(GoalsViewModel(graph.goals)) }
 
     @After fun tearDown() = graph.close()
 

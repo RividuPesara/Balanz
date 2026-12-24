@@ -33,7 +33,7 @@ class HistoryViewModelTest {
     private fun millis(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
     private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = millis(LocalDate.of(2026, 3, 10)) } }
-    private val vm by lazy { HistoryViewModel(graph.transactions, graph.accounts, CategoryRepo(graph.db, graph.clock), graph.settings, graph.tags, graph.clock) }
+    private val vm by lazy { graph.screen(HistoryViewModel(graph.transactions, graph.accounts, CategoryRepo(graph.db, graph.clock), graph.settings, graph.tags, graph.clock)) }
 
     @After fun tearDown() = graph.close()
 
