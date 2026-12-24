@@ -28,4 +28,8 @@ class SpendPaceTest {
         assertEquals(1_000_00f, line.first())
         assertEquals(30_000_00f, line.last())
     }
+
+    @Test fun theDifferenceIsInWholeRupees() {
+        assertEquals(457_00L, SpendPace(listOf(423_456_78f), listOf(423_000_00f), false).diffCents)
+    }
 }

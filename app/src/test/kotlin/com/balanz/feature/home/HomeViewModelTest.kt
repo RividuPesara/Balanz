@@ -235,6 +235,16 @@ class HomeViewModelTest {
         assertEquals(false, s.startingIsYours)
     }
 
+    @Test fun aHalfImportedLastMonthIsNotComparedWith() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 200_00, LocalDate.of(2026, 2, 9))
+        add(TxnType.EXPENSE, 9_000_00, LocalDate.of(2026, 3, 5))
+
+        val s = withTimeout(5_000) { vm.state.first { it.spentCents == 9_000_00L } }
+        assertNull(s.versusLastCents)
+        assertNull(s.pace!!.diffCents)
+    }
+
     @Test fun laterCyclesCountOnlyRealIncome() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         val bank = graph.addAccount("Bank", "BANK", balance = 100_000_00)

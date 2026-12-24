@@ -166,7 +166,7 @@ class HomeViewModel @Inject constructor(
             unfiledCents = now.filter { it.type == TxnType.EXPENSE && it.categoryId == null && it.counts(budgetExcluded) }.sumOf { it.amountCents },
             likelyTransfers = TransferMatcher.likely(w.txns).count { it.outflow.occurredAt >= c.startMillis(zone) && (it.outflow.counts(excluded) || it.inflow.counts(excluded)) },
             cumulative = cumulative(c, now).take(todayIndex + 1),
-            previousCumulative = cumulative(w.previous, before),
+            previousCumulative = if (w.previous.isWhole(home.earliest, zone)) cumulative(w.previous, before) else emptyList(),
             // the same rows as left to spend so the chart and the bar never disagree
             budgetedCumulative = cumulative(c, shown.filter { it.categoryId in budgetedIds && it.counts(budgetExcluded) }).take(todayIndex + 1),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),

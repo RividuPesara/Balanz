@@ -10,6 +10,7 @@ import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
+import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.Transaction
@@ -54,9 +55,9 @@ class AccountDetailViewModel @Inject constructor(
         categories.observeAll(),
         settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { CycleCalculator(it, zone).cycles(clock::now) }
             // every account is needed here, a transfer only shows when both of its sides do
-            .flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)) },
-    ) { account, txns, cats, inCycle ->
-        val totals = MoneyTotals.of(MoneyTotals.countable(inCycle).filter { it.accountId == accountId })
+            .flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone) - TransferMatcher.PICK_WINDOW_MILLIS, c.endMillis(zone)).map { c to it } },
+    ) { account, txns, cats, (cycle, around) ->
+        val totals = MoneyTotals.of(MoneyTotals.countable(around).filter { it.accountId == accountId && it.occurredAt >= cycle.startMillis(zone) })
         AccountDetailState(
             loading = false,
             account = account,

@@ -106,6 +106,27 @@ class BankWordingTest {
         assertEquals(91_518_75L, t.balanceAfterCents)
     }
 
+    @Test fun anOverdrawnBalanceIsBelowZero() = runBlocking<Unit> {
+        fun body(amount: String, balance: String) = "LKR $amount debited from A/C ...5566 at KEELLS on 24/07/2026. Bal LKR $balance"
+        val types = setUpBank(listOf(body("100.00", "50.00"), body("250.00", "-200.00")))
+        assertEquals(1, types.size)
+        assertEquals(50_00L, paid(send(body("100.00", "50.00"))).balanceAfterCents)
+        val r = send(body("250.00", "-200.00")) as ProcessResult.Recorded
+        assertEquals(-200_00L, r.transaction.balanceAfterCents)
+        assertNull(r.inferred)
+    }
+
+    @Test fun aMessageDatedInTheFutureDoesNotFreezeTheBalance() = runBlocking<Unit> {
+        g.addAccount("Bank", "BANK", null, null)
+        cardRule()
+        val now = 1_000_000_000L
+        val year = 365 * 24 * 60 * 60_000L
+        g.pipeline.process(IncomingSms("BANK", card("KEELLS", balance = "900.00"), now + year, now))
+        g.pipeline.process(IncomingSms("BANK", card("ODEL", balance = "800.00"), now + 60_000, now + 60_000))
+        assertEquals(800_00L, g.accounts.forSender("BANK").single().balanceCents)
+        assertEquals(2, g.transactions.observeRecent(9).first().size)
+    }
+
     @Test fun payingACardBillIsNotSpending() = runBlocking<Unit> {
         val body = "Thank you for your payment of LKR 57,018.67 made to Card # 123456*****1234 on 27-06-2026."
         assertEquals(Direction.IGNORE, setUpBank(listOf(body)).single().direction)
