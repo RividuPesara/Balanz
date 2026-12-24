@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.balanz.core.designsystem.theme.BalanzTheme
+import com.balanz.core.domain.Cycle
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -15,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 class BudgetScreenTest {
@@ -48,5 +50,17 @@ class BudgetScreenTest {
         compose.onNodeWithText("2 not filed yet").performClick()
 
         assertEquals(1, inbox)
+    }
+
+    private val dec = CycleSpend(Cycle(LocalDate.of(2026, 11, 26), LocalDate.of(2026, 12, 26)), 4_000_00, 0, 10_000_00, 500_00)
+
+    @Test fun savedCountsMoneyThatIsNotExplainedYet() {
+        assertEquals(5_500_00L, dec.savedCents)
+    }
+
+    @Test fun aMonthThatStartsLateIsCalledByItsDates() {
+        val today = LocalDate.of(2026, 12, 24)
+        assertEquals("26 Nov to 25 Dec", monthName(dec.cycle, today))
+        assertEquals("December 2026", monthName(Cycle(LocalDate.of(2026, 12, 1), LocalDate.of(2027, 1, 1)), today))
     }
 }

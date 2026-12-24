@@ -286,4 +286,16 @@ class HomeViewModelTest {
         val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 7_500_00L && it.budget != null } }
         assertEquals(6_500_00L, s.unfiledCents)
     }
+
+    @Test fun savedCountsMoneyThatIsNotExplainedYet() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 900_00, LocalDate.of(2026, 2, 27))
+        add(TxnType.EXPENSE, 4_000_00, LocalDate.of(2026, 3, 2))
+        add(TxnType.UNKNOWN_IN, 10_000_00, LocalDate.of(2026, 3, 3))
+        add(TxnType.UNKNOWN_OUT, 500_00, LocalDate.of(2026, 3, 4))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.unexplainedOutCents == 500_00L } }
+        assertEquals(0L, s.moneyInCents)
+        assertEquals(5_500_00L, s.savedCents)
+    }
 }

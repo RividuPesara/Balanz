@@ -44,17 +44,21 @@ import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.ui.TotalsNotes
 import com.balanz.core.ui.TransactionRow
+import com.balanz.core.model.TxnSource
 import com.balanz.core.ui.cycleLabel
 import com.balanz.core.ui.dayHeading
+import com.balanz.core.ui.formatWhen
+import com.balanz.core.ui.outText
 
 @Composable
 fun HistoryRoute(bottomPadding: Dp, onOpen: (Long) -> Unit, onAdd: () -> Unit, viewModel: HistoryViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     HistoryScreen(
         state, bottomPadding,
-        HistoryActions(viewModel::previous, viewModel::next, viewModel::setType, viewModel::setAccount, viewModel::setCategory, onOpen, onAdd, viewModel::setTag),
+        HistoryActions(viewModel::previous, viewModel::next, viewModel::setType, viewModel::setAccount, viewModel::setCategory, onOpen, onAdd, viewModel::setTag, viewModel::link),
     )
 }
 
@@ -67,6 +71,7 @@ class HistoryActions(
     val open: (Long) -> Unit = {},
     val add: () -> Unit = {},
     val tag: (Long?) -> Unit = {},
+    val link: (TransferSuggestion) -> Unit = {},
 )
 
 private val typeLabels = mapOf(TypeFilter.ALL to "All", TypeFilter.OUT to "Money out", TypeFilter.IN to "Money in", TypeFilter.TRANSFER to "Transfers")
@@ -97,7 +102,7 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
             item(key = "totals") {
                 Row(Modifier.padding(top = 12.dp, start = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill(formatMoney(state.inCents), Balanz.colors.income, icon = Icons.AutoMirrored.Rounded.TrendingUp)
-                    StatusPill("-" + formatMoney(state.outCents), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
+                    StatusPill(outText(state.outCents), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
                 }
             }
             if (state.unexplainedInCents > 0 || state.unexplainedOutCents > 0 || state.likelyTransfers > 0) {
@@ -112,7 +117,18 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
             }
             item(key = "filters") { Filters(state, actions) }
 
-            if (!state.loading && state.days.isEmpty()) {
+            if (state.likely.isNotEmpty()) {
+                item(key = "likely") {
+                    SectionTitle("Likely transfers")
+                    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                        state.likely.forEachIndexed { i, pair ->
+                            if (i > 0) RowDivider()
+                            LikelyRow(pair, state.accountNames) { actions.link(pair) }
+                        }
+                    }
+                }
+            }
+            if (!state.loading && state.days.isEmpty() && state.likely.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
                         "Nothing here",
@@ -140,6 +156,27 @@ fun HistoryScreen(state: HistoryState, bottomPadding: Dp, actions: HistoryAction
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LikelyRow(pair: TransferSuggestion, names: Map<Long, String>, onLink: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "${names[pair.outflow.accountId].orEmpty()} to ${names[pair.inflow.accountId].orEmpty()}",
+                style = MaterialTheme.typography.titleSmall,
+                color = Balanz.colors.ink,
+            )
+            val at = if (pair.outflow.source == TxnSource.INFERRED) pair.inflow.occurredAt else pair.outflow.occurredAt
+            Text(
+                formatWhen(at) + if (pair.feeCents > 0) " · ${formatMoney(pair.feeCents)} charge" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Balanz.colors.muted,
+            )
+        }
+        Text(formatMoney(minOf(pair.outflow.amountCents, pair.inflow.amountCents)), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+        SoftChip("Link", onLink, modifier = Modifier.padding(start = 12.dp), selected = true)
     }
 }
 

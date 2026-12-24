@@ -45,6 +45,7 @@ import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.TransactionRow
+import com.balanz.core.ui.outText
 import com.balanz.core.ui.accountSubtitle
 
 @Composable
@@ -83,7 +84,7 @@ fun AccountDetailScreen(state: AccountDetailState, onBack: () -> Unit, onEdit: (
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 StatusPill(formatMoney(state.inThisCycle), Balanz.colors.income, icon = Icons.AutoMirrored.Rounded.TrendingUp)
-                                StatusPill("-" + formatMoney(state.outThisCycle), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
+                                StatusPill(outText(state.outThisCycle), Balanz.colors.expense, icon = Icons.AutoMirrored.Rounded.TrendingDown)
                                 Text("this month", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.align(Alignment.CenterVertically))
                             }
                         }

@@ -1,4 +1,9 @@
 1.0.0
-Opening an account with a very long history no longer crashes the app
-Payments not filed yet open from Budget so you can pick their category
+Saved now shows what your balances really did, even when your bank sends no message for money in
+More transfers between your own accounts are spotted and kept out of your spending
+Link likely transfers from the Transfers filter in History
 Bank charges on your own transfers are filed by themselves, and you can change the category
+Payments not filed yet open from Budget so you can pick their category
+A bank message sent twice is no longer counted twice
+Opening an account with a very long history no longer crashes the app
+Bank adverts stay out of your inbox

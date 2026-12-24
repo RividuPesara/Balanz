@@ -43,4 +43,9 @@ class TransactionTextTest {
     @Test fun everyAccountIconHasAName() {
         assertEquals(BalanzIcons.accounts.keys, BalanzIcons.accountLabels.keys)
     }
+
+    @Test fun nothingSpentHasNoMinusSign() {
+        assertEquals("0", outText(0))
+        assertEquals("-500", outText(500_00))
+    }
 }

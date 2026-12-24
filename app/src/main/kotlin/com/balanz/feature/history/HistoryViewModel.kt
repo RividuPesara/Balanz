@@ -12,6 +12,7 @@ import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.domain.TransferMatcher
+import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.Tag
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -55,6 +57,7 @@ data class HistoryState(
     val unexplainedInCents: Long = 0,
     val unexplainedOutCents: Long = 0,
     val likelyTransfers: Int = 0,
+    val likely: List<TransferSuggestion> = emptyList(),
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
     val tags: List<Tag> = emptyList(),
@@ -67,7 +70,7 @@ data class HistoryState(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
-    transactions: TransactionRepo,
+    private val transactions: TransactionRepo,
     accounts: AccountRepo,
     categories: CategoryRepo,
     settings: SettingsRepo,
@@ -103,6 +106,7 @@ class HistoryViewModel @Inject constructor(
     ) { (c, current, all), f, accountList, cats, (tagList, links) ->
         val shown = all.filter { it.occurredAt >= c.startMillis(zone) && matches(it, f, links[it.id].orEmpty()) }
         val shownIds = shown.map { it.id }.toSet()
+        val pairs = TransferMatcher.likely(all)
         val totals = MoneyTotals.of(MoneyTotals.countable(all).filter { it.id in shownIds })
         HistoryState(
             loading = false,
@@ -114,13 +118,21 @@ class HistoryViewModel @Inject constructor(
             outCents = totals.outCents,
             unexplainedInCents = totals.unexplainedInCents,
             unexplainedOutCents = totals.unexplainedOutCents,
-            likelyTransfers = TransferMatcher.likely(all).count { it.outflow.id in shownIds || it.inflow.id in shownIds },
+            likelyTransfers = pairs.count { it.outflow.id in shownIds || it.inflow.id in shownIds },
+            likely = if (f.type != TypeFilter.TRANSFER || f.tagId != null) emptyList() else pairs.filter { p ->
+                val sides = listOf(p.outflow, p.inflow)
+                sides.any { it.occurredAt >= c.startMillis(zone) } && (f.accountId == null || sides.any { it.accountId == f.accountId })
+            }.sortedByDescending { it.outflow.occurredAt },
             accounts = accountList,
             categories = cats,
             tags = tagList,
             today = day(clock.now()),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryState())
+
+    fun link(pair: TransferSuggestion) {
+        viewModelScope.launch { transactions.linkTransfer(pair.outflow.id, pair.inflow.id) }
+    }
 
     fun previous() = offset.update { it - 1 }
 

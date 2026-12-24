@@ -45,8 +45,15 @@ data class BudgetEdit(val category: Category, val text: String, val showError: B
     val cents: Long? get() = text.takeIf { amountProblem(it) == null }?.toCentsOrNull()
 }
 
-data class CycleSpend(val start: LocalDate, val spentCents: Long, val inCents: Long = 0, val unexplainedInCents: Long = 0) {
-    val savedCents: Long get() = inCents - spentCents
+data class CycleSpend(
+    val cycle: Cycle,
+    val spentCents: Long,
+    val inCents: Long = 0,
+    val unexplainedInCents: Long = 0,
+    val unexplainedOutCents: Long = 0,
+) {
+    val start: LocalDate get() = cycle.start
+    val savedCents: Long get() = inCents + unexplainedInCents - spentCents - unexplainedOutCents
 }
 
 private data class CycleWindow(val cycle: Cycle, val current: Boolean, val trend: List<Cycle>, val txns: List<Transaction>)
@@ -135,7 +142,7 @@ class BudgetViewModel @Inject constructor(
             val from = t.startMillis(zone)
             val to = t.endMillis(zone)
             val inCycle = w.txns.filter { it.occurredAt >= from && it.occurredAt < to }
-            MoneyTotals.of(inCycle).let { CycleSpend(t.start, it.outCents, it.inCents, it.unexplainedInCents) }
+            MoneyTotals.of(inCycle).let { CycleSpend(t, it.outCents, it.inCents, it.unexplainedInCents, it.unexplainedOutCents) }
         }
         val planned = trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES)
         val unclear = BudgetPlanner.incomeUnclear(planned.sumOf { it.inCents }, planned.sumOf { it.unexplainedInCents })

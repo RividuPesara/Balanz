@@ -271,4 +271,10 @@ class InboxViewModelTest {
         val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() } }
         assertEquals(listOf(4_500_00L), s.recurring.map { it.latestCents })
     }
+
+    @Test fun repeatsAreNotOfferedToBeKeptInOneGo() {
+        val old = Transaction(id = 1, accountId = 1, type = TxnType.EXPENSE, amountCents = 100, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 5)
+        val items = listOf(old, old.copy(id = 2, possibleDuplicateOf = 1)).map { PendingItem(it, null, null, null) }
+        assertEquals(1, InboxState(pending = items, cycleStartMillis = 10).olderCount)
+    }
 }
