@@ -71,6 +71,20 @@ class HistoryViewModelTest {
         assertTrue(withTimeout(5_000) { vm.state.first { it.isCurrent } }.isCurrent)
     }
 
+    @Test fun aTransferOverTheLastNightIsNotSpendingInTheMonthItLeft() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val (bank, savings) = graph.addAccount("Bank", "BANK") to graph.addAccount("Savings", "SAVE")
+        val midnight = LocalDate.of(2026, 3, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        graph.transactions.insert(txn(TxnType.EXPENSE, bank).copy(amountCents = 5_000_00, status = TxnStatus.PENDING, occurredAt = midnight - 5 * 60_000))
+        graph.transactions.insert(txn(TxnType.INCOME, savings).copy(amountCents = 5_000_00, status = TxnStatus.PENDING, occurredAt = midnight + 5 * 60_000))
+        graph.transactions.insert(txn(TxnType.EXPENSE, bank).copy(occurredAt = millis(LocalDate.of(2026, 2, 3))))
+
+        vm.previous()
+        val feb = withTimeout(5_000) { vm.state.first { !it.isCurrent && it.days.size == 2 } }
+        assertEquals(100L, feb.outCents)
+        assertEquals(1, feb.likelyTransfers)
+    }
+
     @Test fun tagFilterShowsOnlyTaggedTransactions() {
         val txn = com.balanz.core.model.Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 100, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1)
         val f = HistoryFilters(tagId = 7)

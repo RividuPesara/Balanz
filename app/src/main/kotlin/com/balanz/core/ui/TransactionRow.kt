@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +107,8 @@ fun TransactionRow(
         leading = { IconBadge(icon, tint = tint, container = tint.copy(alpha = 0.12f)) },
         trailing = {
             Column(horizontalAlignment = Alignment.End) {
-                MoneyText(
+                if (txn.needsAmount) Text(txn.note.orEmpty(), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                else MoneyText(
                     txn.signedCents(),
                     MaterialTheme.typography.titleSmall,
                     prefix = "",

@@ -92,9 +92,9 @@ class HistoryViewModel @Inject constructor(
     }
 
     // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
-    // the cycle before is read too so a transfer across the first night pairs up the same way as on home
+    // the days around it are read too so a transfer across the first or last night pairs up the same way as on home
     private val cycleTxns = cycle.flatMapLatest { (c, current, before) ->
-        transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
+        transactions.observeBetween(before.startMillis(zone), c.endMillis(zone) + TransferMatcher.PICK_WINDOW_MILLIS).map { Triple(c, current, it) }
     }
 
     val state: StateFlow<HistoryState> = combine(
@@ -104,7 +104,7 @@ class HistoryViewModel @Inject constructor(
         categories.observeAll(),
         combine(tags.observeAll(), tags.observeLinks()) { t, l -> t to l },
     ) { (c, current, all), f, accountList, cats, (tagList, links) ->
-        val shown = all.filter { it.occurredAt >= c.startMillis(zone) && matches(it, f, links[it.id].orEmpty()) }
+        val shown = all.filter { it.occurredAt >= c.startMillis(zone) && it.occurredAt < c.endMillis(zone) && matches(it, f, links[it.id].orEmpty()) }
         val shownIds = shown.map { it.id }.toSet()
         val pairs = TransferMatcher.likely(all)
         val totals = MoneyTotals.of(MoneyTotals.countable(all).filter { it.id in shownIds })
@@ -121,7 +121,7 @@ class HistoryViewModel @Inject constructor(
             likelyTransfers = pairs.count { it.outflow.id in shownIds || it.inflow.id in shownIds },
             likely = if (f.type != TypeFilter.TRANSFER || f.tagId != null) emptyList() else pairs.filter { p ->
                 val sides = listOf(p.outflow, p.inflow)
-                sides.any { it.occurredAt >= c.startMillis(zone) } && (f.accountId == null || sides.any { it.accountId == f.accountId })
+                sides.any { it.occurredAt >= c.startMillis(zone) && it.occurredAt < c.endMillis(zone) } && (f.accountId == null || sides.any { it.accountId == f.accountId })
             }.sortedByDescending { it.outflow.occurredAt },
             accounts = accountList,
             categories = cats,

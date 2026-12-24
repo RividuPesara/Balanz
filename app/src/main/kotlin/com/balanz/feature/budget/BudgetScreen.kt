@@ -307,7 +307,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
             }
             if (tab == 1 && hasTrend) {
                 item(key = "trend-title") { SectionTitle("Last ${state.trend.size} months") }
-                item(key = "trend") { TrendCard(state.trend) }
+                item(key = "trend") { TrendCard(state.trend, state.averageBeforeCents) }
             }
 
             if (tab == 0) {
@@ -703,10 +703,8 @@ private val trendDay = DateTimeFormatter.ofPattern("d MMM")
 private fun trendLabel(start: LocalDate): String = start.format(if (start.dayOfMonth == 1) trendMonth else trendDay)
 
 @Composable
-private fun TrendCard(trend: List<CycleSpend>) {
+private fun TrendCard(trend: List<CycleSpend>, average: Long?) {
     val viewed = trend.lastOrNull() ?: return
-    val before = trend.dropLast(1).filter { it.spentCents > 0 }
-    val average = if (before.isEmpty()) null else before.sumOf { it.spentCents } / before.size
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {

@@ -64,7 +64,9 @@ class SmsPipeline @Inject constructor(
     // pass an engine when feeding many messages so the rules compile once
     suspend fun process(sms: IncomingSms, engine: RuleEngine? = null): ProcessResult {
         val ruleEngine = engine ?: buildEngine()
-        return tx { processLocked(sms, ruleEngine) }
+        // a bank clock running ahead would make every later message look older than this one
+        val dated = if (sms.sentAt > sms.receivedAt + CLOCK_SKEW) sms.copy(sentAt = sms.receivedAt, sentAtKnown = false) else sms
+        return tx { processLocked(dated, ruleEngine) }
     }
 
     // returns how many unmatched messages from this sender were consumed
@@ -253,6 +255,7 @@ class SmsPipeline @Inject constructor(
 
     companion object {
         private const val MIN_TAIL = 3
+        const val CLOCK_SKEW = 5 * 60_000L
 
         fun resolveAccount(candidates: List<Account>, digits: String?, tail: String? = digits): Account? {
             if (digits.isNullOrEmpty()) return candidates.singleOrNull()
