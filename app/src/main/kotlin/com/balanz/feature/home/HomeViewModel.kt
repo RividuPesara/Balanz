@@ -62,7 +62,9 @@ data class HomeState(
     val totalBalanceCents: Long get() = counted.sumOf { it.balanceCents ?: 0 }
     val hasBalances: Boolean get() = counted.any { it.balanceCents != null }
     val moneyInCents: Long get() = inCents + startingCents
-    val savedCents: Long get() = moneyInCents - spentCents
+
+    // follows the balances, some banks never send a message when money arrives
+    val savedCents: Long get() = moneyInCents + unexplainedInCents - spentCents - unexplainedOutCents
 
     // with budgets set the chart follows budgeted spending against an even pace, otherwise all spending against last cycle
     val pace: SpendPace? get() {

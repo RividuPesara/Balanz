@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.balanz.core.common.formatMoney
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.component.StatusPill
@@ -39,6 +40,8 @@ fun TxnType.label(): String = when (this) {
     TxnType.UNKNOWN_IN -> "Unexplained money in"
     TxnType.UNKNOWN_OUT -> "Unexplained money out"
 }
+
+fun outText(cents: Long): String = if (cents == 0L) formatMoney(0) else "-" + formatMoney(cents)
 
 fun Transaction.signedCents(): Long = if (type.isOutflow) -amountCents else amountCents
 

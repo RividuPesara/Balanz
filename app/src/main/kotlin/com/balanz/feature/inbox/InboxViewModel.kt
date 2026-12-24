@@ -78,7 +78,7 @@ data class InboxState(
     val changed: List<ChangedSender> = emptyList(),
     val recurring: List<RecurringGroup> = emptyList(),
 ) {
-    val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis }
+    val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis && it.txn.possibleDuplicateOf == null }
 }
 
 private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate, val moneySenders: Set<String>)

@@ -22,6 +22,7 @@ import com.balanz.core.model.RuleOp
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
+import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.model.TxnType
 import com.balanz.core.rules.RulePacks
 import kotlinx.coroutines.CoroutineScope
@@ -577,5 +578,27 @@ class SmsPipelineTest {
         val later = pipeline.process(IncomingSms("BOC", body, 4 * day, 4 * day)) as ProcessResult.Recorded
         assertNull(later.transaction.possibleDuplicateOf)
         assertEquals(TxnType.UNKNOWN_IN, later.inferred!!.type)
+    }
+
+    @Test fun aRepeatedMessageIsStillAskedAboutAfterOlderOnesAreKept() = runBlocking<Unit> {
+        addAccount("BOC", "BOC", "345")
+        rules.addPack(RulePacks.boc())
+        val body = card("999.99", "9,000.01")
+        val first = pipeline.process(IncomingSms("BOC", body, 100_000, 100_000)) as ProcessResult.Recorded
+        val again = pipeline.process(IncomingSms("BOC", body, 160_000, 160_000)) as ProcessResult.Recorded
+
+        txns.keepWithoutReview(listOf(first.transaction.id, again.transaction.id))
+        txns.confirmPendingBefore(200_000)
+
+        assertEquals(TxnStatus.CONFIRMED, txns.get(first.transaction.id)!!.status)
+        assertEquals(TxnStatus.PENDING, txns.get(again.transaction.id)!!.status)
+        assertEquals(999_99L, MoneyTotals.of(MoneyTotals.countable(txns.all())).outCents)
+    }
+
+    @Test fun anAdvertFromTheBankIsNotKept() = runBlocking<Unit> {
+        addAccount("BOC", "BOC", "345")
+        rules.addPack(RulePacks.boc())
+        assertEquals(ProcessResult.Ignored, sms("BOC", "Switch to our new app today. Download it from Play Store or App Store", 10_000))
+        assertTrue(unmatched.observeAll().first().isEmpty())
     }
 }

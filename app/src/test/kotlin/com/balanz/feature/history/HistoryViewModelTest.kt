@@ -110,4 +110,22 @@ class HistoryViewModelTest {
         val filtered = withTimeout(5_000) { vm.state.first { it.filters.accountId == bank } }
         assertEquals(700_00L, filtered.outCents)
     }
+
+    @Test fun theTransferFilterOffersLikelyOnesToLink() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val a = graph.addAccount("Bank", "BANK")
+        val b = graph.addAccount("Savings", "SAVE")
+        val at = millis(LocalDate.of(2026, 3, 5))
+        val pending = txn(TxnType.EXPENSE, a).copy(status = TxnStatus.PENDING, occurredAt = at)
+        val out = graph.transactions.insert(pending.copy(amountCents = 5_025_00))
+        val inflow = graph.transactions.insert(pending.copy(type = TxnType.INCOME, accountId = b, amountCents = 5_000_00))
+        vm.setType(TypeFilter.TRANSFER)
+
+        val s = withTimeout(5_000) { vm.state.first { it.likely.isNotEmpty() } }
+        assertEquals(out to inflow, s.likely.single().let { it.outflow.id to it.inflow.id })
+
+        vm.link(s.likely.single())
+        val linked = withTimeout(5_000) { vm.state.first { it.likely.isEmpty() && it.days.isNotEmpty() } }
+        assertEquals(setOf(out, inflow), linked.days.flatMap { d -> d.items.map { it.id } }.toSet())
+    }
 }

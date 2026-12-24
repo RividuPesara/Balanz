@@ -27,4 +27,12 @@ class BankTextTest {
     @Test fun anAmountThatStartsWithADotIsMoney() {
         assertTrue(BankText.looksLikeBank("Interest of Rs .75 credited to A/C No XXXXXXXXXX345"))
     }
+
+    @Test fun advertsAreToldApartFromBankMessages() {
+        assertTrue(BankText.isAdvert("Final Reminder: Old App will be discontinued soon. Download the new one from Play Store or App Store"))
+        assertTrue(BankText.isAdvert("Stay tuned tonight to see who wins the Grand Prize, a house worth Rs.30 Mn"))
+        assertFalse(BankText.isAdvert("Your e-statement for November is ready"))
+        assertFalse(BankText.isAdvert("Rs 500.00 debited from A/C No XXXXXXXXXX345. Download our app from Play Store"))
+        assertFalse(BankText.isAdvert("Your card payment was declined. Download our app for details"))
+    }
 }

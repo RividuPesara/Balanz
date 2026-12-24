@@ -205,6 +205,14 @@ private fun CycleCard(state: HomeState, onBudget: () -> Unit, onInbox: () -> Uni
             Figure("Money out", state.spentCents, Balanz.colors.expense, Modifier.weight(1f))
             Figure("Saved", state.savedCents, if (state.savedCents < 0) Balanz.colors.expense else Balanz.colors.ink, Modifier.weight(1f))
         }
+        if (state.unexplainedInCents > 0 || state.unexplainedOutCents > 0) {
+            Text(
+                "Saved also counts the unexplained money below",
+                style = MaterialTheme.typography.bodySmall,
+                color = Balanz.colors.muted,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
         if (state.startingCents > 0 || state.startingIsYours) {
             Text(
                 "Includes ${formatMoney(state.startingCents)} starting balance",

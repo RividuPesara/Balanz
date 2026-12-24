@@ -125,6 +125,7 @@ class SmsPipeline @Inject constructor(
             RuleResult.Blocked -> return ProcessResult.Blocked
             RuleResult.Ignored -> return ProcessResult.Ignored
             is RuleResult.NoMatch -> {
+                if (BankText.isAdvert(r.text)) return ProcessResult.Ignored
                 val id = unmatched.insert(UnmatchedSms(sender = sms.sender, body = sms.body, receivedAt = sms.receivedAt, sentAt = sms.sentAt, smsHash = hash))
                 return ProcessResult.Unmatched(id, sms.sender, engine.formatChanged(sms.sender, r.text))
             }
@@ -214,7 +215,7 @@ class SmsPipeline @Inject constructor(
     }
 
     private suspend fun findTransfer(txn: Transaction): TransferSuggestion? {
-        val window = TransferMatcher.WINDOW_MILLIS
+        val window = TransferMatcher.CHARGED_WINDOW_MILLIS
         val from = minOf(txn.windowStart ?: txn.occurredAt, txn.occurredAt - window)
         val nearby = transactions.between(from, txn.occurredAt + window)
         val covering = transactions.inferredCovering(txn.occurredAt)

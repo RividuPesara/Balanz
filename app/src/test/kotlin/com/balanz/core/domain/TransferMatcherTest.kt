@@ -120,4 +120,31 @@ class TransferMatcherTest {
         assertFalse(found.splits)
         assertEquals(out.id, TransferMatcher.candidates(inflow, 1, listOf(out)).single().txn.id)
     }
+
+    @Test fun theUsualTransferChargeAllowsMoreTimeBetweenTheMessages() {
+        val charged = out.copy(amountCents = 6_525_00)
+        assertTrue(TransferMatcher.matches(charged, t(2, TxnType.INCOME, account = 2, at = 12 * min)))
+        assertFalse(TransferMatcher.matches(charged, t(2, TxnType.INCOME, account = 2, at = 341 * min)))
+        assertFalse(TransferMatcher.matches(out.copy(amountCents = 6_510_00), t(2, TxnType.INCOME, account = 2, at = 12 * min)))
+    }
+
+    private val both = t(9, TxnType.UNKNOWN_IN, account = 2, at = 300 * min, amount = 10_000_00, source = TxnSource.INFERRED, windowStart = 50 * min)
+
+    @Test fun twoTransfersThatAddUpToOneGapAreBothLikely() {
+        val second = t(2, TxnType.EXPENSE, account = 1, at = 200 * min, amount = 3_500_00)
+        val pairs = TransferMatcher.likely(listOf(out, second, both))
+        assertEquals(listOf(1L to 9L, 2L to 9L), pairs.map { it.outflow.id to it.inflow.id })
+        assertEquals(2, TransferMatcher.suggestAll(listOf(out, second, both)).size)
+        assertTrue(MoneyTotals.countable(listOf(out, second, both)).isEmpty())
+    }
+
+    @Test fun transfersThatDoNotAddUpToTheGapStayCounted() {
+        val second = t(2, TxnType.EXPENSE, account = 1, at = 200 * min, amount = 3_000_00)
+        assertTrue(TransferMatcher.likely(listOf(out, second, both)).isEmpty())
+    }
+
+    @Test fun aGapThatCouldBeMadeUpInTwoWaysIsNotGuessed() {
+        val second = t(2, TxnType.EXPENSE, account = 1, at = 200 * min, amount = 3_500_00)
+        assertTrue(TransferMatcher.likely(listOf(out, second, second.copy(id = 3), both)).isEmpty())
+    }
 }

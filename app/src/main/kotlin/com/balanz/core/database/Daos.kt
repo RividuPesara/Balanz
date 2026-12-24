@@ -250,10 +250,11 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE ruleId = :ruleId AND status = 'CONFIRMED' AND categoryId IS NOT NULL")
     suspend fun countConfirmedFromRule(ruleId: Long): Int
 
-    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND occurredAt < :before")
+    // a possible repeat still needs an answer or it would count twice
+    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND possibleDuplicateOf IS NULL AND occurredAt < :before")
     suspend fun confirmPendingBefore(before: Long): Int
 
-    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND id IN (:ids)")
+    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND possibleDuplicateOf IS NULL AND id IN (:ids)")
     suspend fun confirmPending(ids: List<Long>)
 
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")

@@ -84,6 +84,7 @@ import com.balanz.core.model.TxnStatus
 import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.TransactionRow
+import com.balanz.core.domain.Cycle
 import com.balanz.core.ui.cycleLabel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -695,6 +696,9 @@ private fun Ranked(groups: List<SpendGroup>) {
 private const val RANKED_ROWS = 6
 
 private val trendMonth = DateTimeFormatter.ofPattern("MMM")
+private val trendDay = DateTimeFormatter.ofPattern("d MMM")
+
+private fun trendLabel(start: LocalDate): String = start.format(if (start.dayOfMonth == 1) trendMonth else trendDay)
 
 @Composable
 private fun TrendCard(trend: List<CycleSpend>) {
@@ -717,8 +721,8 @@ private fun TrendCard(trend: List<CycleSpend>) {
         Spacer(Modifier.height(14.dp))
         ColumnChart(
             trend.map { it.spentCents.toFloat() },
-            trend.map { it.start.format(trendMonth) },
-            description = trend.joinToString { "${it.start.format(trendMonth)} ${formatMoney(it.spentCents)}" },
+            trend.map { trendLabel(it.start) },
+            description = trend.joinToString { "${trendLabel(it.start)} ${formatMoney(it.spentCents)}" },
         )
     }
     SectionTitle("Saved each month")
@@ -727,8 +731,8 @@ private fun TrendCard(trend: List<CycleSpend>) {
             if (i > 0) RowDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(t.start.format(savedMonth), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
-                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                    Text(monthName(t.cycle, LocalDate.now()), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + (if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "") + (if (t.unexplainedOutCents > 0) ", ${formatMoney(t.unexplainedOutCents)} out unexplained" else ""), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 }
                 Text(
                     (if (t.savedCents < 0) "-" else "+") + formatMoney(kotlin.math.abs(t.savedCents)),
@@ -741,4 +745,6 @@ private fun TrendCard(trend: List<CycleSpend>) {
 }
 
 private val savedMonth = DateTimeFormatter.ofPattern("MMMM yyyy")
+
+internal fun monthName(cycle: Cycle, today: LocalDate): String = if (cycle.start.dayOfMonth == 1) cycle.start.format(savedMonth) else cycleLabel(cycle, today)
 

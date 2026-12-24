@@ -19,8 +19,11 @@ data class TransferCandidate(val txn: Transaction, val splits: Boolean, val feeC
 
 object TransferMatcher {
     const val WINDOW_MILLIS = 30 * 60 * 1000L
+    const val CHARGED_WINDOW_MILLIS = 4 * 60 * 60 * 1000L
     const val PICK_WINDOW_MILLIS = 3 * 24 * 60 * 60 * 1000L
     const val MAX_FEE_CENTS = 100_00L
+    private const val USUAL_FEE_CENTS = 25_00L
+    private const val MAX_PARTS = 6
 
     private val OUTFLOWS = setOf(TxnType.EXPENSE, TxnType.UNKNOWN_OUT)
     private val INFLOWS = setOf(TxnType.INCOME, TxnType.UNKNOWN_IN)
@@ -37,10 +40,13 @@ object TransferMatcher {
         val outAccount = outflow.accountId ?: return false
         val inAccount = inflow.accountId ?: return false
         if (outAccount == inAccount) return false
-        if (outflow.amountCents != inflow.amountCents && feeCents(outflow, inflow) == 0L) return false
+        val fee = feeCents(outflow, inflow)
+        if (outflow.amountCents != inflow.amountCents && fee == 0L) return false
 
+        // the fixed charge between banks is telling enough to wait longer for a slow message
+        val window = if (fee == USUAL_FEE_CENTS) CHARGED_WINDOW_MILLIS else WINDOW_MILLIS
         val bothSms = outflow.source == TxnSource.SMS && inflow.source == TxnSource.SMS
-        if (bothSms && abs(outflow.occurredAt - inflow.occurredAt) <= WINDOW_MILLIS) return true
+        if (bothSms && abs(outflow.occurredAt - inflow.occurredAt) <= window) return true
 
         // a bank with no credit sms only shows the inflow later as a gap with a time window
         val windowStart = inflow.windowStart
@@ -76,7 +82,9 @@ object TransferMatcher {
 
     // each transaction is used in at most one pair, exact amounts first then ones with a charge, then the closest in time
     fun suggestAll(transactions: List<Transaction>): List<TransferSuggestion> {
-        val whole = wholePairs(transactions)
+        val whole = eachOnce(wholePairs(transactions).sortedWith(closest))
+        val sums = sums(transactions, whole)
+        val used = (whole + sums).ids()
         val parts = transactions.filter { it.source == TxnSource.INFERRED }.flatMap { gap ->
             transactions.mapNotNull {
                 when {
@@ -86,13 +94,36 @@ object TransferMatcher {
                 }
             }
         }
-        return eachOnce(whole.sortedWith(closest) + parts.sortedBy { abs(it.outflow.occurredAt - it.inflow.occurredAt) })
+        val rest = parts.filter { it.outflow.id !in used && it.inflow.id !in used }
+        return whole + sums + eachOnce(rest.sortedBy { abs(it.outflow.occurredAt - it.inflow.occurredAt) })
     }
 
     // pairs sure enough to leave out of the totals until the user links them or files them as something else
     fun likely(transactions: List<Transaction>): List<TransferSuggestion> {
         val undecided = transactions.filter { it.status == TxnStatus.PENDING || it.categoryId == null }
-        return eachOnce(wholePairs(undecided).filter { it.feeCents == 0L || it.inflow.source == TxnSource.SMS }.sortedWith(closest))
+        val whole = eachOnce(wholePairs(undecided).filter { it.feeCents == 0L || it.inflow.source == TxnSource.SMS }.sortedWith(closest))
+        return whole + sums(undecided, whole)
+    }
+
+    private fun List<TransferSuggestion>.ids() = flatMap { listOf(it.outflow.id, it.inflow.id) }.toSet()
+
+    // several transfers made before the other bank's next message all land in one gap
+    private fun sums(transactions: List<Transaction>, taken: List<TransferSuggestion>): List<TransferSuggestion> {
+        val used = taken.ids().toMutableSet()
+        val byTime = transactions.filter { it.source == TxnSource.SMS && it.id !in used }.groupByTo(TreeMap()) { it.occurredAt }
+        return transactions.filter { it.unexplained() && it.source == TxnSource.INFERRED && it.id !in used }.sortedBy { it.occurredAt }.flatMap { gap ->
+            val inside = byTime.subMap(minOf(gap.windowStart ?: gap.occurredAt, gap.occurredAt), true, gap.occurredAt, true).values.flatten()
+            val parts = inside.filter { it.id !in used && (isPart(it, gap) || isPart(gap, it)) }.sortedBy { it.occurredAt }
+            onlySum(parts, gap.amountCents).onEach { used += it.id }
+                .map { if (gap.type.isOutflow) TransferSuggestion(gap, it) else TransferSuggestion(it, gap) }
+        }
+    }
+
+    // more than one way to reach the total would be a guess
+    private fun onlySum(parts: List<Transaction>, total: Long): List<Transaction> {
+        if (parts.size !in 2..MAX_PARTS) return emptyList()
+        val ways = (1 until (1 shl parts.size)).map { mask -> parts.filterIndexed { i, _ -> mask shr i and 1 == 1 } }
+        return ways.filter { way -> way.size > 1 && way.sumOf { it.amountCents } == total }.singleOrNull().orEmpty()
     }
 
     private fun wholePairs(transactions: List<Transaction>): List<TransferSuggestion> {
