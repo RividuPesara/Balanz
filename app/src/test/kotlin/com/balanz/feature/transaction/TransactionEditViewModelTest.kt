@@ -39,8 +39,10 @@ class TransactionEditViewModelTest {
 
     @After fun tearDown() = graph.close()
 
-    private fun vm(vararg args: Pair<String, Any>) = TransactionEditViewModel(
-        SavedStateHandle(mapOf(*args)),
+    private fun vm(vararg args: Pair<String, Any>) = vm(SavedStateHandle(mapOf(*args)))
+
+    private fun vm(saved: SavedStateHandle) = TransactionEditViewModel(
+        saved,
         graph.transactions,
         ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock),
         graph.accounts,
@@ -120,6 +122,7 @@ class TransactionEditViewModelTest {
         assertEquals(LocalDate.of(2026, 3, 5), v.ready().draft.date)
         v.onDate(LocalDate.of(2026, 3, 4))
         v.save()
+        v.save()
         v.finished()
 
         val t = graph.transactions.get(id)!!
@@ -137,6 +140,7 @@ class TransactionEditViewModelTest {
         val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
         v.ready()
         v.onNote("cash withdrawal")
+        v.save()
         v.save()
         v.finished()
         assertEquals(TxnType.UNKNOWN_OUT, graph.transactions.get(id)!!.type)
@@ -180,6 +184,7 @@ class TransactionEditViewModelTest {
         val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
         v.ready()
         v.onAccount(a)
+        v.save()
         v.save()
         v.finished()
         assertEquals(9_000_00L, graph.accounts.get(a)!!.balanceCents)
@@ -233,5 +238,81 @@ class TransactionEditViewModelTest {
         val s = withTimeout(5_000) { v.state.first { it.original?.amountCents == 10_000_00L } }
         assertEquals("10,000.00", s.draft.amount)
         assertEquals(2, graph.transactions.all().size)
+    }
+
+    private suspend fun pendingSms(account: Long, cents: Long = 365_00, type: TxnType = TxnType.EXPENSE) = graph.transactions.insert(
+        Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = graph.clock.now(), rawSms = "sms $cents", smsHash = "h$cents"),
+    )
+
+    @Test fun savingAWaitingPaymentWithoutACategoryAsksForOneFirst() = runBlocking<Unit> {
+        val id = pendingSms(graph.addAccount("Bank", "BANK"))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        v.ready()
+        v.save()
+        assertTrue(v.state.value.needsCategory)
+        assertFalse(v.state.value.done)
+
+        v.onCategory(v.state.value.expense.first().id)
+        assertFalse(v.state.value.needsCategory)
+        v.save()
+        v.finished()
+        assertEquals(TxnStatus.CONFIRMED, graph.transactions.get(id)!!.status)
+    }
+
+    @Test fun savingAgainKeepsThePaymentWaiting() = runBlocking<Unit> {
+        val id = pendingSms(graph.addAccount("Bank", "BANK"))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        v.ready()
+        v.onNote("Fuel")
+        v.save()
+        v.save()
+        v.finished()
+        assertEquals(TxnStatus.PENDING to "Fuel", graph.transactions.get(id)!!.let { it.status to it.note })
+    }
+
+    @Test fun aHugeAmountIsNotSaved() = runBlocking<Unit> {
+        val v = vm()
+        v.ready()
+        v.onAmount("5000000000000")
+        v.save()
+        assertTrue(v.state.value.showErrors)
+        assertEquals("That amount is too large", v.state.value.draft.amountError)
+    }
+
+    @Test fun filingABankChargeKeepsItWithItsTransfer() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        val out = pendingSms(bank, 7_025_00)
+        val inflow = pendingSms(savings, 7_000_00, TxnType.INCOME)
+        graph.transactions.linkTransfer(out, inflow)
+        val charge = graph.transactions.all().single { it.amountCents == 25_00L }
+
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to charge.id)
+        v.ready()
+        v.onCategory(v.state.value.expense.first().id)
+        v.save()
+        v.finished()
+        assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inflow)!!.type)
+        graph.transactions.unlinkTransfer(out)
+        assertEquals(7_025_00L, graph.transactions.get(out)!!.amountCents)
+        assertEquals(2, graph.transactions.all().size)
+    }
+
+    @Test fun whatWasTypedSurvivesAndroidClosingTheApp() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", null)
+        graph.addAccount("Bank", "BANK")
+        val saved = SavedStateHandle()
+        val v = vm(saved)
+        v.ready()
+        v.onAmount("777")
+        v.onAccount(cash)
+        v.onNote("lunch")
+        v.onDate(LocalDate.of(2026, 3, 4))
+        v.onCategory(v.state.value.expense.first().id)
+        v.onTag(9)
+        val typed = v.state.value.draft
+        // android hands back only what was written into the bundle
+        val restored = SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null)
+        assertEquals(typed, vm(restored).ready().draft)
     }
 }

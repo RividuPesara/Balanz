@@ -1,8 +1,11 @@
 package com.balanz.feature.transaction
 
+import android.os.Bundle
+import androidx.core.os.bundleOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.balanz.core.common.amountProblem
 import com.balanz.core.common.formatMoney
 import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.data.AccountRepo
@@ -25,12 +28,13 @@ import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.sms.SmsPipeline
 import com.balanz.core.ui.TransferPick
-import com.balanz.core.ui.isTransfer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -52,8 +56,8 @@ data class TxnDraft(
     val tagIds: Set<Long> = emptySet(),
     val newTag: String = "",
 ) {
-    val amountCents: Long? get() = amount.toCentsOrNull()?.takeIf { it > 0 }
-    val amountError: Boolean get() = amountCents == null
+    val amountCents: Long? get() = amount.takeIf { amountProblem(it) == null }?.toCentsOrNull()
+    val amountError: String? get() = amountProblem(amount)
 }
 
 data class TxnEditState(
@@ -72,8 +76,10 @@ data class TxnEditState(
     val linked: Transaction? = null,
     val pick: TransferPick? = null,
     val splitting: Boolean = false,
+    val askedCategory: Boolean = false,
 ) {
     val isNew: Boolean get() = original == null
+    val needsCategory: Boolean get() = askedCategory && draft.categoryId == null && draft.flow != MoneyFlow.TRANSFER
     val canSplit: Boolean get() = original?.isUnexplained == true && original.amountCents > 1
     val categories: List<Category> get() = when (draft.flow) {
         MoneyFlow.OUT -> expense
@@ -82,9 +88,33 @@ data class TxnEditState(
     }
 }
 
+private fun TxnDraft.toBundle() = bundleOf(
+    "amount" to amount, "flow" to flow.name, "account" to (accountId ?: NONE), "to" to (toAccountId ?: NONE), "category" to (categoryId ?: NONE),
+    "date" to date.toEpochDay(), "note" to note, "goal" to (goalId ?: NONE), "tags" to tagIds.toLongArray(), "newTag" to newTag,
+)
+
+private fun Bundle.toDraft(): TxnDraft {
+    fun id(key: String) = getLong(key, NONE).takeIf { it != NONE }
+    return TxnDraft(
+        amount = getString("amount").orEmpty(),
+        flow = MoneyFlow.entries.firstOrNull { it.name == getString("flow") } ?: MoneyFlow.OUT,
+        accountId = id("account"),
+        toAccountId = id("to"),
+        categoryId = id("category"),
+        date = LocalDate.ofEpochDay(getLong("date")),
+        note = getString("note").orEmpty(),
+        goalId = id("goal"),
+        tagIds = getLongArray("tags")?.toSet().orEmpty(),
+        newTag = getString("newTag").orEmpty(),
+    )
+}
+
+private const val NONE = -1L
+private const val DRAFT = "draft"
+
 @HiltViewModel
 class TransactionEditViewModel @Inject constructor(
-    saved: SavedStateHandle,
+    private val saved: SavedStateHandle,
     private val transactions: TransactionRepo,
     private val ledger: ManualLedger,
     private val accounts: AccountRepo,
@@ -103,7 +133,10 @@ class TransactionEditViewModel @Inject constructor(
     init {
         val id = saved.get<Long>(TXN_ID_ARG)?.takeIf { it > 0 }
         val accountId = saved.get<Long>(ACCOUNT_ID_ARG)?.takeIf { it > 0 }
-        viewModelScope.launch { load(id, accountId) }
+        viewModelScope.launch {
+            load(id, accountId)
+            state.map { it.draft }.distinctUntilChanged().collect { saved[DRAFT] = it.toBundle() }
+        }
     }
 
     private suspend fun load(id: Long?, accountId: Long?) {
@@ -131,7 +164,7 @@ class TransactionEditViewModel @Inject constructor(
             it.copy(
                 loading = false,
                 original = txn,
-                draft = draft,
+                draft = saved.get<Bundle>(DRAFT)?.toDraft() ?: draft,
                 accounts = accountList,
                 expense = expense,
                 income = income,
@@ -251,6 +284,11 @@ class TransactionEditViewModel @Inject constructor(
             _state.update { it.copy(showErrors = true) }
             return
         }
+        // without this the payment stays in the inbox and saving looks like it did nothing
+        if (!s.askedCategory && build(s, cents).status == TxnStatus.PENDING) {
+            _state.update { it.copy(askedCategory = true) }
+            return
+        }
         viewModelScope.launch {
             val txn = build(s, cents)
             val to = s.draft.toAccountId
@@ -285,7 +323,7 @@ class TransactionEditViewModel @Inject constructor(
             note = d.note.trim().ifEmpty { null },
             goalId = d.goalId.takeIf { d.flow != MoneyFlow.IN },
             // leaving a transfer breaks the pair so the other side is not left pointing at it
-            transferGroupId = old?.transferGroupId.takeIf { type.isTransfer },
+            transferGroupId = old?.transferGroupId.takeIf { type.isTransfer == old?.type?.isTransfer },
         )
     }
 

@@ -1,7 +1,10 @@
 package com.balanz.navigation
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -36,8 +43,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.balanz.core.designsystem.component.FloatingAddButton
 import com.balanz.core.designsystem.component.FloatingNavBar
+import com.balanz.core.designsystem.component.HideOnScroll
 import com.balanz.core.designsystem.component.NavItem
+import com.balanz.core.designsystem.component.sideInsetsPadding
+import com.balanz.core.notifications.OpenRequest
 import com.balanz.core.notifications.OpenTarget
+import com.balanz.core.ui.LocalRuleNames
+import com.balanz.core.ui.RuleNamesViewModel
 import com.balanz.feature.account.AccountDetailRoute
 import com.balanz.feature.budget.BudgetRoute
 import com.balanz.feature.history.HistoryRoute
@@ -70,11 +82,13 @@ private val tabs = listOf(
 )
 
 @Composable
-fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
+fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
     val navController = rememberNavController()
     var inboxTab by remember { mutableStateOf<InboxTab?>(null) }
-    LaunchedEffect(openTarget) {
-        val target = openTarget ?: return@LaunchedEffect
+    var inboxId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(openRequest) {
+        val target = openRequest?.target ?: return@LaunchedEffect
+        inboxId = openRequest.id.takeIf { target == OpenTarget.INBOX }
         val route = if (target == OpenTarget.BUDGET) BUDGET else INBOX
         if (route == INBOX) inboxTab = if (target == OpenTarget.UNMATCHED) InboxTab.UNMATCHED else InboxTab.PENDING
         if (route == BUDGET) navController.navigateToTab(BUDGET) else navController.navigate(INBOX) { launchSingleTop = true }
@@ -87,80 +101,87 @@ fun BalanzMain(openTarget: OpenTarget? = null, onOpened: () -> Unit = {}) {
     val bottomPadding = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val pagePadding = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize()) {
-        NavHost(
-            navController,
-            startDestination = HOME,
-            modifier = Modifier.fillMaxSize(),
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None },
-        ) {
-            composable(HOME) {
-                HomeRoute(
-                    bottomPadding + ADD_CLEARANCE,
-                    onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
-                    onBudget = { navController.navigateToTab(BUDGET) },
-                    onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
-                    onAccount = { navController.navigate("$ACCOUNT/$it") },
-                    onHistory = { navController.navigateToTab(HISTORY) },
-                    onOpen = { navController.navigate("$TXN?txnId=$it") },
+    val ruleNames by hiltViewModel<RuleNamesViewModel>().names.collectAsStateWithLifecycle()
+    // the button covers whatever row is under it, so it steps aside while the list is being read
+    val add = remember(route) { HideOnScroll() }
+
+    CompositionLocalProvider(LocalRuleNames provides ruleNames) {
+        Box(Modifier.fillMaxSize().nestedScroll(add)) {
+            NavHost(
+                navController,
+                startDestination = HOME,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) {
+                composable(HOME) {
+                    HomeRoute(
+                        bottomPadding + ADD_CLEARANCE,
+                        onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
+                        onBudget = { navController.navigateToTab(BUDGET) },
+                        onAccounts = { navController.navigate(ACCOUNTS_ROUTE) },
+                        onAccount = { navController.navigate("$ACCOUNT/$it") },
+                        onHistory = { navController.navigateToTab(HISTORY) },
+                        onOpen = { navController.navigate("$TXN?txnId=$it") },
+                    )
+                }
+                composable(INBOX) {
+                    InboxRoute(
+                        pagePadding,
+                        requestedTab = inboxTab,
+                        requestedId = inboxId,
+                        onTabConsumed = { inboxTab = null; inboxId = null },
+                        onTeach = { navController.navigateToRuleEditor(unmatchedId = it) },
+                        onOpen = { navController.navigate("$TXN?txnId=$it") },
+                        onBack = navController::popBackStack,
+                        onAddAccount = navController::navigateToNewAccount,
+                        onAnalyse = navController::navigateToSenderAnalysis,
+                    )
+                }
+                composable(BUDGET) {
+                    BudgetRoute(
+                        bottomPadding,
+                        onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
+                    )
+                }
+                composable(HISTORY) {
+                    HistoryRoute(bottomPadding, onOpen = { navController.navigate("$TXN?txnId=$it") }, onAdd = { navController.navigate(TXN) })
+                }
+                composable(
+                    "$TXN?txnId={txnId}&accountId={accountId}",
+                    arguments = listOf(
+                        navArgument("txnId") { type = NavType.LongType; defaultValue = -1L },
+                        navArgument("accountId") { type = NavType.LongType; defaultValue = -1L },
+                    ),
+                ) { TransactionEditRoute(onDone = navController::popBackStack) }
+                composable("$ACCOUNT/{accountId}", arguments = listOf(navArgument("accountId") { type = NavType.LongType })) {
+                    AccountDetailRoute(
+                        onBack = navController::popBackStack,
+                        onEdit = { navController.navigateToAccountEdit(it) },
+                        onOpen = { navController.navigate("$TXN?txnId=$it") },
+                        onAdd = { navController.navigate("$TXN?accountId=$it") },
+                    )
+                }
+                settingsScreens(navController, bottomPadding, onRules = { navController.navigate(RULES_ROUTE) })
+                rulesScreens(navController)
+            }
+            if (showBar) {
+                FloatingNavBar(
+                    items = tabs,
+                    selectedRoute = route,
+                    onSelect = { item -> navController.navigateToTab(item.route) },
+                    modifier = Modifier.align(Alignment.BottomCenter).sideInsetsPadding().navigationBarsPadding().padding(bottom = 12.dp),
                 )
             }
-            composable(INBOX) {
-                InboxRoute(
-                    pagePadding,
-                    requestedTab = inboxTab,
-                    onTabConsumed = { inboxTab = null },
-                    onTeach = { navController.navigateToRuleEditor(unmatchedId = it) },
-                    onOpen = { navController.navigate("$TXN?txnId=$it") },
-                    onBack = navController::popBackStack,
-                    onAddAccount = navController::navigateToNewAccount,
-                    onAnalyse = navController::navigateToSenderAnalysis,
-                )
-            }
-            composable(BUDGET) {
-                BudgetRoute(
-                    bottomPadding,
-                    onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
-                )
-            }
-            composable(HISTORY) {
-                HistoryRoute(bottomPadding, onOpen = { navController.navigate("$TXN?txnId=$it") }, onAdd = { navController.navigate(TXN) })
-            }
-            composable(
-                "$TXN?txnId={txnId}&accountId={accountId}",
-                arguments = listOf(
-                    navArgument("txnId") { type = NavType.LongType; defaultValue = -1L },
-                    navArgument("accountId") { type = NavType.LongType; defaultValue = -1L },
-                ),
-            ) { TransactionEditRoute(onDone = navController::popBackStack) }
-            composable("$ACCOUNT/{accountId}", arguments = listOf(navArgument("accountId") { type = NavType.LongType })) {
-                AccountDetailRoute(
-                    onBack = navController::popBackStack,
-                    onEdit = { navController.navigateToAccountEdit(it) },
-                    onOpen = { navController.navigate("$TXN?txnId=$it") },
-                    onAdd = { navController.navigate("$TXN?accountId=$it") },
-                )
-            }
-            settingsScreens(navController, bottomPadding, onRules = { navController.navigate(RULES_ROUTE) })
-            rulesScreens(navController)
-        }
-        if (showBar) {
-            FloatingNavBar(
-                items = tabs,
-                selectedRoute = route,
-                onSelect = { item -> navController.navigateToTab(item.route) },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
-            )
-        }
-        // stacked above the bar on the right where a thumb rests, not beside it
-        if (route == HOME) {
-            FloatingAddButton(
-                { navController.navigate(TXN) },
-                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 84.dp),
-            )
+            // stacked above the bar on the right where a thumb rests, not beside it
+            AnimatedVisibility(
+                route == HOME && add.shown,
+                Modifier.align(Alignment.BottomEnd).sideInsetsPadding().navigationBarsPadding().padding(end = 16.dp, bottom = 84.dp),
+                enter = scaleIn(),
+                exit = scaleOut(),
+            ) { FloatingAddButton({ navController.navigate(TXN) }) }
         }
     }
 }

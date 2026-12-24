@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -44,5 +45,18 @@ class AccountDetailViewModelTest {
         graph.clock.time = millis(LocalDate.of(2026, 4, 1))
         main.passTimeUntil { vm.state.value.outThisCycle == 0L }
         watching.cancel()
+    }
+
+    @Test fun aLikelyTransferIsNotSpending() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.clock.time = millis(LocalDate.of(2026, 3, 10))
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        listOf(Triple(bank, TxnType.EXPENSE, 7_025_00L), Triple(savings, TxnType.INCOME, 7_000_00L), Triple(bank, TxnType.EXPENSE, 300_00L)).forEach { (account, type, cents) ->
+            graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 2))))
+        }
+        val vm = AccountDetailViewModel(SavedStateHandle(mapOf(AccountDetailViewModel.ACCOUNT_ID_ARG to bank)), graph.accounts, graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock)
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.transactions.size == 2 } }
+        assertEquals(300_00L, s.outThisCycle)
     }
 }

@@ -42,7 +42,8 @@ class SmsAlerts @Inject constructor(
         if (transfer != null) {
             val from = name(transfer.outflow.accountId) ?: return
             val to = name(transfer.inflow.accountId) ?: return
-            notifier.post(NotificationText.transfer(transfer.outflow.amountCents, from, to), OpenTarget.INBOX, transfer.outflow.id)
+            notifier.cancelPayments(listOf(transfer.outflow.id, transfer.inflow.id))
+            notifier.post(NotificationText.transfer(minOf(transfer.outflow.amountCents, transfer.inflow.amountCents), from, to), OpenTarget.INBOX, transfer.outflow.id)
             return
         }
 

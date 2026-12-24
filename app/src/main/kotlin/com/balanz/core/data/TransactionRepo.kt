@@ -69,6 +69,8 @@ class TransactionRepo @Inject constructor(
     suspend fun delete(id: Long) = tx {
         val txn = dao.getById(id) ?: return@tx
         if (txn.smsHash != null) dao.remember(DismissedSmsEntity(txn.smsHash, smsBodyHash(txn.rawSms.orEmpty()), txn.occurredAt))
+        // the bank charge came out of the same message as the transfer
+        if (txn.type == TxnType.TRANSFER_OUT) txn.transferGroupId?.let { charges(it) }?.forEach { dao.delete(it.id) }
         dao.delete(id)
     }
 
@@ -82,7 +84,7 @@ class TransactionRepo @Inject constructor(
     suspend fun confirmCategory(id: Long, category: Category) = tx {
         val txn = dao.getById(id)?.toModel() ?: return@tx
         val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
-        dao.update(txn.copy(type = type, categoryId = category.id, status = TxnStatus.CONFIRMED, transferGroupId = null).toEntity())
+        dao.update(txn.copy(type = type, categoryId = category.id, status = TxnStatus.CONFIRMED, transferGroupId = txn.transferGroupId.takeIf { !txn.type.isTransfer }).toEntity())
     }
 
     // a notification can outlive the decision the user already made in the app
@@ -111,16 +113,21 @@ class TransactionRepo @Inject constructor(
 
     suspend fun confirmPendingBefore(before: Long): Int = dao.confirmPendingBefore(before)
 
+    // sqlite limits how many ids fit in one query
+    suspend fun keepWithoutReview(ids: List<Long>) = tx { ids.chunked(500).forEach { dao.confirmPending(it) } }
+
     // both sides share a group id and drop out of spending and income totals
     suspend fun linkTransfer(outflowId: Long, inflowId: Long): String = tx {
         val out = requireNotNull(dao.getById(outflowId)?.toModel()) { "no transaction $outflowId" }
         val inflow = requireNotNull(dao.getById(inflowId)?.toModel()) { "no transaction $inflowId" }
+        val groupId = UUID.randomUUID().toString()
+        val fee = TransferMatcher.feeCents(out, inflow)
         // an unexplained amount can hold the transfer and other money, the rest stays unexplained
         when {
+            fee > 0 -> takeCharge(out, fee, groupId)
             out.amountCents > inflow.amountCents -> splitOff(out, inflow.amountCents)
             inflow.amountCents > out.amountCents -> splitOff(inflow, out.amountCents)
         }
-        val groupId = UUID.randomUUID().toString()
         dao.markTransfer(outflowId, TxnType.TRANSFER_OUT, groupId)
         dao.markTransfer(inflowId, TxnType.TRANSFER_IN, groupId)
         groupId
@@ -129,18 +136,34 @@ class TransactionRepo @Inject constructor(
     // both sides go back to the inbox as they were before the link
     suspend fun unlinkTransfer(id: Long) = tx {
         val group = dao.getById(id)?.transferGroupId ?: return@tx
+        val charges = charges(group)
+        charges.forEach { dao.delete(it.id) }
         dao.getByGroup(group).map { it.toModel() }.forEach { t ->
             val type = when {
                 t.source == TxnSource.INFERRED -> if (t.type.isOutflow) TxnType.UNKNOWN_OUT else TxnType.UNKNOWN_IN
                 t.type.isOutflow -> TxnType.EXPENSE
                 else -> TxnType.INCOME
             }
-            dao.update(t.copy(type = type, transferGroupId = null, status = TxnStatus.PENDING).toEntity())
+            val whole = if (t.type == TxnType.TRANSFER_OUT) t.amountCents + charges.sumOf { it.amountCents } else t.amountCents
+            dao.update(t.copy(type = type, amountCents = whole, transferGroupId = null, status = TxnStatus.PENDING).toEntity())
         }
     }
 
     suspend fun linkedWith(txn: Transaction): Transaction? =
-        txn.transferGroupId?.let { g -> dao.getByGroup(g).map { it.toModel() }.firstOrNull { it.id != txn.id } }
+        txn.transferGroupId?.takeIf { txn.type.isTransfer }?.let { g -> dao.getByGroup(g).map { it.toModel() }.firstOrNull { it.id != txn.id && it.type.isTransfer } }
+
+    // a charge shares its transfer's group id so undoing the link can put it back
+    private suspend fun charges(group: String): List<Transaction> = models(dao.getByGroup(group)).filter { it.type == TxnType.EXPENSE }
+
+    private suspend fun takeCharge(out: Transaction, fee: Long, groupId: String) {
+        dao.update(out.copy(amountCents = out.amountCents - fee).toEntity())
+        dao.insert(
+            Transaction(
+                accountId = out.accountId, type = TxnType.EXPENSE, amountCents = fee, status = TxnStatus.CONFIRMED, source = out.source,
+                occurredAt = out.occurredAt, transferGroupId = groupId, ruleId = out.ruleId, note = CHARGE_NOTE,
+            ).toEntity(),
+        )
+    }
 
     // splits part of an unexplained amount into its own row so each part can be explained on its own
     suspend fun splitUnexplained(id: Long, partCents: Long): Long = tx {
@@ -168,6 +191,10 @@ class TransactionRepo @Inject constructor(
         dao.signedBetween(accountId, from, to, skip)
 
     // a payment typed in by hand that the bank sms is about to report again
+    // the balance is part of the text, so a second payment would read differently
+    suspend fun sentBefore(accountId: Long, body: String, at: Long): Transaction? =
+        dao.sameText(accountId, body, at - RESEND_WINDOW, at + RESEND_WINDOW)?.toModel()
+
     suspend fun manualTwin(accountId: Long, type: TxnType, amountCents: Long, at: Long): Transaction? =
         dao.manualTwin(accountId, listOf(type, if (type.isOutflow) TxnType.TRANSFER_OUT else TxnType.TRANSFER_IN), amountCents, at, at - TWIN_WINDOW, at + TWIN_WINDOW)?.toModel()
 
@@ -198,11 +225,22 @@ class TransactionRepo @Inject constructor(
         ),
     )
 
+    // some texts give the balance from before the payment, so a gap the size of that payment is taken back by the next one
+    suspend fun dropStaleGap(accountId: Long, seenAt: Long, signedCents: Long): Boolean {
+        val then = models(dao.getBetween(seenAt - 1, seenAt)).filter { it.accountId == accountId }
+        val gap = then.firstOrNull { it.source == TxnSource.INFERRED && it.isUnexplained && it.signedCents == -signedCents } ?: return false
+        if (then.none { it.source == TxnSource.SMS && it.occurredAt == seenAt && it.signedCents == signedCents }) return false
+        dao.delete(gap.id)
+        return true
+    }
+
     suspend fun clearDuplicate(id: Long) = dao.clearDuplicate(id)
 
     private companion object {
+        const val CHARGE_NOTE = "Bank charge"
         const val DELIVERY_MILLIS = 10 * 60 * 1000L
         const val TWIN_WINDOW = 2 * 24 * 60 * 60 * 1000L
+        private const val RESEND_WINDOW = 24 * 60 * 60 * 1000L
     }
 
     private fun models(list: List<com.balanz.core.database.TransactionEntity>) = list.map { it.toModel() }

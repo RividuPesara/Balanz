@@ -37,7 +37,7 @@ class SmsImporter @Inject constructor(
 ) {
     // silent on purpose so an import of years of sms never floods the shade
     // a period lets someone begin fresh instead of pulling in years of old payments
-    suspend fun import(period: ImportPeriod = ImportPeriod.ALL, from: LocalDate? = null, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
+    suspend fun import(period: ImportPeriod = ImportPeriod.ALL, from: LocalDate? = null, reviewOlder: Boolean = true, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
         val since = period.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault(), from)
         val senders = accounts.activeSenders()
         val messages = try {
@@ -46,7 +46,7 @@ class SmsImporter @Inject constructor(
             return ImportResult.NoPermission
         }
 
-        val result = read(messages, since, onProgress)
+        val result = read(messages, since, reviewOlder, onProgress)
         settings.setImportSince(since ?: 0)
         settings.setLastImportAt(clock.now())
         return result
@@ -62,14 +62,16 @@ class SmsImporter @Inject constructor(
         } catch (_: SecurityException) {
             return
         }
-        read(messages, s.importSince ?: ImportPeriod.CYCLE.since(clock.now(), s.cycleStartDay, ZoneId.systemDefault()))
+        read(messages, s.importSince ?: ImportPeriod.CYCLE.since(clock.now(), s.cycleStartDay, ZoneId.systemDefault()), reviewOlder = false)
     }
 
-    private suspend fun read(messages: List<InboxSms>, since: Long?, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult.Done {
+    private suspend fun read(messages: List<InboxSms>, since: Long?, reviewOlder: Boolean, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult.Done {
         // oldest first so balances move forward and gaps reconcile in order
         // a message that landed before the date stays out even if its sent time claims later
         val sorted = messages.filter { since == null || minOf(it.date, it.sentAt) >= since }.sortedBy { it.sentAt }
         val engine = pipeline.buildEngine()
+        val reviewFrom = if (reviewOlder) 0 else ImportPeriod.CYCLE.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault()) ?: 0
+        val older = mutableListOf<Long>()
         var recorded = 0
         var unmatched = 0
         var skipped = 0
@@ -79,8 +81,11 @@ class SmsImporter @Inject constructor(
             val result = runCatching {
                 pipeline.process(incoming(sms), engine)
             }
-            when (result.getOrNull()) {
-                is ProcessResult.Recorded -> recorded++
+            when (val r = result.getOrNull()) {
+                is ProcessResult.Recorded -> {
+                    recorded++
+                    older += listOfNotNull(r.transaction, r.inferred).filter { it.occurredAt < reviewFrom }.map { it.id }
+                }
                 is ProcessResult.Unmatched, is ProcessResult.NewSender -> unmatched++
                 null -> failed++
                 else -> skipped++
@@ -88,6 +93,7 @@ class SmsImporter @Inject constructor(
             onProgress(index + 1, sorted.size)
         }
 
+        pipeline.keepWithoutReview(older)
         pipeline.fillUnknownBalances(messages.sortedByDescending { it.sentAt }.map(::incoming), engine)
         return ImportResult.Done(sorted.size, recorded, unmatched, skipped, failed)
     }

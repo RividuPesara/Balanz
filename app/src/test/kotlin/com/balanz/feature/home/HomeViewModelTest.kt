@@ -40,14 +40,13 @@ class HomeViewModelTest {
 
     @After fun tearDown() = graph.close()
 
-    private suspend fun add(type: TxnType, cents: Long, date: LocalDate, status: TxnStatus = TxnStatus.CONFIRMED, categoryId: Long? = null) {
+    private suspend fun add(type: TxnType, cents: Long, date: LocalDate, status: TxnStatus = TxnStatus.CONFIRMED, categoryId: Long? = null): Long =
         graph.transactions.insert(
             Transaction(
                 accountId = null, type = type, amountCents = cents, categoryId = categoryId,
                 status = status, source = TxnSource.MANUAL, occurredAt = millis(date), merchant = "Shop",
             ),
         )
-    }
 
     @Test fun totalsCoverOnlyTheCurrentCycle() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
@@ -106,16 +105,44 @@ class HomeViewModelTest {
         assertEquals(10_000_00L, s.budget!!.totalBudgetCents)
     }
 
-    @Test fun itemsWaitingForReviewStayOutOfTheFigures() = runBlocking<Unit> {
+    @Test fun itemsWaitingForReviewCountAndAreMentioned() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
         add(TxnType.EXPENSE, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
-        add(TxnType.INCOME, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
+        add(TxnType.INCOME, 9_000_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
 
-        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 1_000_00L } }
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.pendingCount == 2 && it.spentCents > 0 } }
+        assertEquals(9_000_00L, s.inCents)
+        assertEquals(7_500_00L, s.spentCents)
+        assertEquals(7_500_00f, s.cumulative.last())
+        assertEquals(2, s.reviewCount)
+    }
+
+    @Test fun aLikelyTransferCountsAsNeitherInNorOut() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        addTo(bank, TxnType.EXPENSE, 21_025_00, LocalDate.of(2026, 3, 5))
+        addTo(savings, TxnType.INCOME, 21_000_00, LocalDate.of(2026, 3, 5))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.pendingCount == 2 && it.spentCents > 0 } }
         assertEquals(0L, s.inCents)
         assertEquals(1_000_00L, s.spentCents)
-        assertEquals(1_000_00f, s.cumulative.last())
+        assertEquals(1, s.likelyTransfers)
+        assertEquals(0, s.reviewCount)
+    }
+
+    @Test fun unexplainedMoneyIsShownOnItsOwn() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        addTo(bank, TxnType.UNKNOWN_IN, 80_000_00, LocalDate.of(2026, 3, 5))
+        addTo(bank, TxnType.UNKNOWN_OUT, 300_00, LocalDate.of(2026, 3, 6))
+
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.pendingCount == 2 } }
+        assertEquals(80_000_00L, s.unexplainedInCents)
+        assertEquals(300_00L, s.unexplainedOutCents)
+        assertEquals(0L, s.inCents)
     }
 
     @Test fun anArchivedAccountLeavesEveryFigure() = runBlocking<Unit> {
@@ -204,7 +231,7 @@ class HomeViewModelTest {
 
         val s = withTimeout(5_000) { vm.state.first { !it.loading && it.startingCents > 0 && it.excluded.isNotEmpty() } }
         assertEquals(115_000_00L, s.startingCents)
-        assertEquals(115_000_00L, s.moneyInCents)
+        assertEquals(120_000_00L, s.moneyInCents)
         assertEquals(false, s.startingIsYours)
     }
 
@@ -237,5 +264,26 @@ class HomeViewModelTest {
         graph.clock.time = millis(LocalDate.of(2026, 4, 1))
         main.passTimeUntil { vm.state.value.cycle?.start == LocalDate.of(2026, 4, 1) }
         watching.cancel()
+    }
+
+    @Test fun aPossibleDuplicateWaitsOutsideTheTotals() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val first = add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2))
+        val copy = add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2), TxnStatus.PENDING)
+        graph.transactions.update(graph.transactions.get(copy)!!.copy(possibleDuplicateOf = first))
+        withTimeout(5_000) { vm.state.first { !it.loading && it.pendingCount == 1 && it.spentCents == 1_000_00L } }
+
+        graph.transactions.clearDuplicate(copy)
+        withTimeout(5_000) { vm.state.first { it.spentCents == 2_000_00L } }
+    }
+
+    @Test fun spendingLeftOutOfTheBudgetLineIsMentioned() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.name == "Food" }
+        categories.setBudget(food.id, 10_000_00)
+        add(TxnType.EXPENSE, 1_000_00, LocalDate.of(2026, 3, 2), categoryId = food.id)
+        add(TxnType.EXPENSE, 6_500_00, LocalDate.of(2026, 3, 3), TxnStatus.PENDING)
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.spentCents == 7_500_00L && it.budget != null } }
+        assertEquals(6_500_00L, s.unfiledCents)
     }
 }

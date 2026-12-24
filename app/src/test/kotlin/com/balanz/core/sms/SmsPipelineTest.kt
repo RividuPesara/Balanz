@@ -516,4 +516,66 @@ class SmsPipelineTest {
         assertEquals(TxnStatus.PENDING, late.transaction.status)
         assertEquals(200_00L, txns.get(gap.id)!!.amountCents)
     }
+
+    @Test fun aBalanceFromBeforeThePaymentLeavesNoGapsBehind() = runBlocking<Unit> {
+        val df = addAccount("Dialog", "DF-Alert", "678", balance = 50_000_00)
+        rules.addPack(RulePacks.dialogFinance())
+        sms("DF-Alert", dfOut("6,500.00", "50,000.00"), 10_000)
+        val next = sms("DF-Alert", dfOut("17,500.00", "26,000.00"), 20_000) as ProcessResult.Recorded
+
+        assertNull(next.inferred)
+        assertEquals(listOf(17_500_00L, 6_500_00L), allTxns().map { it.amountCents })
+        assertEquals(26_000_00L, accounts.get(df)!!.balanceCents)
+    }
+
+    @Test fun moneyInThatEqualsThePaymentIsKeptWhenTheNextBalanceAgrees() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "345", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", card("7,000.00", "10,000.00"), 10_000)
+        sms("BOC", card("100.00", "9,900.00"), 20_000)
+        assertEquals(listOf(TxnType.UNKNOWN_IN to 7_000_00L), allTxns().filter { it.source == TxnSource.INFERRED }.map { it.type to it.amountCents })
+    }
+
+    @Test fun oppositeGapsThatAreNotAStaleBalanceBothStay() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "345", balance = 10_000_00)
+        rules.addPack(RulePacks.boc())
+        sms("BOC", card("100.00", "12,900.00"), 10_000)
+        sms("BOC", card("100.00", "9,800.00"), 20_000)
+        assertEquals(2, allTxns().count { it.source == TxnSource.INFERRED })
+    }
+
+    @Test fun aTransferWithAChargeIsSuggested() = runBlocking<Unit> {
+        addAccount("BOC Main", "BOC", "345")
+        addAccount("Dialog", "DF-Alert", "678")
+        rules.addPack(RulePacks.boc())
+        rules.addPack(RulePacks.dialogFinance())
+        val inflow = sms("DF-Alert", "Inward CEFTS of LKR 7,000.00 was performed on your account no 009XXXXXX678. Account Balance - Rs. 60,000.00", 10_000) as ProcessResult.Recorded
+        val out = sms("BOC", "CEFT Transfer Debit Rs 7025.00 From A/C No XXXXXXXXXX345. Balance available Rs 1000.00 - Thank you", 10_000 + 16 * 60_000) as ProcessResult.Recorded
+        assertEquals(inflow.transaction.id, out.transfer?.inflow?.id)
+    }
+
+    @Test fun theSameTextSentTwiceIsAskedAboutAndInventsNothing() = runBlocking<Unit> {
+        addAccount("BOC", "BOC", "345")
+        rules.addPack(RulePacks.boc())
+        val body = card("999.99", "9,000.01")
+        val first = pipeline.process(IncomingSms("BOC", body, 100_000, 100_000)) as ProcessResult.Recorded
+        val again = pipeline.process(IncomingSms("BOC", body, 160_000, 160_000)) as ProcessResult.Recorded
+
+        assertEquals(first.transaction.id, again.transaction.possibleDuplicateOf)
+        assertNull(again.inferred)
+        assertEquals(2, txns.all().size)
+        val next = pipeline.process(IncomingSms("BOC", card("100.00", "8,900.01"), 200_000, 200_000)) as ProcessResult.Recorded
+        assertNull(next.inferred)
+    }
+
+    @Test fun theSamePaymentDaysLaterIsItsOwn() = runBlocking<Unit> {
+        addAccount("BOC", "BOC", "345")
+        rules.addPack(RulePacks.boc())
+        val body = card("50.00", "900.00")
+        val day = 24 * 3_600_000L
+        pipeline.process(IncomingSms("BOC", body, day, day))
+        val later = pipeline.process(IncomingSms("BOC", body, 4 * day, 4 * day)) as ProcessResult.Recorded
+        assertNull(later.transaction.possibleDuplicateOf)
+        assertEquals(TxnType.UNKNOWN_IN, later.inferred!!.type)
+    }
 }

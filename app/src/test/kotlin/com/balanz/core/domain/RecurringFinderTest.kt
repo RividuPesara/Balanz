@@ -49,4 +49,26 @@ class RecurringFinderTest {
         assertEquals(44_100_00L, amount.number2)
         assertEquals(1L, rule.conditions.single { it.field == RuleField.ACCOUNT }.number)
     }
+
+    @Test fun closeMonthlyAmountsHaveTheirOwnKeys() {
+        val txns = listOf(1L, 31L, 61L).flatMap { d -> listOf(paid(1_025_00, d), paid(1_500_00, d)) }
+        assertEquals(2, RecurringFinder.find(txns).map { it.key }.distinct().size)
+    }
+
+    @Test fun aSmallRiseKeepsTheSameKey() {
+        val before = listOf(paid(45_000_00, 1), paid(45_000_00, 31), paid(45_000_00, 61))
+        val after = before + paid(46_900_00, 91)
+        assertEquals(RecurringFinder.find(before).single().key, RecurringFinder.find(after).single().key)
+    }
+
+    @Test fun shoppingThatHappensToCostTheSameIsNotMonthly() {
+        val days = listOf(1L, 12L, 40L, 43L, 71L, 90L, 117L, 160L, 188L)
+        assertTrue(RecurringFinder.find(days.map { paid(3_600_00, it) }).isEmpty())
+    }
+
+    @Test fun aPaymentThatStoppedIsNotOffered() {
+        val txns = listOf(1L, 31L, 61L).map { paid(1_200_00, it) }
+        assertEquals(1, RecurringFinder.find(txns, now = 100 * day).size)
+        assertTrue(RecurringFinder.find(txns, now = 140 * day).isEmpty())
+    }
 }

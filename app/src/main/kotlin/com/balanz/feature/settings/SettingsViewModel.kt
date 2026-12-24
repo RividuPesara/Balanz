@@ -41,11 +41,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setCycleStartDay(day) }
     }
 
-    fun runImport(period: ImportPeriod, from: LocalDate? = null) {
+    fun runImport(period: ImportPeriod, from: LocalDate? = null, reviewOlder: Boolean = false) {
         if (_import.value is ImportState.Running) return
         _import.value = ImportState.Running(0, 0)
         viewModelScope.launch {
-            val result = importer.import(period, from) { done, total -> _import.value = ImportState.Running(done, total) }
+            val result = importer.import(period, from, reviewOlder) { done, total -> _import.value = ImportState.Running(done, total) }
             _import.value = ImportState.Finished(result is ImportResult.Done, result.summary())
         }
     }

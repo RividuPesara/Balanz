@@ -168,7 +168,7 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE status = :status$LIVE ORDER BY occurredAt DESC")
     fun observeByStatus(status: TxnStatus): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE categoryId IS NULL AND accountId IS NOT NULL AND type IN ('EXPENSE', 'INCOME')$LIVE ORDER BY occurredAt")
+    @Query("SELECT * FROM transactions WHERE categoryId IS NULL AND accountId IS NOT NULL AND type IN ('EXPENSE', 'INCOME', 'UNKNOWN_IN', 'UNKNOWN_OUT')$LIVE ORDER BY occurredAt")
     fun observeUncategorised(): Flow<List<TransactionEntity>>
 
     @Query("SELECT COUNT(*) FROM transactions WHERE status = :status$LIVE")
@@ -209,6 +209,12 @@ interface TransactionDao {
     )
     suspend fun manualTwin(accountId: Long, types: List<TxnType>, amountCents: Long, at: Long, from: Long, to: Long): TransactionEntity?
 
+    @Query(
+        "SELECT * FROM transactions WHERE accountId = :accountId AND rawSms = :body AND balanceAfterCents IS NOT NULL " +
+            "AND occurredAt BETWEEN :from AND :to ORDER BY occurredAt LIMIT 1",
+    )
+    suspend fun sameText(accountId: Long, body: String, from: Long, to: Long): TransactionEntity?
+
     @Query("SELECT * FROM transactions WHERE transferGroupId = :groupId")
     suspend fun getByGroup(groupId: String): List<TransactionEntity>
 
@@ -238,6 +244,9 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND occurredAt < :before")
     suspend fun confirmPendingBefore(before: Long): Int
+
+    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND id IN (:ids)")
+    suspend fun confirmPending(ids: List<Long>)
 
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")
     suspend fun setAccount(id: Long, accountId: Long)

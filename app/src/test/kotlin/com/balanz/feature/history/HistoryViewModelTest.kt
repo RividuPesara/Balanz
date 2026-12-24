@@ -89,4 +89,25 @@ class HistoryViewModelTest {
         main.passTimeUntil { vm.state.value.cycle?.start == LocalDate.of(2026, 4, 1) }
         watching.cancel()
     }
+
+    @Test fun likelyTransfersAndUnexplainedMoneyStayOutOfInAndOut() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        val at = millis(LocalDate.of(2026, 3, 5))
+        listOf(
+            Triple(bank, TxnType.EXPENSE, 21_025_00L), Triple(savings, TxnType.INCOME, 21_000_00L),
+            Triple(bank, TxnType.EXPENSE, 700_00L), Triple(bank, TxnType.UNKNOWN_IN, 80_000_00L),
+        ).forEach { (account, type, cents) ->
+            graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at))
+        }
+        val s = withTimeout(5_000) { vm.state.first { it.days.singleOrNull()?.items?.size == 4 } }
+        assertEquals(0L to 700_00L, s.inCents to s.outCents)
+        assertEquals(80_000_00L, s.unexplainedInCents)
+        assertEquals(1, s.likelyTransfers)
+
+        vm.setAccount(bank)
+        val filtered = withTimeout(5_000) { vm.state.first { it.filters.accountId == bank } }
+        assertEquals(700_00L, filtered.outCents)
+    }
 }

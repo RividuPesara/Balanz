@@ -14,4 +14,17 @@ fun formatMoney(cents: Long, alwaysShowCents: Boolean = false): String {
     return DecimalFormat(pattern, SYMBOLS).format(value)
 }
 
+const val MAX_AMOUNT_CENTS = 1_000_000_000_000_00L
+
+// what is wrong with a typed amount, null when it can be used
+fun amountProblem(text: String): String? {
+    val value = text.replace(",", "").trim().toBigDecimalOrNull()
+    return when {
+        value == null || value.signum() <= 0 -> "Enter an amount above zero"
+        value > BigDecimal.valueOf(MAX_AMOUNT_CENTS, 2) -> "That amount is too large"
+        value.stripTrailingZeros().scale() > 2 -> "Use at most two decimal places"
+        else -> null
+    }
+}
+
 fun formatLkr(cents: Long): String = "LKR ${formatMoney(cents)}"

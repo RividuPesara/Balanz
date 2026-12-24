@@ -93,6 +93,8 @@ class SmsPipeline @Inject constructor(
         }
     }
 
+    suspend fun keepWithoutReview(ids: List<Long>) = transactions.keepWithoutReview(ids)
+
     suspend fun assignAccount(transactionId: Long, accountId: Long): Transaction? = tx {
         val txn = requireNotNull(transactions.get(transactionId)) { "no transaction $transactionId" }
         val account = requireNotNull(accounts.get(accountId)) { "no account $accountId" }
@@ -146,10 +148,11 @@ class SmsPipeline @Inject constructor(
 
         // a hand entry for the same payment is kept out of the sums and the sms is flagged instead
         val twin = account?.let { transactions.manualTwin(it.id, type, amount, sms.sentAt) }
-        val inferred = if (canReconcile) recordGap(account, rule.direction, amount, balance, sms.sentAt, listOfNotNull(twin?.id)) else null
+        val repeat = account?.let { transactions.sentBefore(it.id, sms.body, sms.sentAt) }
+        val inferred = if (canReconcile && repeat == null) recordGap(account, rule.direction, amount, balance, sms.sentAt, listOfNotNull(twin?.id)) else null
         // an sms older than the known balance was already inside a gap when that balance arrived
-        val late = if (account != null && !canReconcile && !isNewer(account, sms.sentAt)) transactions.absorbIntoGap(account.id, insideGap(account, sms.sentAt), signed) else GapMatch.None
-        val duplicateOf = twin?.id ?: (late as? GapMatch.AlreadyExplained)?.gapId
+        val late = if (account != null && repeat == null && !canReconcile && !isNewer(account, sms.sentAt)) transactions.absorbIntoGap(account.id, insideGap(account, sms.sentAt), signed) else GapMatch.None
+        val duplicateOf = twin?.id ?: repeat?.id ?: (late as? GapMatch.AlreadyExplained)?.gapId
 
         val trusted = !rule.needsTrust || transactions.confirmedFromRule(rule.id) >= SmsRule.TRUST_AFTER
         val confirmed = rule.autoConfirm && trusted && !rule.askTransfer && rule.defaultCategoryId != null && duplicateOf == null
@@ -196,6 +199,7 @@ class SmsPipeline @Inject constructor(
     private suspend fun recordGap(account: Account, direction: Direction, amount: Long, balance: Long, at: Long, skip: List<Long> = emptyList()): Transaction? {
         val recorded = account.balanceUpdatedAt?.let { transactions.signedBetween(account.id, it, at, skip) } ?: 0
         val gap = BalanceReconciler.check(account, direction, amount, balance, at, recorded) ?: return null
+        if (account.balanceUpdatedAt?.let { transactions.dropStaleGap(account.id, it, gap.signedCents) } == true) return null
         val draft = Transaction(
             accountId = account.id,
             type = if (gap.signedCents > 0) TxnType.UNKNOWN_IN else TxnType.UNKNOWN_OUT,

@@ -241,4 +241,34 @@ class InboxViewModelTest {
         graph.clock.time = midnight
         withTimeout(5_000) { vm.state.first { it.cycleStart == april } }
     }
+
+    @Test fun dismissingOneMonthlyPaymentLeavesACloseOne() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val day = 24 * 60 * 60 * 1000L
+        listOf(1L, 31L, 61L).forEach { d ->
+            listOf(1_025_00L, 1_500_00L).forEach { cents ->
+                graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = cents, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = d * day))
+            }
+        }
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.size == 2 } }
+        vm.dismissRecurring(s.recurring.first { it.latestCents == 1_500_00L })
+        val left = withTimeout(5_000) { vm.state.first { it.recurring.size < 2 } }
+        assertEquals(listOf(1_025_00L), left.recurring.map { it.latestCents })
+    }
+
+    @Test fun moneyMovedBetweenAccountsEachMonthIsNotOfferedAsABill() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val b = graph.addAccount("Bank B", "BANKB")
+        val day = 24 * 60 * 60 * 1000L
+        graph.clock.time = 62 * day
+        fun row(account: Long, type: TxnType, cents: Long, at: Long) =
+            Transaction(accountId = account, type = type, amountCents = cents, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = at)
+        listOf(1L, 31L, 61L).forEach { d ->
+            graph.transactions.insert(row(a, TxnType.EXPENSE, 30_000_00, d * day))
+            graph.transactions.insert(row(b, TxnType.UNKNOWN_IN, 30_000_00, d * day + 1_000).copy(source = TxnSource.INFERRED, windowStart = d * day - 1_000))
+            graph.transactions.insert(row(a, TxnType.EXPENSE, 4_500_00, d * day))
+        }
+        val s = withTimeout(5_000) { vm.state.first { it.recurring.isNotEmpty() } }
+        assertEquals(listOf(4_500_00L), s.recurring.map { it.latestCents })
+    }
 }

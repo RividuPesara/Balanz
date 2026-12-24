@@ -161,4 +161,23 @@ class SmsImporterTest {
         val r = importer.import() as ImportResult.Done
         assertEquals(0 to 2, r.recorded + r.unmatched to r.skipped)
     }
+
+    @Test fun onlyThisMonthWaitsForReviewWhenAsked() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "345")
+        graph.rules.addPack(RulePacks.boc())
+        graph.settings.setCycleStartDay(1)
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(month: Int, day: Int) = java.time.LocalDate.of(2026, month, day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(12, 16)
+        // one already waiting before the import stays waiting
+        graph.pipeline.process(IncomingSms("BOC", card("70.00", "2,000.00"), sentAt = at(10, 1), receivedAt = at(10, 1)))
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "1,900.00"), date = at(11, 5), dateSent = 0),
+            InboxSms("BOC", card("100.00", "1,300.00"), date = at(11, 20), dateSent = 0),
+            InboxSms("BOC", card("100.00", "1,200.00"), date = at(12, 3), dateSent = 0),
+        )
+        importer.import(com.balanz.core.domain.ImportPeriod.ALL, reviewOlder = false)
+        assertEquals(setOf(at(10, 1), at(12, 3)), graph.transactions.observePending().first().map { it.occurredAt }.toSet())
+        assertEquals(5, graph.transactions.all().size)
+    }
 }

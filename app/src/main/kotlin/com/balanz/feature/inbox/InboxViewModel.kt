@@ -14,6 +14,7 @@ import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
 import com.balanz.core.domain.CycleCalculator
+import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.domain.RecurringFinder
 import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.domain.TransferMatcher
@@ -47,7 +48,7 @@ import javax.inject.Inject
 
 enum class InboxTab { PENDING, UNMATCHED }
 
-data class TransferHint(val other: Transaction, val otherAccount: String, val outflowId: Long, val inflowId: Long, val splits: Boolean = false)
+data class TransferHint(val other: Transaction, val otherAccount: String, val outflowId: Long, val inflowId: Long, val splits: Boolean = false, val feeCents: Long = 0)
 
 data class PendingItem(
     val txn: Transaction,
@@ -118,7 +119,7 @@ class InboxViewModel @Inject constructor(
     private val recurring = combine(
         transactions.observeUncategorised(),
         settings.settings.map { it.dismissedRecurring }.distinctUntilChanged(),
-    ) { loose, dismissed -> RecurringFinder.find(loose).filter { it.key !in dismissed } }
+    ) { loose, dismissed -> RecurringFinder.find(MoneyTotals.countable(loose), clock.now()).filter { it.key !in dismissed } }
 
     val state: StateFlow<InboxState> = combine(
         combine(tab, recurring) { t, r -> t to r },
@@ -141,7 +142,7 @@ class InboxViewModel @Inject constructor(
             pending = pending.map { txn ->
                 val hint = pairs[txn.id]?.let { p ->
                     val other = if (p.outflow.id == txn.id) p.inflow else p.outflow
-                    byId[other.accountId]?.let { TransferHint(other, it.name, p.outflow.id, p.inflow.id, p.splits) }
+                    byId[other.accountId]?.let { TransferHint(other, it.name, p.outflow.id, p.inflow.id, p.splits, p.feeCents) }
                 }
                 PendingItem(txn, txn.accountId?.let(byId::get), txn.categoryId?.let(categoryById::get), hint, txn.possibleDuplicateOf?.let(byTxnId::get))
             },

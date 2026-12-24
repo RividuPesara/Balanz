@@ -21,6 +21,7 @@ import com.balanz.core.designsystem.component.StatusPill
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
+import com.balanz.core.domain.Cycle
 import com.balanz.core.model.Category
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnStatus
@@ -39,17 +40,29 @@ fun TxnType.label(): String = when (this) {
     TxnType.UNKNOWN_OUT -> "Unexplained money out"
 }
 
-val TxnType.isTransfer: Boolean get() = this == TxnType.TRANSFER_IN || this == TxnType.TRANSFER_OUT
-
 fun Transaction.signedCents(): Long = if (type.isOutflow) -amountCents else amountCents
 
-fun Transaction.title(category: Category?): String =
-    merchant?.takeIf { it.isNotBlank() } ?: note?.takeIf { it.isNotBlank() } ?: category?.name ?: type.label()
+fun Transaction.title(category: Category?, ruleName: String? = null): String =
+    merchant?.takeIf { it.isNotBlank() } ?: note?.takeIf { it.isNotBlank() } ?: category?.name
+        ?: ruleName?.takeIf { it.isNotBlank() && (type == TxnType.EXPENSE || type == TxnType.INCOME) } ?: type.label()
 
 private val dayTime = DateTimeFormatter.ofPattern("d MMM, HH:mm")
+private val dayTimeYear = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
+private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy")
 private val dayOnly = DateTimeFormatter.ofPattern("EEE d MMM")
 
-fun formatWhen(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String = Instant.ofEpochMilli(millis).atZone(zone).format(dayTime)
+fun cycleLabel(cycle: Cycle, today: LocalDate): String {
+    val last = cycle.endExclusive.minusDays(1)
+    return when {
+        cycle.start.year != last.year -> "${cycle.start.format(dayMonthYear)} to ${last.format(dayMonthYear)}"
+        last.year != today.year -> "${cycle.start.format(dayMonth)} to ${last.format(dayMonthYear)}"
+        else -> "${cycle.start.format(dayMonth)} to ${last.format(dayMonth)}"
+    }
+}
+
+fun formatWhen(millis: Long, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): String =
+    Instant.ofEpochMilli(millis).atZone(zone).let { it.format(if (it.year == today.year) dayTime else dayTimeYear) }
 
 fun dayHeading(date: LocalDate, today: LocalDate): String = when (date) {
     today -> "Today"
@@ -84,7 +97,7 @@ fun TransactionRow(
     val (icon, tint) = txnIcon(txn, category)
     val time = if (showDate) formatWhen(txn.occurredAt) else formatWhen(txn.occurredAt).substringAfter(", ")
     ListRow(
-        title = txn.title(category),
+        title = txn.title(category, LocalRuleNames.current[txn.ruleId]),
         subtitle = listOfNotNull(accountName, time).joinToString(" · "),
         modifier = modifier,
         leading = { IconBadge(icon, tint = tint, container = tint.copy(alpha = 0.12f)) },

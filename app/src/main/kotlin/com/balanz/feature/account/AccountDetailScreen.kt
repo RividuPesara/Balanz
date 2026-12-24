@@ -86,7 +86,8 @@ fun AccountDetailScreen(state: AccountDetailState, onBack: () -> Unit, onEdit: (
                         }
                     }
                 }
-                item(key = "title") { SectionTitle("Transactions") }
+                // rows drawn before the balance loads would hold the list below it
+                if (!state.loading) item(key = "title") { SectionTitle("Transactions") }
                 if (!state.loading && state.transactions.isEmpty()) {
                     item(key = "empty") { EmptyState("No transactions yet", "Payments from this account show up here.", icon = Icons.AutoMirrored.Outlined.ReceiptLong) }
                 } else if (state.transactions.isNotEmpty()) {

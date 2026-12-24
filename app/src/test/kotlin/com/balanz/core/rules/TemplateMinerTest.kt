@@ -100,4 +100,20 @@ class TemplateMinerTest {
         assertEquals(Direction.IN, direction("Interest of Rs 50.00 paid to A/C XXXX921. Balance Rs 20,000.00"))
         assertEquals(Direction.OUT, direction("Interest of Rs 50.00 charged and debited from A/C XXXX921. Balance Rs 20,000.00"))
     }
+
+    @Test fun aBalanceUnderOneRupeeIsTheSameKindOfMessage() {
+        val types = TemplateMiner.mine(
+            listOf(
+                "Purchase of Rs 200.00 from A/C XXXX345. Balance available Rs 1,250.10",
+                "Purchase of Rs 450.00 from A/C XXXX345. Balance available Rs .50",
+            ),
+        )
+        assertEquals(1, types.size)
+        assertTrue("{balance}" in types.single().template)
+    }
+
+    @Test fun aDraftIsNamedAfterWhatItIsNotItsDirection() {
+        val body = "Your loan instalment of Rs 8,250.00 for facility 77123 was recovered on 19/12/2026."
+        assertEquals("Loan instalment", TemplateMiner.mine(listOf(body)).single().name)
+    }
 }

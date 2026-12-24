@@ -1,7 +1,7 @@
 package com.balanz.core.rules
 
 object BankText {
-    private val AMOUNT = Regex("""(?:rs|lkr|usd)\.?\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*\.\d{2}\b""", RegexOption.IGNORE_CASE)
+    private val AMOUNT = Regex("""(?:rs|lkr|usd)\.?\s*(?:\d[\d,]*(?:\.\d{1,2})?|\.\d{1,2})|\d[\d,]*\.\d{2}\b""", RegexOption.IGNORE_CASE)
     private val ACTION = Regex("""\b(debit(?:ed)?|credit(?:ed)?|withdr[ae]wa?l?n?|deposit(?:ed)?|purchase|payment|paid|transfer(?:red)?|txn|transaction|spent|received|charged)\b""", RegexOption.IGNORE_CASE)
     private val MASKED = Regex("""\d*[Xx*]{2,}(\d{3,4})\b""")
     private val NUMBERED = Regex("""\b(?:a/?c|acc(?:ount)?|card)\.?\s*(?:no\.?|number|ending(?:\s+with)?)?\s*[:#-]?\s*(\d{6,})""", RegexOption.IGNORE_CASE)

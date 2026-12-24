@@ -158,8 +158,8 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                     d.amount, actions.amount, "Amount",
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,
-                    isError = state.showErrors && d.amountError,
-                    supporting = if (state.showErrors && d.amountError) "Enter an amount above zero" else null,
+                    isError = state.showErrors && d.amountError != null,
+                    supporting = d.amountError.takeIf { state.showErrors },
                 )
                 if (state.canSplit) {
                     Spacer(Modifier.height(8.dp))
@@ -273,7 +273,15 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                 }
                 Spacer(Modifier.height(16.dp))
             }
-            PrimaryButton(if (state.isNew) "Add" else "Save", actions.save, enabled = !state.loading, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+            if (state.needsCategory) {
+                Text(
+                    "Pick a category to finish reviewing, or leave it in the inbox for later.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.warning,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                )
+            }
+            PrimaryButton(if (state.isNew) "Add" else if (state.needsCategory) "Leave it for later" else "Save", actions.save, enabled = !state.loading, modifier = Modifier.padding(16.dp).navigationBarsPadding())
         }
     }
 

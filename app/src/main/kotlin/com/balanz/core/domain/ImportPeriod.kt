@@ -14,6 +14,8 @@ enum class ImportPeriod(val label: String, val months: Long?) {
     ALL("Everything", null),
     DATE("Pick a date", null);
 
+    val reachesOlder: Boolean get() = this != TODAY && this != CYCLE
+
     // null means no lower limit, a picked date counts from the start of that day
     fun since(now: Long, cycleStartDay: Int, zone: ZoneId, from: LocalDate? = null): Long? = when (this) {
         ALL -> null

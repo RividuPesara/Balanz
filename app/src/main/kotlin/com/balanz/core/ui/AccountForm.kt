@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.balanz.core.common.toCents
@@ -52,7 +54,13 @@ fun AccountForm(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BalanzIcons.accounts.forEach { (key, icon) ->
                 val active = key == draft.iconKey
-                Surface(onClick = { onChange(draft.copy(iconKey = key)) }, shape = CircleShape, color = Color.Transparent) {
+                Surface(
+                    selected = active,
+                    onClick = { onChange(draft.copy(iconKey = key)) },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.semantics { contentDescription = BalanzIcons.accountLabels[key].orEmpty() },
+                ) {
                     IconBadge(
                         icon,
                         size = 48.dp,
@@ -92,7 +100,7 @@ fun AccountForm(
             )
         }
         Text(
-            "Balanz only ever reads messages from the senders you add here.",
+            "Balanz records payments from the senders you add here. A message that looks like it's from another bank is kept in the inbox so you can add that bank too.",
             style = MaterialTheme.typography.bodySmall,
             color = Balanz.colors.muted,
         )
