@@ -97,6 +97,23 @@ class TransactionEditViewModelTest {
         assertEquals(400_00L, graph.accounts.get(wallet)!!.balanceCents)
     }
 
+    @Test fun aForeignPaymentStartsWithoutAnAmountAndTakesTheRupees() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", sender = "BANK", balance = 10_000_00)
+        val id = graph.transactions.insert(Transaction(accountId = bank, type = TxnType.EXPENSE, amountCents = 0, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = graph.clock.now(), note = "USD 40.00"))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to id)
+        assertEquals("", v.ready().draft.amount)
+        v.save()
+        assertFalse(v.state.value.done)
+        v.onAmount("12000")
+        v.save()
+        // the first save only asks for a category
+        v.save()
+        v.finished()
+
+        assertEquals(12_000_00L, graph.transactions.get(id)!!.amountCents)
+        assertEquals("USD 40.00", graph.transactions.get(id)!!.note)
+    }
+
     @Test fun badAmountShowsAnErrorAndSavesNothing() = runBlocking<Unit> {
         val v = vm()
         v.ready()

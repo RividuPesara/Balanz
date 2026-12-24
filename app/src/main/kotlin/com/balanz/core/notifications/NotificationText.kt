@@ -16,11 +16,19 @@ enum class AlertChannel(val id: String, val title: String, val description: Stri
 data class Alert(val channel: AlertChannel, val title: String, val text: String)
 
 object NotificationText {
-    fun expense(amountCents: Long, accountName: String?) = Alert(
-        AlertChannel.EXPENSE,
-        "New expense",
-        if (accountName != null) "${formatLkr(amountCents)} at $accountName. Tap to categorise"
-        else "${formatLkr(amountCents)} spent. Tap to pick the account and category",
+    fun expense(amountCents: Long, accountName: String?, shop: String? = null): Alert {
+        val spent = if (shop != null) "${formatLkr(amountCents)} at $shop" else "${formatLkr(amountCents)} spent"
+        return Alert(
+            AlertChannel.EXPENSE,
+            "New expense",
+            if (accountName != null) "$spent from $accountName. Tap to categorise" else "$spent. Tap to pick the account and category",
+        )
+    }
+
+    fun needsAmount(printed: String, shop: String?, moneyIn: Boolean) = Alert(
+        if (moneyIn) AlertChannel.INCOME else AlertChannel.EXPENSE,
+        if (moneyIn) "Money in" else "New expense",
+        "$printed${if (shop != null) " at $shop" else ""}. Tap to add the amount in rupees",
     )
 
     fun income(amountCents: Long, accountName: String?) = Alert(

@@ -20,7 +20,7 @@ data class SpendingInsights(
         const val NO_ACCOUNT = "No account"
 
         fun of(txns: List<Transaction>, accountNames: Map<Long, String>, zone: ZoneId): SpendingInsights {
-            val spending = txns.filter { it.type == TxnType.EXPENSE }
+            val spending = txns.filter { it.type == TxnType.EXPENSE && it.amountCents > 0 }
             val weekday = LongArray(7)
             spending.forEach { weekday[Instant.ofEpochMilli(it.occurredAt).atZone(zone).dayOfWeek.value - 1] += it.amountCents }
             return SpendingInsights(

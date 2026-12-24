@@ -88,7 +88,7 @@ fun BlockListScreen(
         Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text(
-                    "Messages containing any of these words are dropped before any rule runs and are never stored. Words match whole, so PIN does not block SHOPPING.",
+                    "Messages containing any of these words are dropped before any rule runs and are never stored. Words match whole, so PIN does not block SHOPPING. A payment that only warns you not to share an OTP is still read.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Balanz.colors.muted,
                 )

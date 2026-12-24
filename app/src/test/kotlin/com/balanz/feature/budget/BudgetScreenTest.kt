@@ -7,6 +7,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.balanz.core.designsystem.theme.BalanzTheme
 import com.balanz.core.domain.Cycle
+import com.balanz.core.domain.SpendGroup
+import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -50,6 +52,16 @@ class BudgetScreenTest {
         compose.onNodeWithText("2 not filed yet").performClick()
 
         assertEquals(1, inbox)
+    }
+
+    @Test fun chartsShowBeforeAnythingHasACategory() {
+        val state = BudgetState(loading = false, insights = SpendingInsights(byWeekday = listOf(500_00, 0, 0, 0, 0, 0, 0), byAccount = listOf(SpendGroup("Bank", 500_00)), byShop = listOf(SpendGroup("KEELLS", 500_00))))
+        compose.setContent { BalanzTheme { BudgetScreen(state, 0.dp, BudgetActions(), startTab = 1) } }
+
+        compose.onNodeWithText("Nothing spent yet").assertDoesNotExist()
+        compose.onNodeWithText("Shop").performClick()
+
+        compose.onNodeWithText("KEELLS").assertIsDisplayed()
     }
 
     private val dec = CycleSpend(Cycle(LocalDate.of(2026, 11, 26), LocalDate.of(2026, 12, 26)), 4_000_00, 0, 10_000_00, 500_00)

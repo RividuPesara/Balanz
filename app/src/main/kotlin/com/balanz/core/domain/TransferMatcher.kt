@@ -35,7 +35,7 @@ object TransferMatcher {
     }
 
     fun matches(outflow: Transaction, inflow: Transaction): Boolean {
-        if (outflow.type !in OUTFLOWS || inflow.type !in INFLOWS) return false
+        if (outflow.type !in OUTFLOWS || inflow.type !in INFLOWS || inflow.amountCents == 0L) return false
         if (outflow.transferGroupId != null || inflow.transferGroupId != null) return false
         val outAccount = outflow.accountId ?: return false
         val inAccount = inflow.accountId ?: return false
@@ -77,7 +77,7 @@ object TransferMatcher {
         val (part, whole) = if (outflow.source == TxnSource.SMS) outflow to inflow else inflow to outflow
         val start = whole.windowStart ?: return false
         return part.source == TxnSource.SMS && whole.source == TxnSource.INFERRED &&
-            part.amountCents < whole.amountCents && part.occurredAt in start..whole.occurredAt
+            part.amountCents in 1 until whole.amountCents && part.occurredAt in start..whole.occurredAt
     }
 
     // each transaction is used in at most one pair, exact amounts first then ones with a charge, then the closest in time

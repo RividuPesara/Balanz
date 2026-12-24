@@ -67,7 +67,7 @@ class SmsAlertsTest {
             ),
         )
         val texts = posted().map { it.text() }.toSet()
-        assertEquals(setOf("LKR 500 at BOC Main. Tap to categorise", "LKR 130,000 arrived in BOC Main. What was it?"), texts)
+        assertEquals(setOf("LKR 500 spent from BOC Main. Tap to categorise", "LKR 130,000 arrived in BOC Main. What was it?"), texts)
         assertEquals(setOf("expenses", "balance_changes"), posted().map { it.channelId }.toSet())
     }
 

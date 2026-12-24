@@ -19,8 +19,16 @@ class ManualLedger @Inject constructor(
         old?.let { adjust(it, -1) }
         val id = if (txn.id == 0L) transactions.insert(txn) else txn.id.also { transactions.update(txn) }
         adjust(txn, 1)
+        old?.takeIf { it.needsAmount }?.let { explainGap(txn) }
         old?.let { updatePartner(it, txn) }
         id
+    }
+
+    // the bank's next balance already showed this money leaving before its rupee amount was known
+    private suspend fun explainGap(txn: Transaction) {
+        val account = txn.accountId?.let { accounts.get(it) } ?: return
+        val known = account.balanceUpdatedAt ?: return
+        if (account.sender != null && txn.occurredAt < known) transactions.absorbIntoGap(account.id, txn.occurredAt, txn.signedCents)
     }
 
     // both sides of a transfer between two of the user's accounts share one group id

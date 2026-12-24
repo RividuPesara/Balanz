@@ -23,6 +23,10 @@ class SpendingInsightsTest {
     // 12 december 2026 is a saturday
     private val saturday = LocalDate.of(2026, 12, 12)
 
+    @Test fun aPaymentWaitingForItsAmountIsLeftOut() {
+        assertEquals(emptyList<SpendGroup>(), SpendingInsights.of(listOf(txn(0, saturday, merchant = "NETFLIX")), emptyMap(), zone).byShop)
+    }
+
     @Test fun spendingIsGroupedByWeekdayAccountAndShop() {
         val i = SpendingInsights.of(
             listOf(

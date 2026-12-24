@@ -146,7 +146,7 @@ class TransactionEditViewModel @Inject constructor(
         val accountList = accounts.observeActive().first()
         val draft = txn?.let {
             TxnDraft(
-                amount = formatMoney(it.amountCents, alwaysShowCents = true),
+                amount = if (it.needsAmount) "" else formatMoney(it.amountCents, alwaysShowCents = true),
                 flow = when {
                     it.type.isTransfer -> MoneyFlow.TRANSFER
                     it.type.isOutflow -> MoneyFlow.OUT

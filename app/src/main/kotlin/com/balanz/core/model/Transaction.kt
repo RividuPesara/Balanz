@@ -19,4 +19,13 @@ data class Transaction(
     val smsHash: String? = null,
     val goalId: Long? = null,
     val possibleDuplicateOf: Long? = null,
-)
+) {
+    // the bank only gave another currency, so the user still has to say how many rupees it was
+    val needsAmount: Boolean get() = amountCents == 0L && source == TxnSource.SMS
+
+    val foreignAmount: String? get() = note?.takeIf { source == TxnSource.SMS && FOREIGN.matches(it) }
+
+    private companion object {
+        val FOREIGN = Regex("""[A-Z]{3} [\d,]+\.\d{2}""")
+    }
+}

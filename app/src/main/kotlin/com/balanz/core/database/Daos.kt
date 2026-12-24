@@ -251,10 +251,10 @@ interface TransactionDao {
     suspend fun countConfirmedFromRule(ruleId: Long): Int
 
     // a possible repeat still needs an answer or it would count twice
-    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND possibleDuplicateOf IS NULL AND occurredAt < :before")
+    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND amountCents > 0 AND possibleDuplicateOf IS NULL AND occurredAt < :before")
     suspend fun confirmPendingBefore(before: Long): Int
 
-    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND possibleDuplicateOf IS NULL AND id IN (:ids)")
+    @Query("UPDATE transactions SET status = 'CONFIRMED', categoryId = NULL WHERE status = 'PENDING' AND amountCents > 0 AND possibleDuplicateOf IS NULL AND id IN (:ids)")
     suspend fun confirmPending(ids: List<Long>)
 
     @Query("UPDATE transactions SET accountId = :accountId WHERE id = :id")

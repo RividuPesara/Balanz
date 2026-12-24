@@ -295,11 +295,12 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
 
             val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
             val hasTrend = state.trend.any { it.spentCents > 0 }
-            if (tab == 1 && spends.isNotEmpty()) {
+            val hasSpending = spends.isNotEmpty() || state.insights.byShop.isNotEmpty()
+            if (tab == 1 && hasSpending) {
                 item(key = "where-gap") { Spacer(Modifier.height(16.dp)) }
                 item(key = "where") { WhereItWent(spends, state.insights) }
             }
-            if (tab == 1 && spends.isEmpty() && !hasTrend) {
+            if (tab == 1 && !hasSpending && !hasTrend) {
                 item(key = "where-empty") {
                     EmptyState("Nothing spent yet", "Spending this cycle will show up here by category, day, account and shop.", icon = Icons.Outlined.PieChart, modifier = Modifier.padding(top = 32.dp))
                 }
@@ -610,7 +611,8 @@ private fun WhereItWent(spends: List<CategorySpend>, insights: SpendingInsights)
         SegmentedToggle(groupings, by, { by = it })
         Spacer(Modifier.height(14.dp))
         when (by) {
-            0 -> CategoryDonut(spends)
+            0 -> if (spends.isNotEmpty()) CategoryDonut(spends)
+            else Text("Nothing has a category yet. Pick one in the inbox to see it here.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
             1 -> WeekdayBars(insights)
             2 -> Ranked(insights.byAccount)
             else -> Ranked(insights.byShop)
