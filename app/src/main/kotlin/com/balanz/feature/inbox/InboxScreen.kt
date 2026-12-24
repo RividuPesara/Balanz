@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -262,14 +264,20 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             IconBadge(icon, tint = tint, container = tint.copy(alpha = 0.12f))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(txn.title(null, LocalRuleNames.current[txn.ruleId]), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1)
+                Text(txn.title(null, LocalRuleNames.current[txn.ruleId]), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(item.account?.name, formatWhen(txn.occurredAt)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
                     color = Balanz.colors.muted,
                 )
             }
-            MoneyText(txn.signedCents(), MaterialTheme.typography.titleLarge, prefix = "", showSign = true, color = if (txn.type.isOutflow) Balanz.colors.ink else Balanz.colors.income)
+            if (txn.needsAmount) Text(txn.note.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Balanz.colors.ink)
+            else MoneyText(txn.signedCents(), MaterialTheme.typography.titleLarge, prefix = "", showSign = true, color = if (txn.type.isOutflow) Balanz.colors.ink else Balanz.colors.income)
+        }
+
+        txn.foreignAmount?.let {
+            Spacer(Modifier.height(10.dp))
+            Hint(Icons.Rounded.Schedule, if (txn.needsAmount) "The bank didn't give the amount in rupees" else "$it in the SMS. The rupee amount comes from your balance")
         }
 
         txn.windowText()?.let {
@@ -322,6 +330,10 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
         }
 
         Spacer(Modifier.height(12.dp))
+        if (txn.needsAmount) {
+            SoftChip("Add the rupee amount", { actions.open(txn.id) }, icon = Icons.Rounded.Edit, selected = true)
+            return@BalanzCard
+        }
         LazyRow(Modifier.bleed(CARD_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = CARD_INSET)) {
             item.category?.let { suggested ->
                 item(key = "confirm") { SoftChip("Confirm ${suggested.name}", { actions.category(txn.id, suggested) }, icon = Icons.Rounded.Check, selected = true) }

@@ -33,7 +33,7 @@ object RecurringFinder {
 
     // about the same amount about once a month from the same account
     fun find(txns: List<Transaction>, now: Long = txns.maxOfOrNull { it.occurredAt } ?: 0): List<RecurringGroup> =
-        txns.filter { it.accountId != null && (it.type == TxnType.EXPENSE || it.type == TxnType.INCOME) }
+        txns.filter { it.accountId != null && it.amountCents > 0 && (it.type == TxnType.EXPENSE || it.type == TxnType.INCOME) }
             .groupBy { it.accountId!! to it.type }
             .flatMap { (key, list) -> clusters(list).filter { isMonthly(it) && now - it.maxOf { t -> t.occurredAt } <= STOPPED_AFTER }.map { RecurringGroup(key.first, key.second, it.sortedBy { t -> t.occurredAt }) } }
             .sortedByDescending { it.latestCents }

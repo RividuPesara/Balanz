@@ -57,7 +57,7 @@ class TransactionRepo @Inject constructor(
         dao.liveCopyExists(body, smsBodyHash(body), receivedAt - DELIVERY_MILLIS, receivedAt)
 
     suspend fun insert(txn: Transaction): Long {
-        require(txn.amountCents > 0) { "amount must be positive" }
+        require(txn.amountCents > 0 || txn.needsAmount) { "amount must be positive" }
         return dao.insert(txn.toEntity())
     }
 
@@ -82,7 +82,7 @@ class TransactionRepo @Inject constructor(
 
     // the category decides the type so an unknown gap becomes a plain expense or income once it is explained
     suspend fun confirmCategory(id: Long, category: Category) = tx {
-        val txn = dao.getById(id)?.toModel() ?: return@tx
+        val txn = dao.getById(id)?.toModel()?.takeUnless { it.needsAmount } ?: return@tx
         val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
         dao.update(txn.copy(type = type, categoryId = category.id, status = TxnStatus.CONFIRMED, transferGroupId = txn.transferGroupId.takeIf { !txn.type.isTransfer }).toEntity())
     }
