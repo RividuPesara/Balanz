@@ -215,6 +215,14 @@ interface TransactionDao {
     )
     suspend fun sameText(accountId: Long, body: String, from: Long, to: Long): TransactionEntity?
 
+    // the newest charge shows where the user wants them, misc stands in until there is one
+    @Query(
+        "SELECT c.id FROM categories c LEFT JOIN transactions t ON t.categoryId = c.id AND t.type = 'EXPENSE' AND t.transferGroupId IS NOT NULL AND t.note = :note " +
+            "WHERE c.kind = 'EXPENSE' AND c.isArchived = 0 AND (t.id IS NOT NULL OR c.iconKey = 'misc') " +
+            "ORDER BY t.id IS NULL, t.occurredAt DESC, t.id DESC, c.sortOrder LIMIT 1",
+    )
+    suspend fun chargeCategory(note: String): Long?
+
     @Query("SELECT * FROM transactions WHERE transferGroupId = :groupId")
     suspend fun getByGroup(groupId: String): List<TransactionEntity>
 

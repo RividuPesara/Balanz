@@ -144,6 +144,7 @@ fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
                     BudgetRoute(
                         bottomPadding,
                         onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
+                        onOpen = { navController.navigate("$TXN?txnId=$it") },
                     )
                 }
                 composable(HISTORY) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -25,12 +26,17 @@ import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +68,7 @@ import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SegmentedToggle
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatusPill
+import com.balanz.core.designsystem.component.cardSliceShape
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
@@ -73,8 +80,10 @@ import com.balanz.core.domain.SpendingInsights
 import com.balanz.core.model.Category
 import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
+import com.balanz.core.model.TxnStatus
 import com.balanz.core.ui.AccountChecklistDialog
 import com.balanz.core.ui.MoneyText
+import com.balanz.core.ui.TransactionRow
 import com.balanz.core.ui.cycleLabel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -85,6 +94,7 @@ import java.util.Locale
 fun BudgetRoute(
     bottomPadding: Dp,
     onInbox: () -> Unit,
+    onOpen: (Long) -> Unit,
     viewModel: BudgetViewModel = hiltViewModel(),
     goalsViewModel: GoalsViewModel = hiltViewModel(),
 ) {
@@ -103,6 +113,7 @@ fun BudgetRoute(
             newGoal = goalsViewModel::startNew,
             openGoal = goalsViewModel::open,
             chooseAccounts = viewModel::chooseAccounts,
+            open = onOpen,
         ),
         goals.goals,
     )
@@ -161,7 +172,32 @@ class BudgetActions(
     val newGoal: () -> Unit = {},
     val openGoal: (Goal) -> Unit = {},
     val chooseAccounts: () -> Unit = {},
+    val open: (Long) -> Unit = {},
 )
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnfiledSheet(state: BudgetState, onOpen: (Long) -> Unit, onDismiss: () -> Unit) {
+    val names = state.accounts.associate { it.id to it.name }
+    ModalBottomSheet(onDismiss, containerColor = Balanz.colors.sheet) {
+        LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
+            item(key = "title") {
+                Column(Modifier.padding(start = 4.dp, bottom = 12.dp)) {
+                    Text("Not filed yet", style = MaterialTheme.typography.titleLarge)
+                    Text("Tap a payment to pick its category", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
+                }
+            }
+            itemsIndexed(state.uncategorised, key = { _, txn -> txn.id }) { i, txn ->
+                Surface(shape = cardSliceShape(first = i == 0, last = i == state.uncategorised.lastIndex), color = Balanz.colors.surface) {
+                    Column {
+                        if (i > 0) RowDivider()
+                        TransactionRow(txn, null, names[txn.accountId], onClick = { onOpen(txn.id) })
+                    }
+                }
+            }
+        }
+    }
+}
 
 private val budgetTabs = listOf("Budgets", "Where it went")
 
@@ -169,6 +205,11 @@ private val budgetTabs = listOf("Budgets", "Where it went")
 fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList(), startTab: Int = 0) {
     val summary = state.summary
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
+    var filing by rememberSaveable { mutableStateOf(false) }
+    if (filing && state.uncategorised.isNotEmpty()) UnfiledSheet(state, actions.open) { filing = false }
+    LaunchedEffect(state.loading, state.uncategorised.isEmpty()) {
+        if (!state.loading && state.uncategorised.isEmpty()) filing = false
+    }
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
             item(key = "cycle") { CycleRow(state, actions) }
@@ -183,7 +224,8 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                             subtitle = "Pick categories to count them in a budget",
                             leading = { IconBadge(Icons.Outlined.Inbox, tint = Balanz.colors.warning, container = Balanz.colors.warning.copy(alpha = 0.12f)) },
                             trailing = { MoneyText(state.uncategorisedCents, MaterialTheme.typography.titleSmall, prefix = "") },
-                            onClick = actions.inbox,
+                            // the inbox never lists a confirmed payment, like the bank charge of a transfer
+                            onClick = { if (state.uncategorised.all { it.status == TxnStatus.PENDING }) actions.inbox() else filing = true },
                         )
                     }
                 }

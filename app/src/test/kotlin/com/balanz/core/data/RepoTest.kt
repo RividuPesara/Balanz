@@ -188,6 +188,28 @@ class RepoTest {
         assertNull(txns.linkedWith(charge))
     }
 
+    private suspend fun charge(amount: Long, at: Long): Transaction {
+        val before = txns.all().map { it.id }.toSet()
+        val out = txns.insert(Transaction(accountId = 1, type = TxnType.EXPENSE, amountCents = amount + 25_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at))
+        val inflow = txns.insert(Transaction(accountId = 2, type = TxnType.INCOME, amountCents = amount, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = at + 1))
+        txns.linkTransfer(out, inflow)
+        return txns.all().single { it.id !in before && it.id != out && it.id != inflow }
+    }
+
+    @Test fun aBankChargeFilesItselfAndFollowsTheLastChoice() = runTest {
+        val first = charge(6_000_00, 10_000)
+        assertEquals(categoryId("Misc"), first.categoryId)
+
+        txns.confirmCategory(first.id, categories.get(categoryId("Phone & Bills"))!!)
+        assertEquals(categoryId("Phone & Bills"), charge(7_000_00, 20_000).categoryId)
+
+        categories.setArchived(categoryId("Phone & Bills"), true)
+        assertEquals(categoryId("Misc"), charge(8_000_00, 30_000).categoryId)
+
+        categories.setArchived(categoryId("Misc"), true)
+        assertNull(charge(9_000_00, 40_000).categoryId)
+    }
+
     @Test fun unlinkingPutsTheChargeBackEvenAfterItWasFiled() = runTest {
         val out = side(1, TxnType.EXPENSE, 21_000_35, "out")
         val inflow = side(2, TxnType.INCOME, 21_000_00, "in")

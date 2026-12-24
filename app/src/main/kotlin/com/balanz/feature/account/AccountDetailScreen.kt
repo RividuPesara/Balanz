@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +40,7 @@ import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SheetScaffold
 import com.balanz.core.designsystem.component.StatusPill
+import com.balanz.core.designsystem.component.cardSliceShape
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.ui.MoneyText
@@ -91,9 +94,10 @@ fun AccountDetailScreen(state: AccountDetailState, onBack: () -> Unit, onEdit: (
                 if (!state.loading && state.transactions.isEmpty()) {
                     item(key = "empty") { EmptyState("No transactions yet", "Payments from this account show up here.", icon = Icons.AutoMirrored.Outlined.ReceiptLong) }
                 } else if (state.transactions.isNotEmpty()) {
-                    item(key = "list") {
-                        BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                            state.transactions.forEachIndexed { i, txn ->
+                    // one card holding years of payments runs out of memory
+                    itemsIndexed(state.transactions, key = { _, txn -> txn.id }) { i, txn ->
+                        Surface(shape = cardSliceShape(first = i == 0, last = i == state.transactions.lastIndex), color = Balanz.colors.surface) {
+                            Column {
                                 if (i > 0) RowDivider()
                                 TransactionRow(txn, txn.categoryId?.let(state.categories::get), null, onClick = { onOpen(txn.id) })
                             }

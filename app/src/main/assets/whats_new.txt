@@ -1,7 +1,4 @@
-0.3.2
-Scrolling the inbox no longer crashes the app
-Home, History and Budget now show the same totals
-Moving money between your own accounts is matched even when the bank takes a small charge
-A bank message sent twice is flagged instead of counted twice
-You can leave older payments out of review when you import
-Smaller fixes to setup, the widget, dark mode, landscape and large text
+1.0.0
+Opening an account with a very long history no longer crashes the app
+Payments not filed yet open from Budget so you can pick their category
+Bank charges on your own transfers are filed by themselves, and you can change the category

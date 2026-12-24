@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,9 +74,10 @@ fun SoftChip(
         onClick = onClick,
         shape = CircleShape,
         color = if (selected) accent else Balanz.colors.primaryContainer,
-        modifier = modifier,
+        // a narrower chip is padded out to the touch size and looks out of line
+        modifier = modifier.widthIn(min = 48.dp),
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             val content = if (selected) Color.White else accent
             if (icon != null) {
                 Icon(icon, null, tint = content, modifier = Modifier.size(15.dp))

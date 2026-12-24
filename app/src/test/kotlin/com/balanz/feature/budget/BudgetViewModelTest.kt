@@ -266,5 +266,6 @@ class BudgetViewModelTest {
         spend(700_00, LocalDate.of(2026, 3, 7), null)
         val s = withTimeout(5_000) { vm.state.first { !it.loading && it.uncategorisedCount == 1 } }
         assertEquals(2_200_00L, s.spentCents)
+        assertEquals(listOf(700_00L), s.uncategorised.map { it.amountCents })
     }
 }

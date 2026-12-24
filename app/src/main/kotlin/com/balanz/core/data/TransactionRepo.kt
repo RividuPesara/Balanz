@@ -161,6 +161,7 @@ class TransactionRepo @Inject constructor(
             Transaction(
                 accountId = out.accountId, type = TxnType.EXPENSE, amountCents = fee, status = TxnStatus.CONFIRMED, source = out.source,
                 occurredAt = out.occurredAt, transferGroupId = groupId, ruleId = out.ruleId, note = CHARGE_NOTE,
+                categoryId = dao.chargeCategory(CHARGE_NOTE),
             ).toEntity(),
         )
     }

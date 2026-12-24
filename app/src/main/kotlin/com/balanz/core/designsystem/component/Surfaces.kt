@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +38,12 @@ import androidx.compose.ui.unit.sp
 import com.balanz.core.designsystem.theme.Balanz
 
 val CardShape = RoundedCornerShape(16.dp)
+
+fun cardSliceShape(first: Boolean, last: Boolean): Shape {
+    val top = if (first) CardShape.topStart else ZeroCornerSize
+    val bottom = if (last) CardShape.bottomStart else ZeroCornerSize
+    return RoundedCornerShape(top, top, bottom, bottom)
+}
 
 @Composable
 fun BalanzCard(
