@@ -1,5 +1,6 @@
 package com.balanz.feature.transaction
 
+import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
@@ -10,6 +11,7 @@ import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.sms.TestGraph
 import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -311,7 +313,8 @@ class TransactionEditViewModelTest {
         v.onCategory(v.state.value.expense.first().id)
         v.onTag(9)
         val typed = v.state.value.draft
-        // android hands back only what was written into the bundle
+        // the draft is written on another thread here, on a phone both take turns on the main one
+        withTimeout(5_000) { while (saved.get<Bundle>("draft")?.getLongArray("tags")?.contains(9) != true) delay(5) }
         val restored = SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null)
         assertEquals(typed, vm(restored).ready().draft)
     }
