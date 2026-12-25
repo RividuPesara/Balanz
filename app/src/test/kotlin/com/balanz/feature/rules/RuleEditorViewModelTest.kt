@@ -114,6 +114,17 @@ class RuleEditorViewModelTest {
         assertEquals(50, saved.priority)
     }
 
+    @Test fun tappingSaveTwiceAddsOneRule() = runBlocking<Unit> {
+        graph.addAccount("Main", "BANK")
+        val vm = vm(RuleEditorViewModel.SENDER_ARG to "BANK", RuleEditorViewModel.SAMPLE_ARG to sms)
+        loaded(vm)
+        vm.onTemplate("Paid Rs {amount} at {merchant} from AC {account}. Bal Rs {balance}")
+        vm.save()
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        assertEquals(1, graph.rules.forSender("BANK").size)
+    }
+
     @Test fun savingOffersToCheckWaitingMessagesAndRecordsThem() = runBlocking<Unit> {
         graph.addAccount("Main", "BANK", suffix = "345")
         graph.unmatched.insert(UnmatchedSms(sender = "BANK", body = sms, receivedAt = 10, sentAt = 10, smsHash = "h1"))

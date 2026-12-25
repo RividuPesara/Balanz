@@ -56,7 +56,8 @@ class SmsAlerts @Inject constructor(
                 txn.type == TxnType.INCOME -> NotificationText.income(txn.amountCents, accountName)
                 else -> NotificationText.expense(txn.amountCents, accountName, shop)
             }
-            notifier.post(alert, OpenTarget.INBOX, txn.id, if (txn.needsAmount) emptyList() else quickActions(txn))
+            // a possible repeat needs its own question answered in the inbox first
+            notifier.post(alert, OpenTarget.INBOX, txn.id, if (txn.needsAmount || txn.possibleDuplicateOf != null) emptyList() else quickActions(txn))
         }
 
         val inferred = result.inferred ?: return

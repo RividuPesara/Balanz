@@ -281,7 +281,7 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
                 )
             }
-            PrimaryButton(if (state.isNew) "Add" else if (state.needsCategory) "Leave it for later" else "Save", actions.save, enabled = !state.loading, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+            PrimaryButton(if (state.isNew) "Add" else if (state.needsCategory) "Leave it for later" else "Save", actions.save, enabled = !state.loading && !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())
         }
     }
 

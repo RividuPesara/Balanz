@@ -1,5 +1,6 @@
 package com.balanz.core.ui
 
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,12 +22,26 @@ import com.balanz.core.designsystem.component.ListRow
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.model.Account
 import com.balanz.core.model.SenderCount
+import com.balanz.core.sms.SmsInbox
+import kotlin.coroutines.cancellation.CancellationException
 
 sealed interface SenderScan {
     data object Idle : SenderScan
     data object Loading : SenderScan
     data object NoPermission : SenderScan
+    data object Unreadable : SenderScan
     data class Found(val senders: List<SenderCount>) : SenderScan
+}
+
+suspend fun SmsInbox.scanSenders(): SenderScan = try {
+    SenderScan.Found(senderCounts())
+} catch (_: SecurityException) {
+    SenderScan.NoPermission
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Log.e("SenderScan", "could not read the senders", e)
+    SenderScan.Unreadable
 }
 
 @Composable
@@ -37,6 +52,7 @@ fun SenderSheet(scan: SenderScan, onPick: (String) -> Unit) {
         when (scan) {
             SenderScan.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             SenderScan.NoPermission -> Text("Allow SMS access in Settings to see the senders on this phone.", color = Balanz.colors.muted)
+            SenderScan.Unreadable -> Text("Your messages could not be read just now. Try again.", color = Balanz.colors.muted)
             is SenderScan.Found -> if (scan.senders.isEmpty()) {
                 Text("No messages found.", color = Balanz.colors.muted)
             } else {

@@ -111,6 +111,19 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate6To7_keepsTransactions() {
+        helper.createDatabase(TEST_DB, 6).use { db ->
+            db.execSQL("INSERT INTO transactions (id, accountId, type, amountCents, status, source, occurredAt, smsHash, possibleDuplicateOf) VALUES (1, 2, 'EXPENSE', 25000, 'PENDING', 'SMS', 9000, 'h', 5)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 7, true).use { db ->
+            db.query("SELECT accountId, amountCents, occurredAt, smsHash, possibleDuplicateOf FROM transactions WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(listOf("2", "25000", "9000", "h", "5"), (0..4).map { c.getString(it) })
+            }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

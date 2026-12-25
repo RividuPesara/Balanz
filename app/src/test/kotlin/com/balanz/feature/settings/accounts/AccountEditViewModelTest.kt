@@ -29,9 +29,10 @@ class AccountEditViewModelTest {
     @get:Rule val tmp = TemporaryFolder()
     @get:Rule val main = MainDispatcherRule()
 
-    private class FakeInbox(var denied: Boolean = false) : SmsInbox {
+    private class FakeInbox(var denied: Boolean = false, var broken: Boolean = false) : SmsInbox {
         override suspend fun senderCounts(): List<SenderCount> {
             if (denied) throw SecurityException("no READ_SMS")
+            if (broken) throw IllegalStateException("sms storage failed")
             return listOf(SenderCount("BOC", 40), SenderCount("DF-Alert", 3))
         }
         override suspend fun messagesFrom(senders: Collection<String>) = emptyList<InboxSms>()
@@ -138,6 +139,22 @@ class AccountEditViewModelTest {
     }
 
     private val waiting = "POS/ATM Transaction Rs 100.00 From A/C No XXXXXXXXXX345. Balance available Rs 900.00 - Thank you for banking with BOC"
+
+    @Test fun aPhoneThatFailsToListItsSendersSaysSo() = runBlocking<Unit> {
+        inbox.broken = true
+        val vm = vm()
+        vm.scanSenders()
+        withTimeout(5_000) { vm.state.first { it.scan == SenderScan.Unreadable } }
+    }
+
+    @Test fun tappingSaveTwiceAddsOneAccount() = runBlocking<Unit> {
+        val vm = vm()
+        vm.onChange(AccountDraft(name = "Cash"))
+        vm.save()
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        assertEquals(1, graph.accounts.observeAll().first().size)
+    }
 
     @Test fun acceptingThePackReadsWaitingMessages() = runBlocking<Unit> {
         graph.pipeline.process(com.balanz.core.sms.IncomingSms("BOC", waiting, 1_000, 1_000))

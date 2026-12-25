@@ -72,6 +72,7 @@ data class TxnEditState(
     val tags: List<Tag> = emptyList(),
     val showErrors: Boolean = false,
     val confirmDelete: Boolean = false,
+    val saving: Boolean = false,
     val done: Boolean = false,
     val linked: Transaction? = null,
     val pick: TransferPick? = null,
@@ -231,6 +232,7 @@ class TransactionEditViewModel @Inject constructor(
     fun cancelSplit() = _state.update { it.copy(splitting = false) }
 
     fun split(partCents: Long) {
+        if (!_state.value.splitting) return
         val txn = _state.value.original ?: return
         if (partCents !in 1 until txn.amountCents) return
         _state.update { it.copy(splitting = false) }
@@ -279,6 +281,7 @@ class TransactionEditViewModel @Inject constructor(
 
     fun save() {
         val s = _state.value
+        if (s.saving) return
         val cents = s.draft.amountCents
         if (cents == null) {
             _state.update { it.copy(showErrors = true) }
@@ -289,6 +292,7 @@ class TransactionEditViewModel @Inject constructor(
             _state.update { it.copy(askedCategory = true) }
             return
         }
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val txn = build(s, cents)
             val to = s.draft.toAccountId

@@ -171,6 +171,16 @@ class RuleEngineTest {
         }
     }
 
+    @Test fun aNumberThatCannotBeReadIsNoPayment() {
+        listOf(",", "99999999999999999999.00").forEach { odd ->
+            val r = engine.evaluate("BOC", "POS/ATM Transaction Rs $odd From A/C No XXXXXXXXXX345. Balance available Rs 500.00 - Thank you for banking with BOC")
+            assertTrue(odd, r is RuleResult.NoMatch)
+        }
+        val r = match("BOC", "POS/ATM Transaction Rs 200.00 From A/C No XXXXXXXXXX345. Balance available Rs 99999999999999999999.00 - Thank you for banking with BOC")
+        assertEquals(200_00L, r.amountCents)
+        assertNull(r.balanceCents)
+    }
+
     @Test fun amountsUnderOneRupeeWithNoLeadingZeroAreRead() {
         val r = match("BOC", "POS/ATM Transaction Rs 200.00 From A/C No XXXXXXXXXX345. Balance available Rs .50 - Thank you for banking with BOC")
         assertEquals(200_00L, r.amountCents)

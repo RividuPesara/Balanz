@@ -61,7 +61,8 @@ data class SmsRuleEntity(
     tableName = "transactions",
     indices = [
         Index(value = ["smsHash"], unique = true),
-        Index("accountId"),
+        // every message asks what its account held around that time, without the date an import slows down as it grows
+        Index("accountId", "occurredAt"),
         Index("categoryId"),
         Index("occurredAt"),
         Index("goalId"),

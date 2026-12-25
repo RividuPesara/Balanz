@@ -13,6 +13,7 @@ import com.balanz.core.sms.PackOffers
 import com.balanz.core.sms.SmsInbox
 import com.balanz.core.ui.AccountDraft
 import com.balanz.core.ui.SenderScan
+import com.balanz.core.ui.scanSenders
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +38,7 @@ data class AccountEditState(
     val scan: SenderScan = SenderScan.Idle,
     val packOffer: PackOffer? = null,
     val learnSender: String? = null,
+    val saving: Boolean = false,
     val done: Boolean = false,
 )
 
@@ -84,11 +86,7 @@ class AccountEditViewModel @Inject constructor(
     fun scanSenders() {
         _state.update { it.copy(scan = SenderScan.Loading) }
         viewModelScope.launch {
-            val scan = try {
-                SenderScan.Found(inbox.senderCounts())
-            } catch (_: SecurityException) {
-                SenderScan.NoPermission
-            }
+            val scan = inbox.scanSenders()
             _state.update { it.copy(scan = scan) }
         }
     }
@@ -102,10 +100,12 @@ class AccountEditViewModel @Inject constructor(
 
     fun save() {
         val s = _state.value
+        if (s.saving) return
         if (!s.draft.isValid) {
             _state.update { it.copy(showErrors = true) }
             return
         }
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val d = s.draft
             val original = s.original

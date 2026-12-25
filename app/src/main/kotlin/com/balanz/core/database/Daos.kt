@@ -197,21 +197,36 @@ interface TransactionDao {
     suspend fun markTransfer(id: Long, type: TxnType, groupId: String)
 
     // what was already recorded for an account between two balances, money in counted as positive
+    // a payment that is in there twice counts once, a hand entry with a balance is counted by its sms instead
     @Query(
         "SELECT COALESCE(SUM(CASE WHEN type IN ('EXPENSE', 'TRANSFER_OUT', 'UNKNOWN_OUT') THEN -amountCents ELSE amountCents END), 0) " +
-            "FROM transactions WHERE accountId = :accountId AND occurredAt > :from AND occurredAt < :to AND id NOT IN (:skip)",
+            "FROM transactions t WHERE accountId = :accountId AND occurredAt > :from AND occurredAt < :to " +
+            "AND NOT (source = 'MANUAL' AND balanceAfterCents IS NOT NULL) AND (status != 'PENDING' OR possibleDuplicateOf IS NULL OR (balanceAfterCents IS NULL " +
+            "AND EXISTS (SELECT 1 FROM transactions o WHERE o.id = t.possibleDuplicateOf AND o.source = 'MANUAL' AND o.balanceAfterCents IS NOT NULL)))",
     )
-    suspend fun signedBetween(accountId: Long, from: Long, to: Long, skip: List<Long>): Long
+    suspend fun signedBetween(accountId: Long, from: Long, to: Long): Long
+
+    @Query("SELECT * FROM transactions WHERE accountId = :accountId AND source = 'SMS' AND balanceAfterCents IS NOT NULL ORDER BY occurredAt DESC, id DESC LIMIT 1")
+    suspend fun lastPrinted(accountId: Long): TransactionEntity?
 
     @Query(
-        "SELECT * FROM transactions WHERE accountId = :accountId AND source = 'MANUAL' AND type IN (:types) AND amountCents = :amountCents " +
-            "AND occurredAt BETWEEN :from AND :to ORDER BY ABS(occurredAt - :at) LIMIT 1",
+        "SELECT EXISTS(SELECT 1 FROM transactions WHERE accountId = :accountId AND source = 'SMS' AND occurredAt = :at) " +
+            "OR EXISTS(SELECT 1 FROM dismissed_sms WHERE sentAt = :at)",
     )
-    suspend fun manualTwin(accountId: Long, types: List<TxnType>, amountCents: Long, at: Long, from: Long, to: Long): TransactionEntity?
+    suspend fun smsSentAt(accountId: Long, at: Long): Boolean
+
+    // one already taken for another payment comes last, and only for a closer payment while nobody has answered yet
+    @Query(
+        "SELECT * FROM transactions t WHERE accountId = :accountId AND source = 'MANUAL' AND type IN (:types) AND amountCents = :amountCents " +
+            "AND occurredAt BETWEEN :from AND :to AND (rawSms IS NULL OR (:printed AND EXISTS (SELECT 1 FROM transactions c WHERE c.possibleDuplicateOf = t.id " +
+            "AND c.status = 'PENDING' AND c.balanceAfterCents IS NOT NULL AND ABS(c.occurredAt - t.occurredAt) > ABS(:at - t.occurredAt)))) " +
+            "ORDER BY rawSms IS NOT NULL, ABS(occurredAt - :at) LIMIT 1",
+    )
+    suspend fun manualTwin(accountId: Long, types: List<TxnType>, amountCents: Long, at: Long, from: Long, to: Long, printed: Boolean): TransactionEntity?
 
     @Query(
         "SELECT * FROM transactions WHERE accountId = :accountId AND rawSms = :body AND balanceAfterCents IS NOT NULL " +
-            "AND occurredAt BETWEEN :from AND :to ORDER BY occurredAt LIMIT 1",
+            "AND occurredAt BETWEEN :from AND :to ORDER BY source = 'MANUAL', occurredAt LIMIT 1",
     )
     suspend fun sameText(accountId: Long, body: String, from: Long, to: Long): TransactionEntity?
 
@@ -228,6 +243,22 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET possibleDuplicateOf = NULL WHERE id = :id")
     suspend fun clearDuplicate(id: Long)
+
+    // the next closest payment that can still be the hand entry made at :at
+    @Query(
+        "SELECT * FROM transactions WHERE accountId = :accountId AND source = 'SMS' AND status = 'PENDING' AND possibleDuplicateOf IS NULL AND balanceAfterCents IS NOT NULL " +
+            "AND type = :type AND amountCents = :amountCents AND occurredAt BETWEEN :from AND :to AND ABS(occurredAt - :at) > :distance ORDER BY ABS(occurredAt - :at) LIMIT 1",
+    )
+    suspend fun nextReport(accountId: Long, type: TxnType, amountCents: Long, at: Long, distance: Long, from: Long, to: Long): TransactionEntity?
+
+    @Query("UPDATE transactions SET possibleDuplicateOf = NULL WHERE possibleDuplicateOf = :id AND status = 'PENDING'")
+    suspend fun clearDuplicatesOf(id: Long)
+
+    @Query("SELECT * FROM transactions WHERE possibleDuplicateOf = :id ORDER BY occurredAt, id")
+    suspend fun getDuplicatesOf(id: Long): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET rawSms = :sms, balanceAfterCents = :balance WHERE id = :id")
+    suspend fun setReported(id: Long, sms: String?, balance: Long?)
 
     @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY occurredAt DESC")
     fun observeForAccount(accountId: Long): Flow<List<TransactionEntity>>

@@ -68,6 +68,17 @@ class CategoriesViewModelTest {
         assertEquals(25_000_00L, s.active.first { it.name == "Groceries" }.monthlyBudgetCents)
     }
 
+    @Test fun tappingSaveTwiceAddsOneCategory() = runBlocking<Unit> {
+        loaded()
+        vm.startNew()
+        val draft = withTimeout(5_000) { vm.state.first { it.editing != null } }.editing!!
+        vm.onDraft(draft.copy(name = "Groceries", iconKey = "groceries"))
+        vm.saveDraft()
+        vm.saveDraft()
+        withTimeout(5_000) { vm.state.first { st -> st.active.any { it.name == "Groceries" } } }
+        assertEquals(1, repo.observeActive(CategoryKind.EXPENSE).first().count { it.name == "Groceries" })
+    }
+
     @Test fun badBudgetBlocksSaving() {
         val d = CategoryDraft(kind = CategoryKind.EXPENSE, name = "Food", budget = "abc")
         assertFalse(d.isValid)

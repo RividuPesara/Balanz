@@ -79,6 +79,18 @@ class TransactionEditViewModelTest {
         assertEquals(749_50L, graph.accounts.get(cash)!!.balanceCents)
     }
 
+    @Test fun tappingSaveTwiceAddsOnePayment() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
+        val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
+        v.ready()
+        v.onAmount("100")
+        v.save()
+        v.save()
+        v.finished()
+        assertEquals(1, graph.transactions.all().size)
+        assertEquals(900_00L, graph.accounts.get(cash)!!.balanceCents)
+    }
+
     @Test fun transferBetweenTwoAccountsRecordsBothSides() = runBlocking<Unit> {
         val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
         val wallet = graph.addAccount("Wallet", sender = null, balance = 0)
@@ -253,6 +265,8 @@ class TransactionEditViewModelTest {
         val v = vm(TransactionEditViewModel.TXN_ID_ARG to gap)
         assertTrue(v.ready().canSplit)
 
+        v.askSplit()
+        v.split(5_000_00)
         v.split(5_000_00)
         val s = withTimeout(5_000) { v.state.first { it.original?.amountCents == 10_000_00L } }
         assertEquals("10,000.00", s.draft.amount)

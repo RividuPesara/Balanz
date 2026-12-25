@@ -94,6 +94,8 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
     fun saveDraft() {
         val d = ui.value.editing ?: return
         if (!d.isValid) return
+        // closed before saving so a second tap has nothing left to save
+        dismissEdit()
         viewModelScope.launch {
             val category = Category(
                 id = d.id, name = d.name.trim(), kind = d.kind, iconKey = d.iconKey, colorHex = d.colorHex,
@@ -103,7 +105,6 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
                 isFixed = d.isFixed && d.kind == CategoryKind.EXPENSE,
             )
             if (d.id == 0L) repo.add(category) else repo.update(category)
-            ui.update { it.copy(editing = null) }
         }
     }
 

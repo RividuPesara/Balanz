@@ -133,6 +133,12 @@ class SmsAlertsTest {
         assertEquals(listOf("Health", "Food", "Rent"), labels)
     }
 
+    @Test fun aPossibleRepeatIsOnlyAnsweredInTheInbox() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
+        alerts.announce(ProcessResult.Recorded(transaction = txn(7, TxnType.EXPENSE, boc).copy(possibleDuplicateOf = 3), inferred = null, transfer = null))
+        assertTrue(posted().single().actions.isNullOrEmpty())
+    }
+
     @Test fun quickPicksSkipArchivedAndDuplicates() {
         val base = com.balanz.core.model.Category(id = 1, name = "A", kind = CategoryKind.EXPENSE, iconKey = "misc", colorHex = "#000000", sortOrder = 0)
         val active = listOf(base, base.copy(id = 2, name = "B", sortOrder = 1), base.copy(id = 3, name = "C", sortOrder = 2), base.copy(id = 4, name = "D", sortOrder = 3))

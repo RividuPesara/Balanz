@@ -1,5 +1,6 @@
 package com.balanz.core.sms
 
+import android.util.Log
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
@@ -7,9 +8,11 @@ import com.balanz.core.domain.ImportPeriod
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 sealed interface ImportResult {
     data object NoPermission : ImportResult
+    data object Unreadable : ImportResult
     data class Done(
         val read: Int,
         val recorded: Int,
@@ -21,6 +24,7 @@ sealed interface ImportResult {
 
 fun ImportResult.summary(): String = when (this) {
     ImportResult.NoPermission -> "Allow SMS access to import past messages."
+    ImportResult.Unreadable -> "Your messages could not be read just now. Try again."
     is ImportResult.Done -> buildString {
         append("Read $read messages. ")
         append("$recorded new transactions, $unmatched to teach, $skipped already known or skipped.")
@@ -44,6 +48,12 @@ class SmsImporter @Inject constructor(
             inbox.messagesFrom(senders)
         } catch (_: SecurityException) {
             return ImportResult.NoPermission
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // the phone's sms storage can fail on its own, that must not close the app
+            Log.e(TAG, "could not read past messages", e)
+            return ImportResult.Unreadable
         }
 
         val result = read(messages, since, reviewOlder, onProgress)
@@ -71,7 +81,6 @@ class SmsImporter @Inject constructor(
         val sorted = messages.filter { since == null || minOf(it.date, it.sentAt) >= since }.sortedBy { it.sentAt }
         val engine = pipeline.buildEngine()
         val reviewFrom = if (reviewOlder) 0 else ImportPeriod.CYCLE.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault()) ?: 0
-        val older = mutableListOf<Long>()
         var recorded = 0
         var unmatched = 0
         var skipped = 0
@@ -79,13 +88,10 @@ class SmsImporter @Inject constructor(
 
         sorted.forEachIndexed { index, sms ->
             val result = runCatching {
-                pipeline.process(incoming(sms), engine)
-            }
-            when (val r = result.getOrNull()) {
-                is ProcessResult.Recorded -> {
-                    recorded++
-                    older += listOfNotNull(r.transaction, r.inferred).filter { it.occurredAt < reviewFrom }.map { it.id }
-                }
+                pipeline.process(incoming(sms), engine, reviewFrom)
+            }.onFailure { if (it is CancellationException) throw it }
+            when (result.getOrNull()) {
+                is ProcessResult.Recorded -> recorded++
                 is ProcessResult.Unmatched, is ProcessResult.NewSender -> unmatched++
                 null -> failed++
                 else -> skipped++
@@ -93,10 +99,13 @@ class SmsImporter @Inject constructor(
             onProgress(index + 1, sorted.size)
         }
 
-        pipeline.keepWithoutReview(older)
         pipeline.fillUnknownBalances(messages.sortedByDescending { it.sentAt }.map(::incoming), engine)
         return ImportResult.Done(sorted.size, recorded, unmatched, skipped, failed)
     }
 
     private fun incoming(sms: InboxSms) = IncomingSms(sms.address, sms.body, sentAt = sms.sentAt, receivedAt = sms.date, sentAtKnown = sms.sentAtKnown)
+
+    private companion object {
+        const val TAG = "SmsImporter"
+    }
 }

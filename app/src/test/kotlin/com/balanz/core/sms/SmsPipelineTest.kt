@@ -5,10 +5,12 @@ import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
+import com.balanz.core.data.ManualLedger
 import com.balanz.core.data.RuleRepo
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
+import com.balanz.core.data.signedCents
 import com.balanz.core.database.FixedClock
 import com.balanz.core.database.inMemoryDb
 import com.balanz.core.datastore.SettingsDataStore
@@ -20,6 +22,7 @@ import com.balanz.core.model.RuleCondition
 import com.balanz.core.model.RuleField
 import com.balanz.core.model.RuleOp
 import com.balanz.core.model.SmsRule
+import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.domain.MoneyTotals
@@ -61,6 +64,7 @@ class SmsPipelineTest {
         SettingsRepo(SettingsDataStore(PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "s.preferences_pb") }))
     }
     private val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
+    private val ledger = ManualLedger(txns, accounts, DbTransaction(db), clock)
     private val pipeline by lazy { SmsPipeline(accounts, txns, unmatched, rules, settings, DbTransaction(db), categoryRules) }
 
     @After fun tearDown() {
@@ -567,6 +571,139 @@ class SmsPipelineTest {
         assertEquals(2, txns.all().size)
         val next = pipeline.process(IncomingSms("BOC", card("100.00", "8,900.01"), 200_000, 200_000)) as ProcessResult.Recorded
         assertNull(next.inferred)
+    }
+
+    @Test fun anOldMessageSentAgainDoesNotMoveTheBalanceBack() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_100_00)
+        sms("BOC", card("100.00", "1,000.00"), 10_000)
+        sms("BOC", card("100.00", "900.00"), 20_000)
+        sms("BOC", card("100.00", "1,000.00"), 30_000)
+        assertEquals(900_00L, accounts.get(boc)!!.balanceCents)
+        assertNull((sms("BOC", card("100.00", "800.00"), 40_000) as ProcessResult.Recorded).inferred)
+    }
+
+    @Test fun deletingTheFirstOfTwoEqualMessagesLeavesTheOtherInItsPlace() = runBlocking<Unit> {
+        bocWithCardRule(1_000_00)
+        val first = sms("BOC", card("100.00", "900.00"), 10_000) as ProcessResult.Recorded
+        val again = sms("BOC", card("100.00", "900.00"), 20_000) as ProcessResult.Recorded
+        val third = sms("BOC", card("100.00", "900.00"), 30_000) as ProcessResult.Recorded
+        ledger.delete(first.transaction.id)
+
+        assertNull(txns.get(again.transaction.id)!!.possibleDuplicateOf)
+        assertEquals(10_000L, txns.get(again.transaction.id)!!.occurredAt)
+        assertEquals(again.transaction.id, txns.get(third.transaction.id)!!.possibleDuplicateOf)
+        assertNull((sms("BOC", card("100.00", "800.00"), 40_000) as ProcessResult.Recorded).inferred)
+    }
+
+    private suspend fun typedIn(account: Long, cents: Long, at: Long) = ledger.save(
+        Transaction(accountId = account, type = TxnType.EXPENSE, amountCents = cents, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at),
+    )
+
+    private suspend fun gaps() = txns.all().filter { it.source == TxnSource.INFERRED }.map { it.signedCents }
+
+    private suspend fun spent() = MoneyTotals.countable(txns.all()).filter { it.type == TxnType.EXPENSE }.sumOf { it.amountCents }
+
+    @Test fun aHandEntryDatedAfterItsSmsIsNotAskedAboutAgain() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        typedIn(boc, 300_00, 12_000)
+        sms("BOC", card("300.00", "700.00"), 10_000)
+        sms("BOC", card("100.00", "600.00"), 20_000)
+        assertEquals(emptyList<Long>(), gaps())
+        assertEquals(400_00L, spent())
+    }
+
+    @Test fun aHandEntryTheBankWasSlowToReportLeavesNoMoneyInBehind() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        typedIn(boc, 300_00, 10_000)
+        sms("BOC", card("100.00", "900.00"), 15_000)
+        assertEquals(listOf(300_00L), gaps())
+        sms("BOC", card("300.00", "600.00"), 20_000)
+        assertEquals(emptyList<Long>(), gaps())
+        assertEquals(400_00L, spent())
+    }
+
+    @Test fun aLateSmsForAHandEntryDoesNotShrinkTheGapTwice() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        sms("BOC", card("100.00", "500.00"), 20_000)
+        typedIn(boc, 250_00, 10_000)
+        assertEquals(listOf(-150_00L), gaps())
+        sms("BOC", card("250.00", "750.00"), 10_500)
+        assertEquals(listOf(-150_00L), gaps())
+    }
+
+    @Test fun aSecondPaymentOfTheSameAmountIsNotTakenForTheHandEntryToo() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        val hand = typedIn(boc, 100_00, 9_000)
+        val first = sms("BOC", card("100.00", "900.00"), 10_000) as ProcessResult.Recorded
+        val second = sms("BOC", card("100.00", "800.00"), 20_000) as ProcessResult.Recorded
+        assertEquals(hand, first.transaction.possibleDuplicateOf)
+        assertNull(second.transaction.possibleDuplicateOf)
+        assertEquals(200_00L, spent())
+
+        ledger.delete(first.transaction.id)
+        val third = sms("BOC", card("100.00", "700.00"), 30_000) as ProcessResult.Recorded
+        assertNull(third.transaction.possibleDuplicateOf)
+        assertEquals(300_00L, spent())
+        assertEquals(emptyList<Long>(), gaps())
+    }
+
+    @Test fun theClosestPaymentIsTakenForTheHandEntry() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        val hand = typedIn(boc, 100_00, 20_500)
+        val first = sms("BOC", card("100.00", "900.00"), 10_000) as ProcessResult.Recorded
+        val own = sms("BOC", card("100.00", "800.00"), 20_000) as ProcessResult.Recorded
+        assertNull(txns.get(first.transaction.id)!!.possibleDuplicateOf)
+        assertEquals(hand, own.transaction.possibleDuplicateOf)
+        assertEquals(200_00L, spent())
+
+        // if it was not that one the other is asked about, and after both the hand entry is a payment of its own
+        txns.clearDuplicate(own.transaction.id)
+        assertEquals(hand, txns.get(first.transaction.id)!!.possibleDuplicateOf)
+        assertEquals(200_00L, spent())
+        txns.clearDuplicate(first.transaction.id)
+        assertTrue(txns.all().none { it.possibleDuplicateOf != null })
+        assertEquals(300_00L, spent())
+    }
+
+    @Test fun keepingBothExplainsTheGapTheSecondPaymentLeft() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        typedIn(boc, 100_00, 9_000)
+        val r = sms("BOC", card("100.00", "800.00"), 10_000) as ProcessResult.Recorded
+        assertEquals(listOf(-100_00L), gaps())
+        txns.clearDuplicate(r.transaction.id)
+        assertEquals(emptyList<Long>(), gaps())
+        assertEquals(200_00L, spent())
+    }
+
+    @Test fun keepingBothWorksForABankThatPrintsNoBalance() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        typedIn(boc, 100_00, 9_000)
+        val r = sms("BOC", "Card payment of Rs 100.00 done", 10_000) as ProcessResult.Recorded
+        sms("BOC", card("50.00", "750.00"), 20_000)
+        assertEquals(listOf(-100_00L), gaps())
+        txns.clearDuplicate(r.transaction.id)
+        assertEquals(emptyList<Long>(), gaps())
+        assertEquals(250_00L, spent())
+    }
+
+    @Test fun deletingTheHandEntryCountsItsSmsInstead() = runBlocking<Unit> {
+        val boc = bocWithCardRule(1_000_00)
+        val hand = typedIn(boc, 300_00, 9_000)
+        val r = sms("BOC", card("300.00", "700.00"), 10_000) as ProcessResult.Recorded
+        ledger.delete(hand)
+        assertNull(txns.get(r.transaction.id)!!.possibleDuplicateOf)
+        assertEquals(300_00L, spent())
+        sms("BOC", card("100.00", "600.00"), 20_000)
+        assertEquals(emptyList<Long>(), gaps())
+    }
+
+    @Test fun lateMessagesForADeletedGapAreNotTakenForEachOther() = runBlocking<Unit> {
+        bocWithCardRule(1_000_00)
+        val gap = (sms("BOC", card("300.00", "500.00"), 10_000) as ProcessResult.Recorded).inferred!!
+        txns.confirmCategory(gap.id, categories.findActive("Food", CategoryKind.EXPENSE)!!)
+        val late = listOf("150.00" to 8_000L, "50.00" to 8_500L).map { (amount, at) -> sms("BOC", "Card payment of Rs $amount done", at) as ProcessResult.Recorded }
+        ledger.delete(gap.id)
+        assertTrue(late.all { txns.get(it.transaction.id)!!.possibleDuplicateOf == null })
     }
 
     @Test fun theSamePaymentDaysLaterIsItsOwn() = runBlocking<Unit> {

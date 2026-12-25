@@ -159,7 +159,7 @@ fun AccountEditScreen(
                     SecondaryButton(if (original.isArchived) "Restore account" else "Archive account", { onArchive(!original.isArchived) })
                 }
             }
-            PrimaryButton("Save", onSave, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+            PrimaryButton("Save", onSave, enabled = !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())
         }
     }
 

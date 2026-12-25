@@ -3,6 +3,11 @@ package com.balanz.feature.inbox
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.ManualLedger
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.CategoryRule
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -170,6 +175,16 @@ class InboxViewModelTest {
         assertEquals(1, autoFiler.updateRule(graph.categoryRules.all().first { it.name == "first" }))
         assertEquals(TxnStatus.PENDING, graph.transactions.get(transfer)!!.status)
         assertEquals(food.id, graph.transactions.get(plain)!!.categoryId)
+    }
+
+    @Test fun aCategoryRuleLeavesPossibleRepeatsWaiting() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val first = add(a, TxnType.EXPENSE, 10_000, TxnStatus.CONFIRMED)
+        val copy = add(a, TxnType.EXPENSE, 11_000)
+        graph.transactions.update(graph.transactions.get(copy)!!.copy(possibleDuplicateOf = first))
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.name == "Food" }
+        assertEquals(0, autoFiler.addRule(CategoryRule(name = "Any", categoryId = food.id, conditions = listOf(RuleCondition(RuleField.ACCOUNT, RuleOp.IS, number = a)))))
+        assertEquals(TxnStatus.PENDING, graph.transactions.get(copy)!!.status)
     }
 
     @Test fun aDismissedMessageStaysAway() = runBlocking<Unit> {

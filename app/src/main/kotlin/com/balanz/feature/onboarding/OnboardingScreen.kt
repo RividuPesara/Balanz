@@ -114,13 +114,14 @@ fun OnboardingRoute(viewModel: OnboardingViewModel = hiltViewModel()) {
     BackHandler(enabled = state.step != OnboardingStep.WELCOME) { viewModel.back() }
 
     AnimatedContent(state.step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "onboarding") { step ->
+        val next = { viewModel.next(step) }
         when (step) {
-            OnboardingStep.WELCOME -> WelcomeStep(viewModel::next)
-            OnboardingStep.WHY_SMS -> WhySmsStep(viewModel::next)
-            OnboardingStep.PERMISSIONS -> PermissionsStep(viewModel::next)
-            OnboardingStep.BATTERY -> BatteryStep(viewModel::next)
-            OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, viewModel::next)
-            OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, viewModel::next)
+            OnboardingStep.WELCOME -> WelcomeStep(next)
+            OnboardingStep.WHY_SMS -> WhySmsStep(next)
+            OnboardingStep.PERMISSIONS -> PermissionsStep(next)
+            OnboardingStep.BATTERY -> BatteryStep(next)
+            OnboardingStep.ACCOUNTS -> AccountsStep(accounts, viewModel::openAccountSheet, next)
+            OnboardingStep.BUDGETS -> BudgetsStep(categories, state.budgets, viewModel::onBudget, viewModel::budgetError, viewModel::saveBudgets, next)
             OnboardingStep.CYCLE -> CycleStep(state.cycleDay, viewModel::setCycleDay, viewModel::saveCycleDay)
             OnboardingStep.IMPORT -> ImportStep(accounts, state.import, state.importPeriod, state.importFrom, state.cycleDay, viewModel::setImportPeriod, state.reviewOlder, viewModel::setReviewOlder, viewModel::runImport, viewModel::finish)
         }

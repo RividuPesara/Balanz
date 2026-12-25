@@ -3,6 +3,7 @@ package com.balanz.core.sms
 import com.balanz.core.model.SenderCount
 import com.balanz.core.model.Direction
 import com.balanz.core.model.SmsRule
+import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnType
 import com.balanz.core.rules.RulePacks
 import kotlinx.coroutines.flow.first
@@ -16,17 +17,19 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.coroutines.cancellation.CancellationException
 
 @RunWith(RobolectricTestRunner::class)
 class SmsImporterTest {
 
     @get:Rule val tmp = TemporaryFolder()
 
-    private class FakeInbox(var messages: List<InboxSms>, var denied: Boolean = false) : SmsInbox {
+    private class FakeInbox(var messages: List<InboxSms>, var denied: Boolean = false, var broken: Boolean = false) : SmsInbox {
         var askedFor: Collection<String> = emptyList()
         override suspend fun senderCounts() = emptyList<SenderCount>()
         override suspend fun messagesFrom(senders: Collection<String>): List<InboxSms> {
             if (denied) throw SecurityException("no READ_SMS")
+            if (broken) throw IllegalStateException("sms storage failed")
             askedFor = senders
             return messages.filter { m -> senders.any { it.equals(m.address, ignoreCase = true) } }
         }
@@ -136,8 +139,7 @@ class SmsImporterTest {
         assertEquals(77_000L, graph.settings.current().lastImportAt)
     }
 
-    // a rule that throws on one message must not stop the rest of the import
-    @Test fun badMessageCountsAsFailedAndImportContinues() = runBlocking<Unit> {
+    @Test fun aMessageWithAnUnreadableAmountIsKeptAndImportContinues() = runBlocking<Unit> {
         graph.addAccount("BOC Main", "BOC", "345")
         graph.rules.save(SmsRule(name = "huge", sender = "BOC", template = "Debit of Rs {amount} from your account", direction = Direction.OUT))
         inbox.messages = listOf(
@@ -145,8 +147,43 @@ class SmsImporterTest {
             InboxSms("BOC", "Debit of Rs 10.00 from your account", 2, 2),
         )
         val r = importer.import() as ImportResult.Done
-        assertEquals(1, r.failed)
-        assertEquals(1, r.recorded)
+        assertEquals(ImportResult.Done(read = 2, recorded = 1, unmatched = 1, skipped = 0, failed = 0), r)
+    }
+
+    @Test fun aPhoneThatFailsToReadItsMessagesIsReported() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "345")
+        inbox.broken = true
+        assertEquals(ImportResult.Unreadable, importer.import())
+        assertNull(graph.settings.current().lastImportAt)
+    }
+
+    @Test fun moneyWithNoSmsIsFoundEvenWhenTheBalanceWasTypedIn() = runBlocking<Unit> {
+        graph.clock.time = 100_000
+        val boc = graph.addAccount("BOC Main", "BOC", "345", balance = 50_700_00)
+        graph.rules.addPack(RulePacks.boc())
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "900.00"), date = 10_000, dateSent = 9_000),
+            InboxSms("BOC", card("100.00", "50,800.00"), date = 20_000, dateSent = 19_000),
+            InboxSms("BOC", card("100.00", "50,700.00"), date = 30_000, dateSent = 29_000),
+        )
+        importer.import()
+        val gap = graph.transactions.all().single { it.source == TxnSource.INFERRED }
+        assertEquals(TxnType.UNKNOWN_IN to 50_000_00L, gap.type to gap.amountCents)
+        assertEquals(50_700_00L to 100_000L, graph.accounts.get(boc)!!.let { it.balanceCents to it.balanceUpdatedAt })
+    }
+
+    @Test fun anImportCutShortLeavesNoOlderPaymentsWaiting() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "345")
+        graph.rules.addPack(RulePacks.boc())
+        graph.clock.time = 400L * 24 * 3_600_000
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "900.00"), date = 10_000, dateSent = 9_000),
+            InboxSms("BOC", card("100.00", "700.00"), date = 20_000, dateSent = 19_000),
+        )
+        val stopped = runCatching { importer.import(reviewOlder = false) { done, _ -> if (done == 2) throw CancellationException("closed") } }
+        assertTrue(stopped.exceptionOrNull() is CancellationException)
+        assertEquals(3, graph.transactions.all().size)
+        assertEquals(0, graph.transactions.observePendingCount().first())
     }
 
     @Test fun aPhoneWithoutSentTimesDoesNotImportLiveMessagesAgain() = runBlocking<Unit> {

@@ -105,6 +105,7 @@ data class EditorState(
     val showErrors: Boolean = false,
     val testing: Boolean = false,
     val report: DraftReport? = null,
+    val saving: Boolean = false,
     val after: AfterSave? = null,
     val confirmDelete: Boolean = false,
     val confirmedCount: Int = 0,
@@ -225,11 +226,13 @@ class RuleEditorViewModel @Inject constructor(
     }
 
     fun save() {
+        if (_state.value.saving) return
         val draft = _state.value.draft
         if (!draft.canSave) {
             _state.update { it.copy(showErrors = true) }
             return
         }
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             // a new rule goes last for its sender so packs and earlier rules keep winning
             val priority = draft.priority ?: ((rules.forSender(draft.sender).maxOfOrNull { it.priority } ?: 0) + 10)

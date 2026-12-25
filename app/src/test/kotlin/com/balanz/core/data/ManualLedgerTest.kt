@@ -140,6 +140,50 @@ class ManualLedgerTest {
         assertEquals(food.id, graph.transactions.get(waiting)!!.categoryId)
     }
 
+    @Test fun aNotificationCannotConfirmAPossibleRepeat() = runBlocking<Unit> {
+        val food = CategoryRepo(graph.db, graph.clock).observeActive(CategoryKind.EXPENSE).first().first { it.name == "Food" }
+        val bank = graph.addAccount("Bank", sender = "BANK", balance = 1_000_00)
+        val hand = ledger.save(txn(bank, TxnType.EXPENSE, 100_00))
+        val copy = graph.transactions.insert(txn(bank, TxnType.EXPENSE, 100_00).copy(status = TxnStatus.PENDING, source = TxnSource.SMS, possibleDuplicateOf = hand))
+        graph.transactions.confirmIfPending(copy, food)
+        assertEquals(TxnStatus.PENDING, graph.transactions.get(copy)!!.status)
+
+        // picking a category next to the question is an answer to it
+        graph.transactions.confirmCategory(copy, food)
+        assertEquals(TxnStatus.CONFIRMED to null, graph.transactions.get(copy)!!.let { it.status to it.possibleDuplicateOf })
+    }
+
+    @Test fun savingAPossibleRepeatCountsItOnceAndForAll() = runBlocking<Unit> {
+        val food = CategoryRepo(graph.db, graph.clock).observeActive(CategoryKind.EXPENSE).first().first { it.name == "Food" }
+        val bank = graph.addAccount("Bank", sender = "BANK", balance = 1_000_00)
+        val first = graph.transactions.insert(txn(bank, TxnType.EXPENSE, 100_00).copy(source = TxnSource.SMS))
+        val copy = graph.transactions.insert(txn(bank, TxnType.EXPENSE, 100_00).copy(status = TxnStatus.PENDING, source = TxnSource.SMS, possibleDuplicateOf = first))
+        val gap = gap(bank, TxnType.UNKNOWN_OUT, 300_00)
+
+        ledger.save(graph.transactions.get(copy)!!.copy(categoryId = food.id, status = TxnStatus.CONFIRMED))
+        assertNull(graph.transactions.get(copy)!!.possibleDuplicateOf)
+        assertEquals(200_00L, graph.transactions.get(gap)!!.amountCents)
+
+        // one that was confirmed while still linked was already counted
+        graph.transactions.update(graph.transactions.get(copy)!!.copy(possibleDuplicateOf = first))
+        ledger.save(graph.transactions.get(copy)!!.copy(note = "lunch"))
+        assertEquals(200_00L, graph.transactions.get(gap)!!.amountCents)
+    }
+
+    @Test fun whatTheBankSaidStaysWithTheAccountItWasSaidAbout() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", sender = "BANKA", balance = 1_000_00)
+        val b = graph.addAccount("Bank B", sender = "BANKB", balance = 1_000_00)
+        val opened = txn(a, TxnType.EXPENSE, 100_00).let { it.copy(id = ledger.save(it)) }
+        graph.transactions.markReported(opened.id, "Paid Rs 100.00", 900_00)
+
+        // the sms arrived while the entry was open on its screen
+        ledger.save(opened.copy(note = "lunch"))
+        assertEquals(900_00L, graph.transactions.get(opened.id)!!.balanceAfterCents)
+        ledger.save(opened.copy(accountId = b))
+        assertNull(graph.transactions.get(opened.id)!!.rawSms)
+        assertNull(graph.transactions.get(opened.id)!!.balanceAfterCents)
+    }
+
     @Test fun clearingOlderPaymentsLeavesThemWithoutACategory() = runBlocking<Unit> {
         val id = graph.transactions.insert(txn(null, TxnType.EXPENSE, 500_00).copy(status = TxnStatus.PENDING, categoryId = 1, ruleId = 7))
         graph.transactions.confirmPendingBefore(2_000)

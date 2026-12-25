@@ -279,7 +279,7 @@ fun RuleEditorScreen(state: EditorState, categories: List<Category>, actions: Ed
                 TestCard(state, d, actions.test)
                 Spacer(Modifier.height(16.dp))
             }
-            PrimaryButton("Save rule", actions.save, enabled = !state.loading, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+            PrimaryButton("Save rule", actions.save, enabled = !state.loading && !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())
         }
     }
 }
