@@ -17,19 +17,20 @@ data class MoneyTotals(
             fun sum(type: TxnType) = txns.filter { it.type == type }.sumOf { it.amountCents }
             return MoneyTotals(
                 inCents = sum(TxnType.INCOME),
-                outCents = sum(TxnType.EXPENSE),
+                outCents = txns.sumOf { it.spentCents },
                 unexplainedInCents = sum(TxnType.UNKNOWN_IN),
                 unexplainedOutCents = sum(TxnType.UNKNOWN_OUT),
-                reviewCount = txns.count { it.status == TxnStatus.PENDING && (it.type == TxnType.INCOME || it.type == TxnType.EXPENSE) },
+                reviewCount = txns.count { it.status == TxnStatus.PENDING && (it.type == TxnType.INCOME || it.isSpending) },
             )
         }
 
-        // needs both accounts in the list, so call it before leaving any account out
-        fun countable(txns: List<Transaction>): List<Transaction> {
-            // a possible duplicate is counted once the user says it is a payment of its own
-            val settled = txns.filter { it.status != TxnStatus.PENDING || it.possibleDuplicateOf == null }
-            val moved = TransferMatcher.likely(settled).flatMap { listOf(it.outflow.id, it.inflow.id) }.toSet()
-            return if (moved.isEmpty()) settled else settled.filter { it.id !in moved }
+        // a possible duplicate is counted once the user says it is a payment of its own
+        fun settled(txns: List<Transaction>): List<Transaction> = txns.filter { !it.isUnansweredRepeat }
+
+        // a screen passes the transfers found over all months, with only its own rows a side can be missing
+        fun countable(txns: List<Transaction>, transfers: List<TransferSuggestion> = TransferMatcher.likely(settled(txns))): List<Transaction> {
+            val moved = transfers.flatMap { listOf(it.outflow.id, it.inflow.id) }.toSet()
+            return settled(txns).filter { it.id !in moved }
         }
     }
 }

@@ -14,6 +14,7 @@ import com.balanz.core.data.signedCents
 import com.balanz.core.database.FixedClock
 import com.balanz.core.database.inMemoryDb
 import com.balanz.core.datastore.SettingsDataStore
+import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.model.Account
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.CategoryRule
@@ -25,9 +26,9 @@ import com.balanz.core.model.SmsRule
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
-import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.model.TxnType
 import com.balanz.core.rules.RulePacks
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class SmsPipelineTest {
@@ -737,5 +737,89 @@ class SmsPipelineTest {
         rules.addPack(RulePacks.boc())
         assertEquals(ProcessResult.Ignored, sms("BOC", "Switch to our new app today. Download it from Play Store or App Store", 10_000))
         assertTrue(unmatched.observeAll().first().isEmpty())
+    }
+
+    private suspend fun bankRules(sender: String = "Sampath") = listOf(
+        SmsRule(name = "debit", sender = sender, template = "Debit Rs {amount} from AC {account} bal Rs {balance}", direction = Direction.OUT),
+        SmsRule(name = "shop", sender = sender, template = "Paid Rs {amount} at {merchant} from AC {account} bal Rs {balance}", direction = Direction.OUT),
+        SmsRule(name = "refund", sender = sender, template = "Refund Rs {amount} from {merchant} to AC {account} bal Rs {balance}", direction = Direction.IN),
+    ).forEach { rules.save(it) }
+
+    @Test fun anAccountPickedLaterStillFindsTheHandEntry() = runBlocking<Unit> {
+        addAccount("One", "Sampath", "111", balance = 1_000_00)
+        val two = addAccount("Two", "Sampath", "222", balance = 9_000_00)
+        rules.save(SmsRule(name = "no digits", sender = "Sampath", template = "Card payment of Rs {amount} done today", direction = Direction.OUT))
+        val hand = ledger.save(Transaction(accountId = two, type = TxnType.EXPENSE, amountCents = 700_00, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 20_000))
+        val read = (sms("Sampath", "Card payment of Rs 700.00 done today", 21_000) as ProcessResult.Recorded).transaction
+        assertNull(read.accountId)
+        pipeline.assignAccount(read.id, two)
+        val after = txns.get(read.id)!!
+        assertEquals(two, after.accountId)
+        assertEquals(hand, after.possibleDuplicateOf)
+        assertTrue(after.isUnansweredRepeat)
+    }
+
+    @Test fun anOlderMessageThatSetTheBalanceIsNoPartOfTheGapAfterIt() = runBlocking<Unit> {
+        addAccount("Main", "Sampath", "111")
+        bankRules()
+        val old = IncomingSms("Sampath", "Debit Rs 1,000.00 from AC XX111 bal Rs 9,000.00", 10_000, 10_000)
+        pipeline.fillUnknownBalances(listOf(old), pipeline.buildEngine())
+        sms("Sampath", "Debit Rs 500.00 from AC XX111 bal Rs 8,000.00", 20_000)
+        suspend fun gap() = allTxns().single { it.source == TxnSource.INFERRED }.signedCents
+        assertEquals(-500_00L, gap())
+        pipeline.process(old)
+        assertEquals(-500_00L, gap())
+    }
+
+    @Test fun aRefundGoesWhereThePaymentWasFiled() = runBlocking<Unit> {
+        addAccount("Main", "Sampath", "111", balance = 9_000_00)
+        bankRules()
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!
+        val paid = (sms("Sampath", "Paid Rs 500.00 at KEELLS from AC XX111 bal Rs 8,500.00", 10_000) as ProcessResult.Recorded).transaction
+        txns.confirmCategory(paid.id, food)
+        val back = (sms("Sampath", "Refund Rs 500.00 from KEELLS to AC XX111 bal Rs 9,000.00", 20_000) as ProcessResult.Recorded).transaction
+        assertEquals(TxnType.REFUND, back.type)
+        assertEquals(food.id, back.categoryId)
+        assertEquals(0L, allTxns().filter { it.isSpending }.sumOf { it.spentCents })
+    }
+
+    @Test fun movingTheLatestPaymentToAnotherDayInventsNoMoney() = runBlocking<Unit> {
+        addAccount("Main", "Sampath", "111", balance = 9_000_00)
+        bankRules()
+        val paid = (sms("Sampath", "Debit Rs 500.00 from AC XX111 bal Rs 8,500.00", 10_000) as ProcessResult.Recorded).transaction
+        ledger.save(txns.get(paid.id)!!.copy(occurredAt = 15_000))
+        sms("Sampath", "Debit Rs 100.00 from AC XX111 bal Rs 8,400.00", 20_000)
+        assertTrue(allTxns().none { it.source == TxnSource.INFERRED })
+    }
+
+    @Test fun aMessageWithNoSentTimeIsFiledUnderWhenItCameAndOnlyOnce() = runBlocking<Unit> {
+        addAccount("Main", "Sampath", "111")
+        bankRules()
+        val body = "Debit Rs 500.00 from AC XX111 bal Rs 8,500.00"
+        val at = 1_790_000_000_123
+        pipeline.process(IncomingSms("Sampath", body, sentAt = 0, receivedAt = at))
+        assertEquals(at / 1000 * 1000, allTxns().single().occurredAt)
+        val stored = InboxSms("Sampath", body, date = at + 400, dateSent = 0)
+        assertEquals(ProcessResult.Duplicate, pipeline.process(IncomingSms("Sampath", body, stored.sentAt, stored.date, stored.sentAtKnown)))
+    }
+
+    @Test fun theOnlyAccountWithoutDigitsOwnsWhatTheOthersDoNot() = runBlocking<Unit> {
+        val first = addAccount("First", "Sampath")
+        val second = addAccount("Second", "Sampath", "222")
+        bankRules()
+        assertEquals(first, (sms("Sampath", "Debit Rs 1.00 from AC XX111 bal Rs 8.00", 10_000) as ProcessResult.Recorded).transaction.accountId)
+        assertEquals(second, (sms("Sampath", "Debit Rs 1.00 from AC XX222 bal Rs 5.00", 11_000) as ProcessResult.Recorded).transaction.accountId)
+    }
+
+    @Test fun anArchivedCategoryTakesNothingNew() = runBlocking<Unit> {
+        addAccount("Main", "Sampath", "111")
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!.id
+        rules.save(SmsRule(name = "debit", sender = "Sampath", template = "Debit Rs {amount} from AC {account} bal Rs {balance}", direction = Direction.OUT, defaultCategoryId = food, autoConfirm = true, packId = "p"))
+        categories.setArchived(food, true)
+        val away = (sms("Sampath", "Debit Rs 1.00 from AC XX111 bal Rs 8.00", 10_000) as ProcessResult.Recorded).transaction
+        assertEquals(null to TxnStatus.PENDING, away.categoryId to away.status)
+        categories.setArchived(food, false)
+        val back = (sms("Sampath", "Debit Rs 1.00 from AC XX111 bal Rs 7.00", 11_000) as ProcessResult.Recorded).transaction
+        assertEquals(food to TxnStatus.CONFIRMED, back.categoryId to back.status)
     }
 }

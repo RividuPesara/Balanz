@@ -2,10 +2,15 @@ package com.balanz.feature.settings.categories
 
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.CategoryRuleRepo
+import com.balanz.core.data.RuleRepo
 import com.balanz.core.database.FixedClock
 import com.balanz.core.database.inMemoryDb
 import com.balanz.core.database.toEntity
 import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.CategoryRule
+import com.balanz.core.model.Direction
+import com.balanz.core.model.SmsRule
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -88,10 +93,10 @@ class CategoriesViewModelTest {
     }
 
     @Test fun unusedCategoryIsDeletedStraightAway() = runBlocking<Unit> {
-        val food = loaded().active.first { it.name == "Food" }
-        vm.edit(food)
+        val health = loaded().active.first { it.name == "Health" }
+        vm.edit(health)
         vm.requestDelete()
-        val s = withTimeout(5_000) { vm.state.first { st -> st.active.none { it.id == food.id } } }
+        val s = withTimeout(5_000) { vm.state.first { st -> st.active.none { it.id == health.id } } }
         assertNull(s.deleting)
     }
 
@@ -115,5 +120,37 @@ class CategoriesViewModelTest {
         vm.confirmDelete(misc.id)
         withTimeout(5_000) { vm.state.first { st -> st.deleting == null && st.active.none { it.id == food.id } } }
         assertEquals(misc.id, db.transactionDao().getById(txnId)!!.categoryId)
+    }
+
+    @Test fun deletingACategoryWithRulesAsksFirst() = runBlocking<Unit> {
+        val health = loaded().active.first { it.name == "Health" }
+        val rules = CategoryRuleRepo(db.categoryRuleDao(), FixedClock())
+        rules.add(CategoryRule(name = "Pharmacy", categoryId = health.id, conditions = emptyList()))
+        RuleRepo(db, FixedClock()).save(SmsRule(name = "Clinic", sender = "S", template = "Paid Rs {amount} to the clinic", direction = Direction.OUT, defaultCategoryId = health.id))
+        vm.edit(health)
+        vm.requestDelete()
+        val asked = withTimeout(5_000) { vm.state.first { it.deleting != null } }.deleting!!
+        assertEquals(listOf("Pharmacy") to listOf("Clinic"), asked.rules.category to asked.rules.bank)
+        assertTrue(rules.all().any { it.name == "Pharmacy" })
+        vm.confirmDelete(null)
+        withTimeout(5_000) { vm.state.first { st -> st.deleting == null && st.active.none { it.id == health.id } } }
+        assertTrue(rules.all().none { it.name == "Pharmacy" })
+    }
+
+    @Test fun aNameAlreadyInUseIsRefused() = runBlocking<Unit> {
+        val health = loaded().active.first { it.name == "Health" }
+        repo.setArchived(health.id, true)
+        withTimeout(5_000) { vm.state.first { it.archived.isNotEmpty() } }
+        suspend fun taken(draft: CategoryDraft): String? {
+            vm.onDraft(draft)
+            return withTimeout(5_000) { vm.state.first { it.editing == draft } }.nameTaken
+        }
+        val new = CategoryDraft(kind = CategoryKind.EXPENSE)
+        assertEquals("You already have a category called Food", taken(new.copy(name = " food ")))
+        vm.saveDraft()
+        assertEquals(1, repo.observeActive(CategoryKind.EXPENSE).first().count { it.name.trim().equals("food", ignoreCase = true) })
+        assertTrue(taken(new.copy(name = "Health"))!!.contains("restore it"))
+        assertNull(taken(new.copy(name = "Pets")))
+        assertNull(taken(CategoryDraft.from(vm.state.value.active.first { it.name == "Food" })))
     }
 }

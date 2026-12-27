@@ -1,7 +1,10 @@
 package com.balanz.feature.home
 
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,11 +32,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.balanz.core.domain.SpendPace
 import com.balanz.core.domain.PaceLevel
 import com.balanz.core.domain.Cycle
@@ -64,17 +70,35 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.domain.BudgetLevel
 import com.balanz.core.model.Account
 import com.balanz.core.ui.AccountChecklistDialog
+import com.balanz.core.ui.BalanzPermissions
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.TotalsNotes
 import com.balanz.core.ui.TransactionRow
 import com.balanz.core.ui.accountSubtitle
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import com.balanz.core.ui.rememberPermissionsLauncher
 
 @Composable
 fun HomeRoute(bottomPadding: Dp, onInbox: () -> Unit, onBudget: () -> Unit, onAccounts: () -> Unit, onAccount: (Long) -> Unit = {}, onHistory: () -> Unit = {}, onOpen: (Long) -> Unit = {}, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    HomeScreen(state, bottomPadding, onInbox, onBudget, onAccounts, onAccount, onHistory, onOpen, viewModel::setCounted, onStarting = viewModel::setStartingBalance)
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var smsOff by remember { mutableStateOf(!BalanzPermissions.smsAllowed(context)) }
+    // it can be switched off in the phone's settings at any time
+    LifecycleResumeEffect(Unit) {
+        smsOff = !BalanzPermissions.smsAllowed(context)
+        onPauseOrDispose {}
+    }
+    val launcher = rememberPermissionsLauncher { granted ->
+        smsOff = !BalanzPermissions.smsAllowed(context)
+        // android stops asking after two refusals, then only its own settings can turn it on
+        if (granted.values.any { !it } && activity != null && BalanzPermissions.sms.none(activity::shouldShowRequestPermissionRationale)) context.startActivity(BalanzPermissions.appSettingsIntent(context))
+    }
+    HomeScreen(
+        state, bottomPadding, onInbox, onBudget, onAccounts, onAccount, onHistory, onOpen, viewModel::setCounted, onStarting = viewModel::setStartingBalance,
+        smsOff = smsOff, onAllowSms = { launcher.launch(BalanzPermissions.sms.toTypedArray()) },
+    )
 }
 
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
@@ -98,6 +122,8 @@ fun HomeScreen(
     onCounted: (Long, Boolean) -> Unit = { _, _ -> },
     startShown: Boolean = false,
     onStarting: (Long?) -> Unit = {},
+    smsOff: Boolean = false,
+    onAllowSms: () -> Unit = {},
 ) {
     // the balance stays hidden each time the app opens so it is never on screen by surprise
     var shown by rememberSaveable { mutableStateOf(startShown) }
@@ -120,7 +146,11 @@ fun HomeScreen(
                 StatusPill("${c.start.format(dayMonth)} to ${c.endExclusive.minusDays(1).format(dayMonth)} · $left", Balanz.colors.inkSecondary, Modifier.padding(horizontal = 6.dp))
             }
             Spacer(Modifier.height(12.dp))
-
+            // someone who only keeps cash has nothing to allow
+            if (smsOff && state.accounts.any { it.sender != null }) {
+                SmsOffCard(onAllowSms)
+                Spacer(Modifier.height(12.dp))
+            }
             BalanceCard(state, shown, { shown = !shown }, { choosing = true })
 
             SectionTitle("This month")
@@ -168,8 +198,21 @@ fun HomeScreen(
         AccountChecklistDialog(
             "Accounts in the total",
             "Leave out savings so the total shows only what you spend from.",
-            state.accounts, state.excluded, onCounted, onDone = { choosing = false },
+            state.accounts.filter { !it.isCredit }, state.excluded, onCounted, onDone = { choosing = false },
         )
+    }
+}
+
+@Composable
+private fun SmsOffCard(onAllow: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp)) {
+        Text("Balanz can't read your SMS", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+        Text(
+            "New payments aren't recorded while SMS access is off. Allow it and Balanz reads what you missed.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Balanz.colors.inkSecondary,
+        )
+        TextButton(onAllow, contentPadding = PaddingValues(0.dp)) { Text("Allow SMS access", style = MaterialTheme.typography.labelLarge) }
     }
 }
 
@@ -188,7 +231,7 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
             shown -> MoneyText(state.totalBalanceCents, MaterialTheme.typography.displaySmall)
             else -> Text("LKR ••••••", style = MaterialTheme.typography.displaySmall, color = Balanz.colors.ink, modifier = Modifier.clickable(onClick = onToggle))
         }
-        if (state.excluded.isNotEmpty() && state.accounts.isNotEmpty()) {
+        if (state.counted.size < state.accounts.size) {
             Spacer(Modifier.height(4.dp))
             Text("${state.counted.size} of ${state.accounts.size} accounts", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }

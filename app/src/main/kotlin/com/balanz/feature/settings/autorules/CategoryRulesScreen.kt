@@ -30,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -313,7 +315,7 @@ fun CategoryRulesScreen(
                                 rule.name,
                                 subtitle = describe(rule, accountNames) + " → " + (category?.name ?: "deleted category"),
                                 leading = { IconBadge(BalanzIcons.category(category?.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
-                                trailing = { Switch(rule.enabled, { onEnabled(rule, it) }) },
+                                trailing = { Switch(rule.enabled, { onEnabled(rule, it) }, Modifier.semantics { contentDescription = "Use ${rule.name}" }) },
                                 onClick = { onOpen(rule) },
                             )
                         }

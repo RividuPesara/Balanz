@@ -484,12 +484,16 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
 @Composable
 private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
     val income = state.incomeCents
+    // drafts replace budgets already set, so the total counts each category once
+    val others = state.summary.budgeted.filter { b -> state.suggestions.none { it.id == b.category.id } }.sumOf { it.category.monthlyBudgetCents ?: 0 }
+    val left = (income ?: 0) - state.suggestedCents - others
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         Text(
             if (state.incomeUnclear) {
                 "Drafts from what you usually spend. ${formatMoney(state.unexplainedInCents)} came in lately without an explanation, so your income isn't clear yet. File it in the inbox and suggest again to have savings worked in."
             } else if (income != null) {
-                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
+                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first" +
+                    (if (left * 100 >= income * 20) ", wants stay under 30% and at least 20% is left to save." else " and wants stay under 30%.") + " Nothing counts until you accept it."
             } else {
                 "Drafts from what you usually spend. Nothing counts until you accept it."
             },
@@ -520,9 +524,6 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
         RowDivider()
         Column(Modifier.padding(16.dp)) {
             if (income != null) {
-                // drafts replace budgets already set, so the total counts each category once
-                val others = state.summary.budgeted.filter { b -> state.suggestions.none { it.id == b.category.id } }.sumOf { it.budgetCents ?: 0 }
-                val left = income - state.suggestedCents - others
                 Text(
                     if (left >= 0) "Leaves ${formatMoney(left)} to save, ${left * 100 / income}% of income" else "This is ${formatMoney(-left)} more than comes in",
                     style = MaterialTheme.typography.titleSmall,
@@ -720,7 +721,7 @@ private fun TrendCard(trend: List<CycleSpend>, average: Long?) {
         }
         Spacer(Modifier.height(14.dp))
         ColumnChart(
-            trend.map { it.spentCents.toFloat() },
+            trend.map { it.spentCents.coerceAtLeast(0).toFloat() },
             trend.map { trendLabel(it.start) },
             description = trend.joinToString { "${trendLabel(it.start)} ${formatMoney(it.spentCents)}" },
         )
@@ -732,7 +733,7 @@ private fun TrendCard(trend: List<CycleSpend>, average: Long?) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(monthName(t.cycle, LocalDate.now()), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
-                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + (if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "") + (if (t.unexplainedOutCents > 0) ", ${formatMoney(t.unexplainedOutCents)} out unexplained" else ""), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + (if (t.startingCents > 0) ", ${formatMoney(t.startingCents)} to start with" else "") + (if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "") + (if (t.unexplainedOutCents > 0) ", ${formatMoney(t.unexplainedOutCents)} out unexplained" else ""), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 }
                 Text(
                     (if (t.savedCents < 0) "-" else "+") + formatMoney(kotlin.math.abs(t.savedCents)),

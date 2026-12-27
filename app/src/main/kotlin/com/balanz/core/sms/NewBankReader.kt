@@ -11,10 +11,10 @@ class NewBankReader @Inject constructor(
     private val importer: SmsImporter,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
-    fun read(sender: String) {
+    fun read(sender: String, stoppedAt: Long? = null) {
         if (sender.isBlank()) return
         scope.launch {
-            runCatching { importer.importSender(sender.trim()) }.onFailure { Log.e("NewBankReader", "could not read past messages", it) }
+            runCatching { importer.importSender(sender.trim(), stoppedAt) }.onFailure { Log.e("NewBankReader", "could not read past messages", it) }
         }
     }
 }

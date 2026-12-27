@@ -1,5 +1,6 @@
 package com.balanz.core.domain
 
+import com.balanz.core.model.BudgetChange
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
@@ -103,5 +104,27 @@ class BudgetCalculatorTest {
         val s = BudgetCalculator.summarise(listOf(old), listOf(txn(9, 1)))
         assertEquals(emptyList<String>(), (s.noBudget + s.budgeted).map { it.category.name })
         assertEquals(txn(9, 1).amountCents, s.archivedSpentCents)
+    }
+
+    @Test fun aBillALittleUnderItsBudgetIsPaid() {
+        val bill = rent.copy(isFixed = true)
+        assertEquals(0L, BudgetCalculator.summarise(listOf(bill), listOf(txn(2, 38_750_00))).billsDueCents)
+        assertEquals(32_000_00L, BudgetCalculator.summarise(listOf(bill), listOf(txn(2, 8_000_00))).billsDueCents)
+    }
+
+    @Test fun aRefundGivesItsBudgetBack() {
+        val s = BudgetCalculator.summarise(listOf(food), listOf(txn(1, 5_000_00), txn(1, 2_000_00, type = TxnType.REFUND)))
+        assertEquals(3_000_00L, s.spentInBudgetedCents)
+        assertEquals(22_000_00L, s.leftThisCycleCents)
+    }
+
+    @Test fun carryOverIsWhatWasLeftOfTheBudgetOfThatMonth() {
+        fun carried(vararg changes: BudgetChange, fixed: Boolean = false) = BudgetCalculator.summarise(
+            listOf(food.copy(isFixed = fixed, budgetChanges = changes.toList())), emptyList(), listOf(txn(1, 8_000_00)), cycleStart = 100, carriesFrom = 50,
+        ).budgeted.single().carriedCents
+        assertEquals(2_000_00L, carried(BudgetChange(10_000_00, 10), BudgetChange(25_000_00, 110)))
+        assertEquals(0L, carried(BudgetChange(25_000_00, 90)))
+        assertEquals(17_000_00L, carried(BudgetChange(25_000_00, 10)))
+        assertEquals(0L, carried(BudgetChange(25_000_00, 10), fixed = true))
     }
 }

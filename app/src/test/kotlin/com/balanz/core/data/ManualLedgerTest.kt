@@ -251,4 +251,32 @@ class ManualLedgerTest {
         assertEquals(11_000_00L, graph.transactions.get(id)!!.amountCents)
         assertEquals(4_000_00L, graph.transactions.get(part)!!.amountCents)
     }
+
+    @Test fun aRecountedBalanceAlreadyHasWhatWasSpentBefore() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 5_000_00)
+        val id = ledger.save(txn(cash, TxnType.EXPENSE, 1_000_00))
+        graph.clock.time = 9_000
+        graph.accounts.countBalance(cash, 3_500_00)
+        ledger.save(graph.transactions.get(id)!!.copy(amountCents = 1_400_00))
+        assertEquals(3_500_00L, graph.accounts.get(cash)!!.balanceCents)
+        ledger.save(txn(cash, TxnType.EXPENSE, 500_00).copy(occurredAt = 9_001))
+        assertEquals(3_000_00L, graph.accounts.get(cash)!!.balanceCents)
+    }
+
+    @Test fun deletingOneHalfOfABankTransferAsksAboutTheOther() = runBlocking<Unit> {
+        val out = graph.transactions.insert(txn(1, TxnType.EXPENSE, 5_000_00).copy(source = TxnSource.SMS, smsHash = "a"))
+        val back = graph.transactions.insert(txn(2, TxnType.INCOME, 5_000_00).copy(source = TxnSource.SMS, smsHash = "b"))
+        graph.transactions.linkTransfer(out, back)
+        ledger.delete(out)
+        assertNull(graph.transactions.get(out))
+        val left = graph.transactions.get(back)!!
+        assertEquals(Triple(TxnType.INCOME, TxnStatus.PENDING, null), Triple(left.type, left.status, left.transferGroupId))
+    }
+
+    @Test fun moneyBackForSomethingBoughtLowersThatSpending() = runBlocking<Unit> {
+        val id = graph.transactions.insert(txn(null, TxnType.INCOME, 500_00).copy(status = TxnStatus.PENDING))
+        val food = CategoryRepo(graph.db, graph.clock).observeActive(CategoryKind.EXPENSE).first().first()
+        graph.transactions.confirmCategory(id, food)
+        assertEquals(TxnType.REFUND, graph.transactions.get(id)!!.type)
+    }
 }

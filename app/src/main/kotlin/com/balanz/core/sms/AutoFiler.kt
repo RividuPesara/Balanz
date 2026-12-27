@@ -41,7 +41,8 @@ class AutoFiler @Inject constructor(
         val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
         val active = rules.active()
         // same limits as for a new message, a bank rule's own category or transfer prompt wins
-        val reserved = smsRules.observeAll().first().filter { it.askTransfer || it.defaultCategoryId != null }.map { it.id }.toSet()
+        val archived = smsRules.archivedCategories()
+        val reserved = smsRules.observeAll().first().filter { it.askTransfer || (it.defaultCategoryId != null && it.defaultCategoryId !in archived) }.map { it.id }.toSet()
         val waiting = transactions.observePending().first()
             // a possible repeat still needs an answer or it would count twice
             .filter { it.type == type && !it.needsAmount && it.possibleDuplicateOf == null && it.ruleId !in reserved && CategoryRuleMatcher.match(active, it)?.rule?.id == rule.id }

@@ -42,7 +42,8 @@ class SmsImporter @Inject constructor(
     // silent on purpose so an import of years of sms never floods the shade
     // a period lets someone begin fresh instead of pulling in years of old payments
     suspend fun import(period: ImportPeriod = ImportPeriod.ALL, from: LocalDate? = null, reviewOlder: Boolean = true, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult {
-        val since = period.since(clock.now(), settings.current().cycleStartDay, ZoneId.systemDefault(), from)
+        val started = clock.now()
+        val since = period.since(started, settings.current().cycleStartDay, ZoneId.systemDefault(), from)
         val senders = accounts.activeSenders()
         val messages = try {
             inbox.messagesFrom(senders)
@@ -59,11 +60,31 @@ class SmsImporter @Inject constructor(
         val result = read(messages, since, reviewOlder, onProgress)
         settings.setImportSince(since ?: 0)
         settings.setLastImportAt(clock.now())
+        settings.setLastReadAt(started)
         return result
     }
 
-    // a bank added after setup is read from the same date as the others
-    suspend fun importSender(sender: String) {
+    // what arrived while sms access was off or the phone kept the app from waking, everything already known is skipped
+    suspend fun catchUp() {
+        val s = settings.current()
+        if (!s.onboardingDone) return
+        val now = clock.now()
+        val from = s.lastReadAt ?: s.lastImportAt ?: return settings.setLastReadAt(now)
+        val messages = try {
+            inbox.messagesSince(accounts.activeSenders(), from - OVERLAP)
+        } catch (_: SecurityException) {
+            // the date stays, so nothing is lost once access is back
+            return
+        }
+        // checked before any is recorded, two real payments of the same amount only look like copies of each other
+        val missed = pipeline.unread(messages.map(::incoming)).toSet()
+        val unread = messages.filter { incoming(it) in missed }
+        if (unread.isNotEmpty()) read(unread, s.importSince, reviewOlder = true)
+        settings.setLastReadAt(now)
+    }
+
+    // a bank added after setup is read from the same date as the others, one that was archived from where it stopped
+    suspend fun importSender(sender: String, stoppedAt: Long? = null) {
         val s = settings.current()
         // setup ends with its own import
         if (!s.onboardingDone) return
@@ -72,7 +93,8 @@ class SmsImporter @Inject constructor(
         } catch (_: SecurityException) {
             return
         }
-        read(messages, s.importSince ?: ImportPeriod.CYCLE.since(clock.now(), s.cycleStartDay, ZoneId.systemDefault()), reviewOlder = false)
+        val since = s.importSince ?: ImportPeriod.CYCLE.since(clock.now(), s.cycleStartDay, ZoneId.systemDefault())
+        read(messages, listOfNotNull(since, stoppedAt).minOrNull(), reviewOlder = false)
     }
 
     private suspend fun read(messages: List<InboxSms>, since: Long?, reviewOlder: Boolean, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportResult.Done {
@@ -107,5 +129,7 @@ class SmsImporter @Inject constructor(
 
     private companion object {
         const val TAG = "SmsImporter"
+        // a message can land while the last read was still going
+        const val OVERLAP = 10 * 60 * 1000L
     }
 }

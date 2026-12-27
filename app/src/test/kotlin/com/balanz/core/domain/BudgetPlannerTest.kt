@@ -68,4 +68,13 @@ class BudgetPlannerTest {
         val plan = BudgetPlanner.plan(listOf(fun_), listOf(100_000_00), listOf(mapOf(3L to 10_000_00L)), mapOf(3L to 60_000_00L))
         assertTrue(plan.lines.single().suggestedCents >= 60_000_00L)
     }
+
+    @Test fun ofTwoMonthsTheLowerIncomeIsPlannedWith() {
+        assertEquals(100_000_00L, BudgetPlanner.plan(listOf(food), listOf(180_000_00, 100_000_00), emptyList()).incomeCents)
+    }
+
+    @Test fun rentThatWentUpALotIsNotCountedTwice() {
+        val rents = listOf(0L, 30, 61).mapIndexed { i, d -> paid(i + 1L, 1, 40_000_00, d) } + listOf(91L, 122, 152).mapIndexed { i, d -> paid(i + 10L, 1, 48_000_00, d) }
+        assertEquals(mapOf(1L to 48_000_00L), BudgetPlanner.fixedCosts(rents).perCategory)
+    }
 }

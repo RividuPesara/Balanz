@@ -1,11 +1,13 @@
 package com.balanz.core.sms
 
-import com.balanz.core.model.SenderCount
 import com.balanz.core.model.Direction
+import com.balanz.core.model.SenderCount
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.rules.RulePacks
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -17,7 +19,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import kotlin.coroutines.cancellation.CancellationException
 
 @RunWith(RobolectricTestRunner::class)
 class SmsImporterTest {
@@ -216,5 +217,82 @@ class SmsImporterTest {
         importer.import(com.balanz.core.domain.ImportPeriod.ALL, reviewOlder = false)
         assertEquals(setOf(at(10, 1), at(12, 3)), graph.transactions.observePending().first().map { it.occurredAt }.toSet())
         assertEquals(5, graph.transactions.all().size)
+    }
+
+    private suspend fun setUp(vararg messages: InboxSms) {
+        graph.addAccount("BOC Main", "BOC", "345")
+        graph.rules.addPack(RulePacks.boc())
+        graph.settings.setOnboardingDone(true)
+        inbox.messages = messages.toList()
+    }
+
+    @Test fun openingTheAppReadsWhatArrivedWhileItCouldNot() = runBlocking<Unit> {
+        setUp()
+        graph.clock.time = 1_000_000
+        importer.catchUp()
+        inbox.messages = listOf(InboxSms("BOC", card("100.00", "900.00"), 2_000_000, 2_000_000))
+        graph.clock.time = 3_000_000
+        inbox.denied = true
+        importer.catchUp()
+        assertEquals(1_000_000L, graph.settings.current().lastReadAt)
+        inbox.denied = false
+        importer.catchUp()
+        importer.catchUp()
+        val t = graph.transactions.all().single()
+        assertEquals(100_00L to TxnStatus.PENDING, t.amountCents to t.status)
+    }
+
+    @Test fun messagesFromBeforeTheAppWasSetUpAreLeftAlone() = runBlocking<Unit> {
+        setUp(InboxSms("BOC", card("100.00", "900.00"), 1_000_000, 1_000_000))
+        graph.clock.time = 5_000_000
+        importer.catchUp()
+        importer.catchUp()
+        assertTrue(graph.transactions.all().isEmpty())
+    }
+
+    @Test fun aPhoneThatNotesAnotherSentTimeDoesNotDoubleItsMessages() = runBlocking<Unit> {
+        setUp()
+        graph.clock.time = 1_000_000
+        importer.catchUp()
+        val body = "Card payment of Rs 50.00 done today"
+        graph.rules.save(SmsRule(name = "no balance", sender = "BOC", template = "Card payment of Rs {amount} done today", direction = Direction.OUT))
+        graph.pipeline.process(IncomingSms("BOC", body, sentAt = 2_000_000, receivedAt = 2_003_000))
+        // the phone kept 2_001_500 for the first one and never showed the app the other two
+        inbox.messages = listOf(InboxSms("BOC", body, 2_003_100, 2_001_500))
+        graph.clock.time = 3_000_000
+        importer.catchUp()
+        assertEquals(1, graph.transactions.all().size)
+    }
+
+    @Test fun twoEqualPaymentsThatWereBothMissedAreBothRead() = runBlocking<Unit> {
+        setUp()
+        graph.rules.save(SmsRule(name = "no balance", sender = "BOC", template = "Card payment of Rs {amount} done today", direction = Direction.OUT))
+        graph.clock.time = 1_000_000
+        importer.catchUp()
+        val body = "Card payment of Rs 50.00 done today"
+        inbox.messages = listOf(InboxSms("BOC", body, 2_000_000, 2_000_000), InboxSms("BOC", body, 2_060_000, 2_060_000))
+        graph.clock.time = 3_000_000
+        importer.catchUp()
+        assertEquals(2, graph.transactions.all().size)
+    }
+
+    @Test fun aRestoredBankIsReadFromWhereItStopped() = runBlocking<Unit> {
+        setUp()
+        val id = graph.accounts.forSender("BOC").single().id
+        graph.pipeline.process(IncomingSms("BOC", card("100.00", "900.00"), 1_000_000, 1_000_000))
+        graph.accounts.setArchived(id, true)
+        graph.settings.setImportSince(9_000_000)
+        inbox.messages = listOf(
+            InboxSms("BOC", card("100.00", "900.00"), 1_000_000, 1_000_000),
+            InboxSms("BOC", card("200.00", "700.00"), 2_000_000, 2_000_000),
+            InboxSms("BOC", card("300.00", "400.00"), 3_000_000, 3_000_000),
+        )
+        val stoppedAt = graph.accounts.get(id)!!.balanceUpdatedAt
+        graph.accounts.setArchived(id, false)
+        importer.importSender("BOC", stoppedAt)
+        val all = graph.transactions.all()
+        assertEquals(listOf(100_00L, 200_00L, 300_00L), all.map { it.amountCents }.sorted())
+        assertTrue(all.none { it.source == TxnSource.INFERRED })
+        assertEquals(400_00L, graph.accounts.get(id)!!.balanceCents)
     }
 }

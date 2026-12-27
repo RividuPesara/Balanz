@@ -349,4 +349,51 @@ class TransactionEditViewModelTest {
         val restored = SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null)
         assertEquals(typed, vm(restored).ready().draft)
     }
+
+    @Test fun savingAPossibleRepeatAsksFirst() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", "BANK")
+        fun paid(of: Long? = null) = Transaction(accountId = bank, type = TxnType.EXPENSE, amountCents = 700_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 1_000, possibleDuplicateOf = of)
+        val first = graph.transactions.insert(paid())
+        val again = graph.transactions.insert(paid(first))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to again)
+        assertEquals(first, v.ready().repeatOf?.id)
+        v.onCategory(v.state.value.expense.first().id)
+        v.save()
+        assertTrue(v.state.value.askRepeat)
+        assertTrue(graph.transactions.get(again)!!.isUnansweredRepeat)
+        v.keepBoth()
+        v.finished()
+        assertNull(graph.transactions.get(again)!!.possibleDuplicateOf)
+    }
+
+    @Test fun aTypedTagIsSavedWithoutTheButton() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
+        val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
+        v.ready()
+        v.onAmount("10")
+        v.onCategory(v.state.value.expense.first().id)
+        v.onNewTag(" Trip ")
+        v.save()
+        v.finished()
+        assertEquals(listOf("Trip"), graph.tags.observeAll().first().map { it.name })
+    }
+
+    @Test fun aDateAfterTodayIsNotTaken() = runBlocking<Unit> {
+        val v = vm()
+        v.ready()
+        v.onDate(LocalDate.of(2026, 4, 1))
+        assertEquals(LocalDate.of(2026, 3, 10), v.state.value.draft.date)
+    }
+
+    @Test fun anAmountThatShrankWhileOpenStaysSmaller() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", "BANK")
+        val gap = graph.transactions.insert(Transaction(accountId = bank, type = TxnType.UNKNOWN_OUT, amountCents = 900_00, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 9_000, windowStart = 1_000))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to gap)
+        v.ready()
+        v.onCategory(v.state.value.expense.first().id)
+        graph.transactions.absorbIntoGap(bank, 5_000, -200_00)
+        v.save()
+        v.finished()
+        assertEquals(700_00L, graph.transactions.get(gap)!!.amountCents)
+    }
 }

@@ -46,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -214,6 +216,7 @@ private fun RuleRow(rule: SmsRule, subtitle: String, onClick: () -> Unit, onEnab
                 Switch(
                     checked = rule.isEnabled,
                     onCheckedChange = onEnabled,
+                    modifier = Modifier.semantics { contentDescription = "Use ${rule.name}" },
                     colors = SwitchDefaults.colors(
                         checkedTrackColor = Balanz.colors.primary,
                         uncheckedTrackColor = Balanz.colors.surfaceMuted,

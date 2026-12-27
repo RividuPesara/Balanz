@@ -1,6 +1,7 @@
 package com.balanz.core.data
 
 import com.balanz.core.common.smsBodyHash
+import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.database.DismissedSmsEntity
 import com.balanz.core.database.TransactionDao
 import com.balanz.core.database.TransactionEntity
@@ -8,13 +9,17 @@ import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
 import com.balanz.core.domain.TransferCandidate
 import com.balanz.core.domain.TransferMatcher
+import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 import javax.inject.Inject
@@ -38,6 +43,15 @@ class TransactionRepo @Inject constructor(
 
     fun observePending(): Flow<List<Transaction>> = dao.observeByStatus(TxnStatus.PENDING).map(::models)
 
+    // looks through every month, 1500 also finds 1,500.75
+    fun observeSearch(text: String): Flow<List<Transaction>> {
+        val typed = text.trim()
+        val cents = typed.toCentsOrNull()
+        return dao.observeSearch(typed, cents, cents?.let { if ('.' in typed) it else it + 99 }, SEARCH_LIMIT).map(::models)
+    }
+
+    fun observeRepeated(): Flow<List<Transaction>> = dao.observeRepeated().map(::models)
+
     fun observePendingCount(): Flow<Int> = dao.observeCount(TxnStatus.PENDING)
 
     fun observeUncategorised(): Flow<List<Transaction>> = dao.observeUncategorised().map(::models)
@@ -45,6 +59,12 @@ class TransactionRepo @Inject constructor(
     fun observeBetween(start: Long, end: Long): Flow<List<Transaction>> = dao.observeBetween(start, end).map(::models)
 
     fun observeEarliest(): Flow<Long?> = dao.observeEarliest()
+
+    fun observeMovedSince(from: Long): Flow<Map<Long, Long>> = dao.observeMovedSince(from).map { list -> list.associate { it.accountId to it.cents } }
+
+    // found over all months at once, a screen that pairs only its own rows can miss a side and then disagrees with the others
+    fun observeLikely(): Flow<List<TransferSuggestion>> =
+        dao.observeUndecided().distinctUntilChanged().map { TransferMatcher.likely(models(it)) }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     fun observeForAccount(accountId: Long): Flow<List<Transaction>> = dao.observeForAccount(accountId).map(::models)
 
@@ -56,7 +76,7 @@ class TransactionRepo @Inject constructor(
 
     // for phones that only know when a message was received, not when it was sent
     suspend fun liveCopyExists(body: String, receivedAt: Long): Boolean =
-        dao.liveCopyExists(body, smsBodyHash(body), receivedAt - DELIVERY_MILLIS, receivedAt)
+        dao.liveCopyExists(body, smsBodyHash(body), receivedAt - DELIVERY_MILLIS, receivedAt + STORED_LATER_MILLIS)
 
     suspend fun insert(txn: Transaction): Long {
         require(txn.amountCents > 0 || txn.needsAmount) { "amount must be positive" }
@@ -98,7 +118,12 @@ class TransactionRepo @Inject constructor(
     suspend fun confirmCategory(id: Long, category: Category) = tx {
         val txn = dao.getById(id)?.toModel()?.takeUnless { it.needsAmount } ?: return@tx
         clearDuplicate(id)
-        val type = if (category.kind == CategoryKind.EXPENSE) TxnType.EXPENSE else TxnType.INCOME
+        val type = when {
+            category.kind == CategoryKind.INCOME -> TxnType.INCOME
+            txn.type.isOutflow -> TxnType.EXPENSE
+            // money that comes in for something bought gives that spending back
+            else -> TxnType.REFUND
+        }
         dao.update(txn.copy(type = type, categoryId = category.id, status = TxnStatus.CONFIRMED, transferGroupId = txn.transferGroupId.takeIf { !txn.type.isTransfer }, possibleDuplicateOf = null).toEntity())
     }
 
@@ -124,6 +149,16 @@ class TransactionRepo @Inject constructor(
         dao.countSame(categoryId, accountId, type, amountCents)
 
     suspend fun setAccount(id: Long, accountId: Long) = dao.setAccount(id, accountId)
+
+    suspend fun markDuplicate(id: Long, of: Long) = dao.markDuplicate(id, of)
+
+    suspend fun paidBefore(accountId: Long, amountCents: Long, merchant: String?, at: Long): Transaction? =
+        dao.paidBefore(accountId, amountCents, merchant, at - REFUND_WINDOW, at)?.toModel()
+
+    // the balance is worked out from when the bank sent a message, also after the user moves it to another day
+    suspend fun rememberSentAt(txn: Transaction) {
+        if (txn.smsHash != null) dao.remember(DismissedSmsEntity(txn.smsHash, smsBodyHash(txn.rawSms.orEmpty()), txn.occurredAt))
+    }
 
     suspend fun confirmedFromRule(ruleId: Long): Int = dao.countConfirmedFromRule(ruleId)
 
@@ -216,7 +251,7 @@ class TransactionRepo @Inject constructor(
 
     // a payment typed in by hand that the bank sms is about to report again
     suspend fun manualTwin(accountId: Long, type: TxnType, amountCents: Long, at: Long, printed: Boolean): Transaction? =
-        dao.manualTwin(accountId, listOf(type, if (type.isOutflow) TxnType.TRANSFER_OUT else TxnType.TRANSFER_IN), amountCents, at, at - TWIN_WINDOW, at + TWIN_WINDOW, printed)?.toModel()
+        dao.manualTwin(accountId, if (type.isOutflow) listOf(type, TxnType.TRANSFER_OUT) else listOf(TxnType.INCOME, TxnType.REFUND, TxnType.TRANSFER_IN), amountCents, at, at - TWIN_WINDOW, at + TWIN_WINDOW, printed)?.toModel()
 
     // the hand entry keeps the bank's text so a second payment of the same amount is not taken for it too
     // with a balance its sms is the one that explains what the account holds
@@ -226,8 +261,9 @@ class TransactionRepo @Inject constructor(
     }
 
     // money recorded late inside a gap's window was part of that gap all along
-    suspend fun absorbIntoGap(accountId: Long, at: Long, signedCents: Long, reopenUntil: Long? = null): GapMatch {
-        val covering = dao.getInferredCovering(at).map { it.toModel() }.filter { it.accountId == accountId }
+    suspend fun absorbIntoGap(accountId: Long, at: Long, signedCents: Long, reopenUntil: Long? = null, sms: Boolean = false): GapMatch {
+        // the sms a gap is measured from is already in that balance, only another one from the same moment is not
+        val covering = dao.getInferredCovering(at).map { it.toModel() }.filter { it.accountId == accountId && (!sms || it.windowStart != at || dao.smsSentAt(accountId, at)) }
         val open = covering.filter { it.isUnexplained }.minByOrNull { it.occurredAt }
         if (open == null && reopenUntil != null) return GapMatch.Absorbed(reopenGap(accountId, at, reopenUntil, -signedCents))
         if (open == null) return covering.minByOrNull { it.occurredAt }?.let { GapMatch.AlreadyExplained(it.id) } ?: GapMatch.None
@@ -287,6 +323,10 @@ class TransactionRepo @Inject constructor(
     private companion object {
         const val CHARGE_NOTE = "Bank charge"
         const val DELIVERY_MILLIS = 10 * 60 * 1000L
+        // the phone's own message app can note a message a moment before this one hears about it
+        const val STORED_LATER_MILLIS = 60 * 1000L
+        const val SEARCH_LIMIT = 300
+        const val REFUND_WINDOW = 60L * 24 * 60 * 60 * 1000
         const val TWIN_WINDOW = 2 * 24 * 60 * 60 * 1000L
         private const val RESEND_WINDOW = 24 * 60 * 60 * 1000L
     }

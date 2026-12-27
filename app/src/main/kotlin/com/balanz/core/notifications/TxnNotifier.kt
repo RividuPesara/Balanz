@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -29,6 +30,8 @@ class TxnNotifier @Inject constructor(
     companion object {
         const val EXTRA_OPEN = "com.balanz.extra.OPEN"
         const val EXTRA_ID = "com.balanz.extra.ID"
+        private const val GROUP = "payments"
+        private const val SUMMARY = "summary"
         private val PAYMENT_TAGS = setOf(AlertChannel.EXPENSE.id, AlertChannel.INCOME.id, AlertChannel.UNKNOWN.id, AlertChannel.TRANSFER.id)
     }
 
@@ -57,21 +60,53 @@ class TxnNotifier @Inject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text))
             .setContentIntent(openIntent(target, id))
             .setAutoCancel(true)
+            .apply { if (alert.channel.id in PAYMENT_TAGS) setGroup(GROUP) }
             .apply { actions.forEach { addAction(0, it.label, CategoryActionReceiver.intent(context, alert.channel.id, id, it.categoryId)) } }
             .build()
         try {
             manager.notify(alert.channel.id, id.toInt(), notification)
+            summarise()
         } catch (_: SecurityException) {
             // permission revoked between the check and the post
         }
     }
 
-    fun cancelPayments(ids: List<Long>) = PAYMENT_TAGS.forEach { tag -> ids.forEach { manager.cancel(tag, it.toInt()) } }
+    fun cancelPayments(ids: List<Long>) {
+        PAYMENT_TAGS.forEach { tag -> ids.forEach { manager.cancel(tag, it.toInt()) } }
+        summarise()
+    }
+
+    // a day of payments folds into one entry instead of filling the shade
+    private fun summarise() {
+        val waiting = manager.activeNotifications.count { it.tag in PAYMENT_TAGS }
+        if (waiting < 2) {
+            manager.cancel(SUMMARY, 0)
+            return
+        }
+        val text = "$waiting payments to review"
+        val summary = NotificationCompat.Builder(context, AlertChannel.EXPENSE.id)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(text)
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText(text))
+            .setGroup(GROUP)
+            .setGroupSummary(true)
+            // the payment itself already made its sound
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setContentIntent(openIntent(OpenTarget.INBOX, -1))
+            .setAutoCancel(true)
+            .build()
+        try {
+            manager.notify(SUMMARY, 0, summary)
+        } catch (_: SecurityException) {
+            // permission revoked between the check and the post
+        }
+    }
 
     // only payment tags, other notifications use ids from different tables
     fun cancelHandled(pendingIds: Set<Long>) {
         val pending = pendingIds.map { it.toInt() }.toSet()
         manager.activeNotifications.filter { it.tag in PAYMENT_TAGS && it.id !in pending }.forEach { manager.cancel(it.tag, it.id) }
+        summarise()
     }
 
     private fun openIntent(target: OpenTarget, id: Long): PendingIntent {
@@ -79,9 +114,10 @@ class TxnNotifier @Inject constructor(
         val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent())
             .setPackage(context.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            // extras do not tell two intents apart, the address does
+            .setData(Uri.fromParts("balanz", "${target.name}/$id", null))
             .putExtra(EXTRA_OPEN, target.name)
             .putExtra(EXTRA_ID, id)
-        val requestCode = (target.ordinal.toLong() * 1_000_003L + id).toInt()
-        return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

@@ -25,6 +25,8 @@ object BalanzPermissions {
 
     fun canReceiveSms(context: Context): Boolean = granted(context, Manifest.permission.RECEIVE_SMS)
 
+    fun smsAllowed(context: Context): Boolean = canReadSms(context) && canReceiveSms(context)
+
     // samsung keeps the unrestricted battery option on the app info page
     fun appSettingsIntent(context: Context): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))

@@ -77,4 +77,4 @@ fun accountSubtitle(a: Account): String = when {
     a.sender == null -> "Manual only"
     a.accountSuffix != null -> "${a.sender}, ending ${a.accountSuffix}"
     else -> "SMS from ${a.sender}"
-}
+} + if (a.isCredit) " · credit left" else ""

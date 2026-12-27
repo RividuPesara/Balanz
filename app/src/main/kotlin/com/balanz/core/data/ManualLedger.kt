@@ -24,6 +24,7 @@ class ManualLedger @Inject constructor(
         val txn = if (handled) row.copy(possibleDuplicateOf = null) else row
         listOfNotNull(old?.accountId, txn.accountId).distinct().forEach { startBalance(it) }
         old?.let { adjust(it, -1) }
+        if (old != null && old.occurredAt != txn.occurredAt) transactions.rememberSentAt(old)
         val id = if (txn.id == 0L) transactions.insert(txn) else txn.id.also { transactions.update(txn) }
         adjust(txn, 1)
         old?.takeIf { it.needsAmount }?.let { explainGap(txn) }
@@ -48,8 +49,14 @@ class ManualLedger @Inject constructor(
 
     suspend fun delete(id: Long) = tx {
         val old = transactions.get(id) ?: return@tx
-        transactions.linkedWith(old)?.takeIf { it.source == TxnSource.MANUAL }?.let { remove(it) }
-        remove(old)
+        val partner = transactions.linkedWith(old)
+        when {
+            partner == null -> Unit
+            partner.source == TxnSource.MANUAL -> remove(partner)
+            // the bank did report the other side, so the user is asked again what it was
+            else -> transactions.unlinkTransfer(id)
+        }
+        remove(transactions.get(id) ?: return@tx)
     }
 
     private suspend fun remove(txn: Transaction) {
@@ -98,6 +105,8 @@ class ManualLedger @Inject constructor(
             return
         }
         val balance = account.balanceCents ?: return
+        // the money was counted after this, so the count already has it
+        if (account.countedAt != null && txn.occurredAt <= account.countedAt) return
         val delta = if (txn.type.isOutflow) -txn.amountCents else txn.amountCents
         accounts.updateBalance(accountId, balance + sign * delta, clock.now())
     }

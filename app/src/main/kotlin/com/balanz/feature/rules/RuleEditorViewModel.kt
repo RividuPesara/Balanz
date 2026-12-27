@@ -72,6 +72,7 @@ data class RuleDraft(
 
     val warnings: List<RuleValidator.Warning> get() = RuleValidator.warnings(askTransfer && capturesMoney, autoConfirm && capturesMoney)
 
+    val fixedDate: String? get() = RuleValidator.fixedDate(template).takeIf { "{" in template }
     val canSave: Boolean get() = template.isNotBlank() && sender.isNotBlank() && issues.isEmpty()
 
     val defaultName: String get() = when (direction) {
@@ -109,6 +110,7 @@ data class EditorState(
     val after: AfterSave? = null,
     val confirmDelete: Boolean = false,
     val confirmedCount: Int = 0,
+    val askedDate: Boolean = false,
     val done: Boolean = false,
 )
 
@@ -161,7 +163,7 @@ class RuleEditorViewModel @Inject constructor(
         _state.update { it.copy(loading = false, isNew = rule == null, draft = draft, senders = allSenders, confirmedCount = confirmed) }
     }
 
-    private fun edit(block: (RuleDraft) -> RuleDraft) = _state.update { it.copy(draft = block(it.draft), report = null) }
+    private fun edit(block: (RuleDraft) -> RuleDraft) = _state.update { it.copy(draft = block(it.draft), report = null, askedDate = false) }
 
     fun setMode(mode: EditorMode) = edit { it.copy(mode = mode, selection = null) }
 
@@ -230,6 +232,11 @@ class RuleEditorViewModel @Inject constructor(
         val draft = _state.value.draft
         if (!draft.canSave) {
             _state.update { it.copy(showErrors = true) }
+            return
+        }
+        // the message that is being taught still fits, so nobody would notice until the next one does not
+        if (draft.fixedDate != null && !_state.value.askedDate) {
+            _state.update { it.copy(askedDate = true) }
             return
         }
         _state.update { it.copy(saving = true) }

@@ -1,7 +1,6 @@
 package com.balanz.core.domain
 
 import com.balanz.core.model.Transaction
-import com.balanz.core.model.TxnType
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -20,11 +19,11 @@ data class SpendingInsights(
         const val NO_ACCOUNT = "No account"
 
         fun of(txns: List<Transaction>, accountNames: Map<Long, String>, zone: ZoneId): SpendingInsights {
-            val spending = txns.filter { it.type == TxnType.EXPENSE && it.amountCents > 0 }
+            val spending = txns.filter { it.isSpending && it.amountCents > 0 }
             val weekday = LongArray(7)
-            spending.forEach { weekday[Instant.ofEpochMilli(it.occurredAt).atZone(zone).dayOfWeek.value - 1] += it.amountCents }
+            spending.forEach { weekday[Instant.ofEpochMilli(it.occurredAt).atZone(zone).dayOfWeek.value - 1] += it.spentCents }
             return SpendingInsights(
-                byWeekday = weekday.toList(),
+                byWeekday = weekday.map { it.coerceAtLeast(0) },
                 byAccount = ranked(spending) { t -> t.accountId?.let(accountNames::get) ?: NO_ACCOUNT },
                 // banks spell the same shop with different spacing and case
                 byShop = ranked(spending) { t -> t.merchant?.trim()?.replace(Regex("""\s+"""), " ")?.uppercase()?.takeIf { it.isNotEmpty() } ?: NO_SHOP },
@@ -32,6 +31,6 @@ data class SpendingInsights(
         }
 
         private fun ranked(txns: List<Transaction>, key: (Transaction) -> String): List<SpendGroup> =
-            txns.groupBy(key).map { (k, list) -> SpendGroup(k, list.sumOf { it.amountCents }) }.sortedByDescending { it.cents }
+            txns.groupBy(key).map { (k, list) -> SpendGroup(k, list.sumOf { it.spentCents }) }.filter { it.cents > 0 }.sortedByDescending { it.cents }
     }
 }

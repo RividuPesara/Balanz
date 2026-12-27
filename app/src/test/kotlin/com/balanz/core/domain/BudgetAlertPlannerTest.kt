@@ -59,4 +59,19 @@ class BudgetAlertPlannerTest {
         assertEquals(listOf(AlertStep.NEAR), plan.post.map { it.step })
         assertEquals(setOf("2026-04-01/3/80"), plan.sent)
     }
+
+    @Test fun aRaisedBudgetWarnsAgainWhenTheNewOneRunsOut() {
+        fun at(budget: Long, spent: Long) = BudgetSummary(listOf(CategorySpend(food.copy(monthlyBudgetCents = budget), spent, budget)), emptyList())
+        val full = BudgetAlertPlanner.plan(march, at(100_00, 100_00), emptySet())
+        assertEquals(listOf(AlertStep.FULL), full.post.map { it.step })
+        val raised = BudgetAlertPlanner.plan(march, at(200_00, 100_00), full.sent)
+        assertTrue(raised.post.none { it.step == AlertStep.FULL })
+        assertEquals(listOf(AlertStep.FULL), BudgetAlertPlanner.plan(march, at(200_00, 200_00), raised.sent).post.map { it.step })
+    }
+
+    @Test fun aBudgetChangedWhileStillUsedUpDoesNotWarnTwice() {
+        fun at(budget: Long, spent: Long) = BudgetSummary(listOf(CategorySpend(food.copy(monthlyBudgetCents = budget), spent, budget)), emptyList())
+        val full = BudgetAlertPlanner.plan(march, at(100_00, 150_00), emptySet())
+        assertTrue(BudgetAlertPlanner.plan(march, at(120_00, 150_00), full.sent).post.isEmpty())
+    }
 }

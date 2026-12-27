@@ -142,6 +142,16 @@ fun AccountEditScreen(
     onAcceptPack: () -> Unit,
     onDeclinePack: () -> Unit,
 ) {
+    var archiving by rememberSaveable { mutableStateOf(false) }
+    if (archiving) {
+        AlertDialog(
+            onDismissRequest = { archiving = false },
+            title = { Text("Archive ${state.original?.name.orEmpty()}?") },
+            text = { Text("Its payments leave your totals, budgets and history, past months too, and new messages for it aren't read. Restore it to bring everything back.") },
+            confirmButton = { TextButton({ archiving = false; onArchive(true) }) { Text("Archive") } },
+            dismissButton = { TextButton({ archiving = false }) { Text("Cancel") } },
+        )
+    }
     SheetScaffold(header = { BalanzTopBar(if (state.id == null) "New account" else "Edit account", onBack = onBack) }) {
         Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -156,7 +166,7 @@ fun AccountEditScreen(
                 val original = state.original
                 if (original != null) {
                     Spacer(Modifier.height(16.dp))
-                    SecondaryButton(if (original.isArchived) "Restore account" else "Archive account", { onArchive(!original.isArchived) })
+                    SecondaryButton(if (original.isArchived) "Restore account" else "Archive account", { if (original.isArchived) onArchive(false) else archiving = true })
                 }
             }
             PrimaryButton("Save", onSave, enabled = !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())

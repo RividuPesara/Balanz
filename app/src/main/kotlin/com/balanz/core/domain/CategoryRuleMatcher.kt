@@ -41,11 +41,14 @@ object CategoryRuleMatcher {
 
     private fun holds(c: RuleCondition, txn: Transaction, zone: ZoneId): Boolean = when (c.field) {
         RuleField.AMOUNT -> compare(txn.amountCents, c)
-        RuleField.DAY_OF_MONTH -> compare(Instant.ofEpochMilli(txn.occurredAt).atZone(zone).dayOfMonth.toLong(), c)
+        RuleField.DAY_OF_MONTH -> Instant.ofEpochMilli(txn.occurredAt).atZone(zone).dayOfMonth.toLong().let { day -> if (c.wrapsMonth) day >= c.number!! || day <= c.number2!! else compare(day, c) }
         RuleField.ACCOUNT -> txn.accountId == c.number
         RuleField.SMS_TEXT -> txn.rawSms?.contains(c.text!!.trim(), ignoreCase = true) == true
         RuleField.SHOP -> txn.merchant?.contains(c.text!!.trim(), ignoreCase = true) == true
     }
+
+    // the 28th to the 3rd runs over the end of the month
+    private val RuleCondition.wrapsMonth get() = op == RuleOp.BETWEEN && number != null && number2 != null && number > number2
 
     private fun compare(value: Long, c: RuleCondition): Boolean {
         val a = c.number ?: return false

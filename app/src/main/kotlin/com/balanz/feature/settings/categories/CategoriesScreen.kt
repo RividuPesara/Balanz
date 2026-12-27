@@ -92,6 +92,7 @@ fun CategoriesRoute(onBack: () -> Unit, viewModel: CategoriesViewModel = hiltVie
     state.editing?.let { draft ->
         CategorySheet(
             draft = draft,
+            nameTaken = state.nameTaken,
             onChange = viewModel::onDraft,
             onDismiss = viewModel::dismissEdit,
             onSave = viewModel::saveDraft,
@@ -99,7 +100,10 @@ fun CategoriesRoute(onBack: () -> Unit, viewModel: CategoriesViewModel = hiltVie
             onDelete = viewModel::requestDelete,
         )
     }
-    state.deleting?.let { req -> MoveTransactionsDialog(req, viewModel::confirmDelete, viewModel::cancelDelete) }
+    state.deleting?.let { req ->
+        if (req.used == 0) DeleteCategoryDialog(req, { viewModel.confirmDelete(null) }, viewModel::cancelDelete)
+        else MoveTransactionsDialog(req, viewModel::confirmDelete, viewModel::cancelDelete)
+    }
 }
 
 @Composable
@@ -213,6 +217,7 @@ private fun CategoryBadge(category: Category) {
 @Composable
 private fun CategorySheet(
     draft: CategoryDraft,
+    nameTaken: String?,
     onChange: (CategoryDraft) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
@@ -223,7 +228,7 @@ private fun CategorySheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding()) {
             Text(if (draft.id == 0L) "New category" else "Edit category", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(16.dp))
-            BalanzTextField(draft.name, { onChange(draft.copy(name = it)) }, "Name", isError = draft.name.isBlank())
+            BalanzTextField(draft.name, { onChange(draft.copy(name = it)) }, "Name", isError = draft.name.isBlank() || nameTaken != null, supporting = nameTaken)
             if (draft.kind == CategoryKind.EXPENSE) {
                 Spacer(Modifier.height(12.dp))
                 BalanzTextField(
@@ -272,7 +277,7 @@ private fun CategorySheet(
                 }
             }
             Spacer(Modifier.height(20.dp))
-            PrimaryButton("Save", onSave, enabled = draft.isValid)
+            PrimaryButton("Save", onSave, enabled = draft.isValid && nameTaken == null)
             if (draft.id != 0L) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     QuietButton(if (draft.isArchived) "Restore" else "Archive", { onArchive(!draft.isArchived) }, color = Balanz.colors.ink)
@@ -281,6 +286,25 @@ private fun CategorySheet(
             }
         }
     }
+}
+
+@Composable
+private fun DeleteCategoryDialog(req: DeleteRequest, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Delete ${req.category.name}?") },
+        text = {
+            Text(
+                listOfNotNull(
+                    "No payments use it yet.",
+                    req.rules.category.takeIf { it.isNotEmpty() }?.let { "These category rules are deleted with it: ${it.joinToString()}." },
+                    req.rules.bank.takeIf { it.isNotEmpty() }?.let { "These bank rules ask you for a category again: ${it.joinToString()}." },
+                ).joinToString("\n\n"),
+            )
+        },
+        confirmButton = { TextButton(onConfirm) { Text("Delete", color = Balanz.colors.expense) } },
+        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+    )
 }
 
 @Composable

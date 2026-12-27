@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -84,7 +85,13 @@ class OnboardingViewModel @Inject constructor(
         return true
     }
 
-    fun openAccountSheet() = _state.update { it.copy(accountSheet = AccountSheet()) }
+    fun openAccountSheet() {
+        _state.update { it.copy(accountSheet = AccountSheet()) }
+        viewModelScope.launch {
+            val others = accountRepo.observeActive().first()
+            _state.update { s -> s.copy(accountSheet = s.accountSheet?.let { it.copy(draft = it.draft.copy(others = others)) }) }
+        }
+    }
 
     fun closeAccountSheet() = _state.update { it.copy(accountSheet = null) }
 
@@ -119,7 +126,7 @@ class OnboardingViewModel @Inject constructor(
             accountRepo.add(
                 Account(
                     name = d.name.trim(), iconKey = d.iconKey, sender = d.sender, accountSuffix = d.suffix,
-                    balanceCents = d.balanceCents, balanceUpdatedAt = null,
+                    balanceCents = d.balanceCents, balanceUpdatedAt = null, isCredit = d.isCredit,
                 ),
             )
             val offer = packs.accountSaved(d.sender)

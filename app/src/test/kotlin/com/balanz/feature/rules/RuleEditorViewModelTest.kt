@@ -176,4 +176,19 @@ class RuleEditorViewModelTest {
         assertFalse(rule.askTransfer)
         assertTrue(draft.issues.isEmpty())
     }
+
+    @Test fun aDateLeftInTheMessageIsPointedOutOnce() = runBlocking<Unit> {
+        graph.addAccount("Main", "BANK")
+        val vm = vm(RuleEditorViewModel.SENDER_ARG to "BANK", RuleEditorViewModel.SAMPLE_ARG to "Paid Rs 2,450.00 from your account on 31.07.26 thanks")
+        loaded(vm)
+        vm.tapAt(offsetOf(vm, "2,450.00"))
+        vm.assign("amount")
+        assertEquals("31.07.26", vm.state.value.draft.fixedDate)
+        vm.save()
+        assertTrue(vm.state.value.askedDate)
+        assertTrue(graph.rules.forSender("BANK").isEmpty())
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.done } }
+        assertEquals(1, graph.rules.forSender("BANK").size)
+    }
 }

@@ -21,6 +21,9 @@ data class AccountEntity(
     val balanceCents: Long?,
     val balanceUpdatedAt: Long?,
     val isArchived: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val isCredit: Boolean = false,
+    // only set when the user corrects the balance, an sms or a hand entry leaves it alone
+    val countedAt: Long? = null,
 )
 
 @Entity(tableName = "categories")
@@ -39,6 +42,15 @@ data class CategoryEntity(
     @ColumnInfo(defaultValue = "0") val isFixed: Boolean = false,
     // null on budgets older than this column, those count as set long ago
     val budgetSetAt: Long? = null,
+)
+
+// what a budget used to be, so leftovers are worked out from the budget of that month
+@Entity(tableName = "budget_changes", indices = [Index("categoryId")])
+data class BudgetChangeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val categoryId: Long,
+    val cents: Long?,
+    val setAt: Long,
 )
 
 @Entity(tableName = "sms_rules", indices = [Index("sender")])

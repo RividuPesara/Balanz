@@ -36,13 +36,13 @@ object BudgetPlanner {
 
     fun incomeUnclear(knownCents: Long, unexplainedCents: Long): Boolean = unexplainedCents > knownCents / 2
 
-    // the median keeps one bonus month from inflating every budget
-    fun income(incomes: List<Long>): Long? = incomes.filter { it > 0 }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
+    // the median keeps one bonus month from inflating every budget, of two months the lower one is the safe guess
+    fun income(incomes: List<Long>): Long? = incomes.filter { it > 0 }.sorted().let { if (it.isEmpty()) null else it[(it.size - 1) / 2] }
 
     // a payment that repeats every month is a fixed cost and its latest amount beats an average that lags a price rise
     fun fixedCosts(txns: List<Transaction>): FixedCosts {
         val groups = txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null }.groupBy { it.categoryId!! }
-            .mapValues { (_, list) -> RecurringFinder.clusters(list).filter { RecurringFinder.isMonthly(it) } }
+            .mapValues { (_, list) -> RecurringFinder.series(list).filter { RecurringFinder.isMonthly(it) } }
             .filterValues { it.isNotEmpty() }
         return FixedCosts(
             groups.mapValues { (_, gs) -> gs.sumOf { g -> g.maxBy { it.occurredAt }.amountCents } },

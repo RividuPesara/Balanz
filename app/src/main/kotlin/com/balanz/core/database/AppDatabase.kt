@@ -5,7 +5,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 
-const val DB_VERSION = 7
+const val DB_VERSION = 8
 
 @Database(
     entities = [
@@ -19,6 +19,7 @@ const val DB_VERSION = 7
         TagEntity::class,
         TransactionTagEntity::class,
         DismissedSmsEntity::class,
+        BudgetChangeEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -28,6 +29,7 @@ const val DB_VERSION = 7
         AutoMigration(from = 4, to = 5, spec = FixedBillsSpec::class),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8, spec = BudgetChangesSpec::class),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

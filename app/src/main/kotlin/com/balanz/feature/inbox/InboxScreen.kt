@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MarkEmailRead
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,12 +72,15 @@ import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnType
 import com.balanz.core.model.UnmatchedSms
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.RepeatNotice
 import com.balanz.core.ui.TransferPickerDialog
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.LocalRuleNames
 import com.balanz.core.ui.formatWhen
+import com.balanz.core.ui.repeatText
 import com.balanz.core.ui.signedCents
 import com.balanz.core.ui.title
 import com.balanz.core.ui.txnIcon
@@ -125,6 +130,7 @@ fun InboxRoute(
             dismissRecurring = viewModel::dismissRecurring,
             keepBoth = viewModel::keepBoth,
             removeDuplicate = viewModel::removeDuplicate,
+            dismissAll = viewModel::dismissAllUnmatched,
         ),
         focusId = focusId,
         onFocused = { focusId = null },
@@ -164,6 +170,7 @@ class InboxActions(
     val dismissRecurring: (RecurringGroup) -> Unit = {},
     val keepBoth: (Long) -> Unit = {},
     val removeDuplicate: (Long) -> Unit = {},
+    val dismissAll: () -> Unit = {},
 )
 
 @Composable
@@ -189,6 +196,7 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions, foc
                 Modifier.padding(horizontal = 12.dp),
             )
             if (state.tab == InboxTab.PENDING && state.olderCount > 0) OlderNotice(state, actions.keepOlder)
+            if (state.tab == InboxTab.UNMATCHED && state.unmatched.size > 1) DismissAllNotice(state.unmatched.size, actions.dismissAll)
             LazyColumn(
                 Modifier.weight(1f),
                 state = list,
@@ -204,7 +212,7 @@ fun InboxScreen(state: InboxState, bottomPadding: Dp, actions: InboxActions, foc
                             item { EmptyState("You're all caught up", "New payments from your bank SMS wait here until you pick a category.", icon = Icons.Outlined.MarkEmailRead, modifier = Modifier.padding(top = 40.dp)) }
                         }
                         items(state.pending, key = { it.txn.id }) { item ->
-                            PendingCard(item, if (item.txn.type.isOutflow) state.expense else state.income, state.accounts, actions)
+                            PendingCard(item, state, actions)
                         }
                     }
                     InboxTab.UNMATCHED -> {
@@ -255,9 +263,13 @@ private fun RecurringCard(group: RecurringGroup, account: Account?, categories: 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PendingCard(item: PendingItem, categories: List<Category>, accounts: List<Account>, actions: InboxActions) {
+private fun PendingCard(item: PendingItem, state: InboxState, actions: InboxActions) {
     val txn = item.txn
+    // money that comes back belongs to what it was spent on
+    var refund by rememberSaveable(txn.id, txn.type) { mutableStateOf(txn.type == TxnType.REFUND) }
+    val categories = if (txn.type.isOutflow || refund) state.expense else state.income
     val (icon, tint) = txnIcon(txn, null)
     BalanzCard(onClick = { actions.open(txn.id) }, contentPadding = PaddingValues(start = CARD_INSET, end = CARD_INSET, top = 14.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,19 +297,9 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             Hint(Icons.Rounded.Schedule, it)
         }
 
-        if (txn.possibleDuplicateOf != null) {
+        if (txn.isUnansweredRepeat) {
             Spacer(Modifier.height(12.dp))
-            Column(Modifier.fillMaxWidth().background(Balanz.colors.tilePeach, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
-                Text(
-                    item.duplicateOf?.let { "This may already be counted as ${it.title(null, LocalRuleNames.current[it.ruleId])} on ${formatWhen(it.occurredAt)}" } ?: "This may already be counted",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Balanz.colors.ink,
-                )
-                Row {
-                    TextButton({ actions.removeDuplicate(txn.id) }) { Text("Remove this one", style = MaterialTheme.typography.labelLarge) }
-                    TextButton({ actions.keepBoth(txn.id) }) { Text("Keep both", style = MaterialTheme.typography.labelLarge) }
-                }
-            }
+            RepeatNotice(repeatText(item.duplicateOf), { actions.removeDuplicate(txn.id) }, { actions.keepBoth(txn.id) })
         }
 
         if (item.account == null) {
@@ -305,7 +307,7 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             Text("Which account was this?", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
             Spacer(Modifier.height(8.dp))
             LazyRow(Modifier.bleed(CARD_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = CARD_INSET)) {
-                items(accounts, key = { it.id }) { a ->
+                items(state.accounts, key = { it.id }) { a ->
                     SoftChip(a.name, { actions.account(txn.id, a.id) }, icon = BalanzIcons.account(a.iconKey))
                 }
             }
@@ -329,6 +331,8 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
             }
         }
 
+        // a category would answer the question above by accident
+        if (txn.isUnansweredRepeat) return@BalanzCard
         Spacer(Modifier.height(12.dp))
         if (txn.needsAmount) {
             SoftChip("Add the rupee amount", { actions.open(txn.id) }, icon = Icons.Rounded.Edit, selected = true)
@@ -339,6 +343,7 @@ private fun PendingCard(item: PendingItem, categories: List<Category>, accounts:
                 item(key = "confirm") { SoftChip("Confirm ${suggested.name}", { actions.category(txn.id, suggested) }, icon = Icons.Rounded.Check, selected = true) }
             }
             item(key = "transfer") { SoftChip("Between my accounts", { actions.transfer(txn.id) }, icon = Icons.Rounded.SwapHoriz, accent = Balanz.colors.inkSecondary) }
+            if (!txn.type.isOutflow) item(key = "refund") { SoftChip("Refund", { refund = !refund }, icon = Icons.AutoMirrored.Rounded.Undo, selected = refund, accent = Balanz.colors.inkSecondary) }
             items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
         }
     }
@@ -445,28 +450,44 @@ private val noticeDate = DateTimeFormatter.ofPattern("d MMM")
 
 @Composable
 private fun OlderNotice(state: InboxState, onKeep: () -> Unit) {
-    var asking by remember { mutableStateOf(false) }
     val since = state.cycleStart?.format(noticeDate).orEmpty()
+    Notice(
+        "${state.olderCount} are from before this month", "Clear them", "Clear older payments?",
+        "${state.olderCount} payments from before $since leave the inbox without a category. They stay in History and you can still file any of them later.",
+        "Clear", onKeep,
+    )
+}
+
+@Composable
+private fun DismissAllNotice(count: Int, onDismissAll: () -> Unit) = Notice(
+    "$count messages no rule reads", "Dismiss all", "Dismiss all $count messages?",
+    "They leave the inbox and stay away when you import again. Teach a rule instead if any of them is a payment you want counted.",
+    "Dismiss all", onDismissAll,
+)
+
+@Composable
+private fun Notice(text: String, action: String, question: String, explained: String, confirm: String, onConfirm: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
     Row(
         Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).fillMaxWidth()
             .background(Balanz.colors.tilePeach, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "${state.olderCount} are from before this month",
+            text,
             style = MaterialTheme.typography.bodyMedium,
             color = Balanz.colors.ink,
             modifier = Modifier.weight(1f),
         )
-        TextButton({ asking = true }) { Text("Clear them", style = MaterialTheme.typography.labelLarge) }
+        TextButton({ asking = true }) { Text(action, style = MaterialTheme.typography.labelLarge) }
     }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
             containerColor = Color.White,
-            title = { Text("Clear older payments?") },
-            text = { Text("${state.olderCount} payments from before $since leave the inbox without a category. They stay in History and you can still file any of them later.") },
-            confirmButton = { TextButton({ asking = false; onKeep() }) { Text("Clear") } },
+            title = { Text(question) },
+            text = { Text(explained) },
+            confirmButton = { TextButton({ asking = false; onConfirm() }) { Text(confirm) } },
             dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
         )
     }

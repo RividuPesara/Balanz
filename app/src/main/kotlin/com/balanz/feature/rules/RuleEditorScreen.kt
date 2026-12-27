@@ -279,7 +279,15 @@ fun RuleEditorScreen(state: EditorState, categories: List<Category>, actions: Ed
                 TestCard(state, d, actions.test)
                 Spacer(Modifier.height(16.dp))
             }
-            PrimaryButton("Save rule", actions.save, enabled = !state.loading && !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+            if (state.askedDate) {
+                Text(
+                    "${d.fixedDate.orEmpty()} is different in every message, so this rule would only read this one. Tap it above and choose ${tokenLabel("*")}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Balanz.colors.warning,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                )
+            }
+            PrimaryButton(if (state.askedDate) "Save anyway" else "Save rule", actions.save, enabled = !state.loading && !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())
         }
     }
 }
