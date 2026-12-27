@@ -65,8 +65,10 @@ class SmsPipeline @Inject constructor(
     // payments from before reviewFrom are filed in the same step, so an import that is cut short leaves none of them waiting
     suspend fun process(sms: IncomingSms, engine: RuleEngine? = null, reviewFrom: Long = 0): ProcessResult {
         val ruleEngine = engine ?: buildEngine()
+        // a bank clock running ahead would make every later message look older than this one
+        val dated = if (sms.sentAt > sms.receivedAt + CLOCK_SKEW) sms.copy(sentAt = sms.receivedAt, sentAtKnown = false) else sms
         return tx {
-            val result = processLocked(sms, ruleEngine)
+            val result = processLocked(dated, ruleEngine)
             val older = (result as? ProcessResult.Recorded)?.let { listOfNotNull(it.transaction, it.inferred) }.orEmpty().filter { it.occurredAt < reviewFrom }
             if (older.isNotEmpty()) transactions.keepWithoutReview(older.map { it.id })
             result
@@ -280,6 +282,7 @@ class SmsPipeline @Inject constructor(
 
     companion object {
         private const val MIN_TAIL = 3
+        const val CLOCK_SKEW = 5 * 60_000L
 
         fun resolveAccount(candidates: List<Account>, digits: String?, tail: String? = digits): Account? {
             if (digits.isNullOrEmpty()) return candidates.singleOrNull()

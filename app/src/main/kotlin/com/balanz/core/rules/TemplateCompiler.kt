@@ -17,7 +17,9 @@ object TemplateCompiler {
             val fixed = template.substring(last, m.range.first)
             sb.append(if (m.groupValues[1] == "amount") beforeAmount(fixed) else afterAmount(fixed, tokens.lastOrNull()))
             when (val t = m.groupValues[1]) {
-                "amount", "balance" -> { sb.append(MONEY); tokens += t }
+                "amount" -> { sb.append(MONEY); tokens += t }
+                // an overdrawn account is printed with a minus
+                "balance" -> { sb.append("(-?" + MONEY.drop(1).replace("|", "|-?")); tokens += t }
                 // banks mask with X, x or star depending on the bank
                 "account" -> { sb.append("""([\dXx*]+)"""); tokens += t }
                 // lazy so the fixed text after a merchant or wildcard still gets to match
