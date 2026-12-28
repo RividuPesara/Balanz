@@ -17,6 +17,7 @@ import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.domain.SpendingInsights
+import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
@@ -51,6 +52,7 @@ data class CycleSpend(
     val inCents: Long = 0,
     val unexplainedInCents: Long = 0,
     val unexplainedOutCents: Long = 0,
+    val whole: Boolean = true,
 ) {
     val start: LocalDate get() = cycle.start
     val savedCents: Long get() = inCents + unexplainedInCents - spentCents - unexplainedOutCents
@@ -80,6 +82,11 @@ data class BudgetState(
     val accountsChosen: Boolean = false,
     val choosingAccounts: Set<Long>? = null,
 ) {
+    val averageBeforeCents: Long? get() {
+        val before = trend.dropLast(1).filter { it.whole && it.spentCents > 0 }
+        return if (before.isEmpty()) null else before.sumOf { it.spentCents } / before.size
+    }
+
     val countedAccounts: Int get() = accounts.count { it.id !in excludedAccounts }
 
     val suggestedCents: Long get() = suggestions.sumOf { it.suggestedBudgetCents ?: 0 }
@@ -123,26 +130,27 @@ class BudgetViewModel @Inject constructor(
 
     // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
     private val window = cycle.flatMapLatest { (c, current, trend) ->
-        transactions.observeBetween(trend.first().startMillis(zone), c.endMillis(zone)).map { CycleWindow(c, current, trend, it) }
+        // a transfer across the last night needs its other side from the next cycle
+        transactions.observeBetween(trend.first().startMillis(zone), c.endMillis(zone) + TransferMatcher.PICK_WINDOW_MILLIS).map { CycleWindow(c, current, trend, it) }
     }
 
     val state: StateFlow<BudgetState> = combine(
         window,
-        combine(categories.observeAll(), accounts.observeAll()) { c, a -> c to a },
+        combine(categories.observeAll(), accounts.observeAll(), transactions.observeEarliest()) { c, a, first -> Triple(c, a, first) },
         combine(edit, noHistory, choosing) { e, empty, pick -> Triple(e, empty, pick) },
         budgetAccounts,
-    ) { all, (cats, accountList), (e, empty, pick), (excluded, chosen, rollover) ->
+    ) { all, (cats, accountList, earliest), (e, empty, pick), (excluded, chosen, rollover) ->
         val accountNames = accountList.associate { it.id to it.name }
         val w = all.copy(txns = BudgetCalculator.counted(all.txns, excluded))
         val c = w.cycle
-        val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) }
+        val txns = w.txns.filter { it.occurredAt >= c.startMillis(zone) && it.occurredAt < c.endMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val loose = txns.filter { it.type == TxnType.EXPENSE && it.categoryId == null }
         val trend = w.trend.map { t ->
             val from = t.startMillis(zone)
             val to = t.endMillis(zone)
             val inCycle = w.txns.filter { it.occurredAt >= from && it.occurredAt < to }
-            MoneyTotals.of(inCycle).let { CycleSpend(t, it.outCents, it.inCents, it.unexplainedInCents, it.unexplainedOutCents) }
+            MoneyTotals.of(inCycle).let { CycleSpend(t, it.outCents, it.inCents, it.unexplainedInCents, it.unexplainedOutCents, t.isWhole(earliest, zone)) }
         }
         val planned = trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES)
         val unclear = BudgetPlanner.incomeUnclear(planned.sumOf { it.inCents }, planned.sumOf { it.unexplainedInCents })
@@ -231,7 +239,10 @@ class BudgetViewModel @Inject constructor(
         val totals = windows.map(MoneyTotals::of)
         // shares of an income that is mostly missing would be far too small
         val incomes = if (BudgetPlanner.incomeUnclear(totals.sumOf { it.inCents }, totals.sumOf { it.unexplainedInCents })) emptyList() else totals.map { it.inCents }
-        val spends = windows.filter { txns -> txns.any { it.type == TxnType.EXPENSE } }.map { txns ->
+        val earliest = transactions.observeEarliest().first()
+        val spent = past.zip(windows).filter { (_, txns) -> txns.any { it.type == TxnType.EXPENSE } }
+        val whole = spent.filter { (cycle, _) -> cycle.isWhole(earliest, zone) }.ifEmpty { spent }
+        val spends = whole.map { (_, txns) ->
             txns.filter { it.type == TxnType.EXPENSE && it.categoryId != null && it.id !in fixed.txnIds }
                 .groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
         }

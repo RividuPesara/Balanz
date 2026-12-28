@@ -52,7 +52,7 @@ object TemplateMiner {
         """(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{1,2}[ \-](?i:$MONTHS)[a-z]*[ \-,]*\d{2,4})""" +
             """|(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?)""" +
             """|(\d*[Xx*]{2,}\d{2,4})""" +
-            """|(\d[\d,]*\.\d{2}(?!\d)|(?<!\S)\.\d{2}(?!\d)|(?<=(?i:rs|lkr|usd)\.?\s?)\d[\d,]*)""" +
+            """|((?<=[\sRr.])-\d[\d,]*\.\d{2}(?!\d)|\d[\d,]*\.\d{2}(?!\d)|(?<!\S)\.\d{2}(?!\d)|(?<=(?i:rs|lkr|usd)\.?\s?)\d[\d,]*)""" +
             """|(\d+)""",
     )
     private val GROUP_KINDS = listOf(Kind.DATE, Kind.TIME, Kind.ACCOUNT, Kind.MONEY, Kind.NUMBER)

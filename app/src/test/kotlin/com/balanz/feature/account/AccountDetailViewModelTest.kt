@@ -47,6 +47,19 @@ class AccountDetailViewModelTest {
         watching.cancel()
     }
 
+    @Test fun aTransferThatArrivedAfterTheLastNightIsNotIncome() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.clock.time = millis(LocalDate.of(2026, 3, 10))
+        val bank = graph.addAccount("Bank", "BANK")
+        val savings = graph.addAccount("Savings", "SAVE")
+        val midnight = LocalDate.of(2026, 3, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        listOf(Triple(bank, TxnType.EXPENSE, -5), Triple(savings, TxnType.INCOME, 5)).forEach { (account, type, minutes) ->
+            graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = 5_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = midnight + minutes * 60_000))
+        }
+        val vm = graph.screen(AccountDetailViewModel(SavedStateHandle(mapOf(AccountDetailViewModel.ACCOUNT_ID_ARG to savings)), graph.accounts, graph.transactions, CategoryRepo(graph.db, graph.clock), graph.settings, graph.clock))
+        assertEquals(0L, withTimeout(5_000) { vm.state.first { !it.loading && it.transactions.size == 1 } }.inThisCycle)
+    }
+
     @Test fun aLikelyTransferIsNotSpending() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         graph.clock.time = millis(LocalDate.of(2026, 3, 10))

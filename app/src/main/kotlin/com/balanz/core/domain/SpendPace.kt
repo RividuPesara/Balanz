@@ -1,5 +1,7 @@
 package com.balanz.core.domain
 
+import kotlin.math.roundToLong
+
 enum class PaceLevel { ON_TRACK, SLIGHTLY_AHEAD, AHEAD }
 
 // running spend up to today against a reference for the whole cycle, either the budget pace or last cycle
@@ -11,7 +13,8 @@ data class SpendPace(
     private val referenceToday: Float? =
         if (line.isEmpty() || reference.isEmpty()) null else reference[line.lastIndex.coerceAtMost(reference.lastIndex)].takeIf { it > 0f }
 
-    val diffCents: Long? = referenceToday?.let { (line.last() - it).toLong() }
+    // floats lose the last cents of large sums
+    val diffCents: Long? = referenceToday?.let { ((line.last() - it) / 100).roundToLong() * 100 }
 
     val level: PaceLevel? = referenceToday?.let { r ->
         val ratio = line.last() / r
