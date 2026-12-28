@@ -44,6 +44,10 @@ class GoalsViewModelTest {
         assertEquals(0.25, p.ratio, 0.001)
 
         vm.open(goal)
+        vm.askDelete()
+        assertTrue(withTimeout(5_000) { vm.state.first { it.edit?.confirmDelete == true } }.goals.isNotEmpty())
+        vm.cancelDelete()
+        assertFalse(withTimeout(5_000) { vm.state.first { it.edit?.confirmDelete == false } }.goals.isEmpty())
         vm.delete()
         withTimeout(5_000) { vm.state.first { it.goals.isEmpty() } }
         assertNull(graph.transactions.get(id)!!.goalId)

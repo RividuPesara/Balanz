@@ -148,6 +148,9 @@ interface RuleDao {
     @Query("UPDATE sms_rules SET defaultCategoryId = NULL, autoConfirm = 0, updatedAt = :at WHERE defaultCategoryId = :categoryId")
     suspend fun clearCategory(categoryId: Long, at: Long)
 
+    @Query("UPDATE sms_rules SET defaultCategoryId = :to, updatedAt = :at WHERE defaultCategoryId = :from")
+    suspend fun moveCategory(from: Long, to: Long, at: Long)
+
     @Query("DELETE FROM sms_rules WHERE id = :id")
     suspend fun delete(id: Long)
 }

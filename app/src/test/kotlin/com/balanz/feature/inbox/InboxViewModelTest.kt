@@ -117,6 +117,8 @@ class InboxViewModelTest {
 
         val second = add(a, TxnType.EXPENSE, 20_000)
         val third = add(a, TxnType.EXPENSE, 30_000)
+        // the empty list from before would pass for the finished one below
+        withTimeout(5_000) { vm.state.first { it.pending.size == 2 } }
         vm.pickCategory(second, rent)
         val sug = withTimeout(5_000) { vm.suggestion.first { it != null } }!!
         assertEquals("Bank A", sug.accountName)

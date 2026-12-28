@@ -149,8 +149,10 @@ class TransactionEditViewModel @Inject constructor(
 
     private suspend fun load(id: Long?, accountId: Long?) {
         val txn = id?.let { transactions.get(it) }
-        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
-        val income = categories.observeActive(CategoryKind.INCOME).first()
+        // an archived category is still the one its old payments are filed in
+        val archived = txn?.categoryId?.let { categories.get(it) }?.takeIf { it.isArchived }
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first() + listOfNotNull(archived?.takeIf { it.kind == CategoryKind.EXPENSE })
+        val income = categories.observeActive(CategoryKind.INCOME).first() + listOfNotNull(archived?.takeIf { it.kind == CategoryKind.INCOME })
         val accountList = accounts.observeActive().first()
         val draft = txn?.let {
             TxnDraft(

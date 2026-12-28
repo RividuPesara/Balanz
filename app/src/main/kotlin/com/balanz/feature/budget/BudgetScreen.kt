@@ -443,6 +443,20 @@ private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
 
 @Composable
 private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
+    if (e.original != null && e.confirmDelete) {
+        AlertDialog(
+            onDismissRequest = vm::cancelDelete,
+            containerColor = Color.White,
+            title = { Text("Delete ${e.original.name}?") },
+            text = {
+                val aside = e.original.manualCents.takeIf { it > 0 }?.let { "The LKR ${formatMoney(it)} you put aside is no longer tracked. " }.orEmpty()
+                Text(aside + "Payments you sent to this goal stay in your history.")
+            },
+            confirmButton = { TextButton(vm::delete) { Text("Delete", color = Balanz.colors.expense) } },
+            dismissButton = { TextButton(vm::cancelDelete) { Text("Cancel") } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = vm::cancel,
         containerColor = Color.White,
@@ -474,7 +488,7 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
         confirmButton = { TextButton(vm::save) { Text("Save") } },
         dismissButton = {
             Row {
-                if (e.original != null) TextButton(vm::delete) { Text("Delete", color = Balanz.colors.expense) }
+                if (e.original != null) TextButton(vm::askDelete) { Text("Delete", color = Balanz.colors.expense) }
                 TextButton(vm::cancel) { Text("Cancel") }
             }
         },

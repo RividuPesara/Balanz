@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -130,7 +129,6 @@ class RuleEditorViewModel @Inject constructor(
     val state: StateFlow<EditorState> = _state.asStateFlow()
 
     val categories: StateFlow<List<Category>> = categories.observeAll()
-        .map { list -> list.filter { !it.isArchived } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
@@ -275,10 +273,14 @@ class RuleEditorViewModel @Inject constructor(
         }
     }
 
-    fun categoriesFor(direction: Direction, all: List<Category>): List<Category> = when (direction) {
-        Direction.OUT -> all.filter { it.kind == CategoryKind.EXPENSE }
-        Direction.IN -> all.filter { it.kind == CategoryKind.INCOME }
-        Direction.IGNORE -> emptyList()
+    // an archived category is only listed while this rule still has it
+    fun categoriesFor(draft: RuleDraft, all: List<Category>): List<Category> {
+        val kind = when (draft.direction) {
+            Direction.OUT -> CategoryKind.EXPENSE
+            Direction.IN -> CategoryKind.INCOME
+            Direction.IGNORE -> return emptyList()
+        }
+        return all.filter { it.kind == kind && (!it.isArchived || it.id == draft.defaultCategoryId) }
     }
 
     companion object {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ data class CategoriesState(
     val archived: List<Category> = emptyList(),
     val editing: CategoryDraft? = null,
     val deleting: DeleteRequest? = null,
+    val onlyOne: Category? = null,
 ) {
     // two of the same name look alike everywhere, one that already was that way can still be edited
     val nameTaken: String? get() {
@@ -122,6 +124,11 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
     fun setArchived(archived: Boolean) {
         val d = ui.value.editing ?: return
         viewModelScope.launch {
+            val category = repo.get(d.id) ?: return@launch
+            if (archived && others(category).isEmpty()) {
+                ui.update { it.copy(editing = null, onlyOne = category) }
+                return@launch
+            }
             repo.setArchived(d.id, archived)
             ui.update { it.copy(editing = null) }
         }
@@ -129,28 +136,40 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
 
     fun requestDelete() {
         val d = ui.value.editing ?: return
-        viewModelScope.launch {
-            val category = repo.get(d.id) ?: return@launch
-            val used = repo.transactionCount(d.id)
-            // rules follow payments that move, with none they would go without a word
-            val rules = if (used == 0) repo.rulesFiling(d.id) else FilingRules()
-            if (used == 0 && rules.isEmpty) {
-                repo.delete(d.id, moveTransactionsTo = null)
-                ui.update { it.copy(editing = null) }
-            } else {
-                val targets = state.value.active.filter { it.id != d.id }
-                ui.update { it.copy(editing = null, deleting = DeleteRequest(category, used, targets, rules)) }
-            }
+        viewModelScope.launch { repo.get(d.id)?.let { ask(it) } }
+    }
+
+    private suspend fun others(category: Category) = repo.observeActive(category.kind).first().filter { it.id != category.id }
+
+    private suspend fun ask(category: Category) {
+        val targets = others(category)
+        // without any category of its kind a payment could never be filed
+        if (targets.isEmpty()) {
+            ui.update { it.copy(editing = null, deleting = null, onlyOne = category) }
+            return
         }
+        val used = repo.transactionCount(category.id)
+        // rules follow payments that move, with none they would go without a word
+        val rules = if (used == 0) repo.rulesFiling(category.id) else FilingRules()
+        val nothingLost = used == 0 && rules.isEmpty && category.monthlyBudgetCents == null
+        val gone = nothingLost && repo.deleteUnused(category.id)
+        ui.update { it.copy(editing = null, deleting = if (gone) null else DeleteRequest(category, used, targets, rules)) }
     }
 
     fun confirmDelete(moveTo: Long?) {
         val req = ui.value.deleting ?: return
         viewModelScope.launch {
-            repo.delete(req.category.id, moveTransactionsTo = moveTo)
+            // an sms can file a payment into it while the box is open, then that one needs a new place too
+            if (moveTo == null && !repo.deleteUnused(req.category.id)) {
+                ask(req.category)
+                return@launch
+            }
+            if (moveTo != null) repo.delete(req.category.id, moveTransactionsTo = moveTo)
             ui.update { it.copy(deleting = null) }
         }
     }
 
     fun cancelDelete() = ui.update { it.copy(deleting = null) }
+
+    fun dismissOnlyOne() = ui.update { it.copy(onlyOne = null) }
 }

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
-// what goes with a category when it is deleted, a bank rule stays but asks again
+// what goes with a category no payment uses, a bank rule stays but asks again
 data class FilingRules(val category: List<String> = emptyList(), val bank: List<String> = emptyList()) {
     val isEmpty: Boolean get() = category.isEmpty() && bank.isEmpty()
 }
@@ -103,11 +103,20 @@ class CategoryRepo @Inject constructor(
         require(used == 0 || moveTransactionsTo != null) { "category has $used transactions, pick where to move them" }
         require(moveTransactionsTo != id) { "cannot move transactions into the category being deleted" }
         if (used > 0) db.transactionDao().moveCategory(from = id, to = moveTransactionsTo!!)
-        // auto rules follow their transactions so a merge keeps filing the same payments
-        if (moveTransactionsTo != null) db.categoryRuleDao().moveCategory(from = id, to = moveTransactionsTo)
-        else db.categoryRuleDao().deleteForCategory(id)
-        db.ruleDao().clearCategory(id, clock.now())
+        // rules follow their transactions so a merge keeps filing the same payments
+        if (moveTransactionsTo != null) {
+            db.categoryRuleDao().moveCategory(from = id, to = moveTransactionsTo)
+            db.ruleDao().moveCategory(from = id, to = moveTransactionsTo, at = clock.now())
+        } else {
+            db.categoryRuleDao().deleteForCategory(id)
+            db.ruleDao().clearCategory(id, clock.now())
+        }
         dao.deleteBudgetChanges(id)
         dao.delete(id)
+    }
+
+    // false when a payment was filed into it since the user was asked
+    suspend fun deleteUnused(id: Long): Boolean = db.withTransaction {
+        (db.transactionDao().countForCategory(id) == 0).also { if (it) delete(id, moveTransactionsTo = null) }
     }
 }

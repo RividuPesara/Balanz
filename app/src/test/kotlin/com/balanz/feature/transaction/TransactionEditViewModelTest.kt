@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.ManualLedger
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -59,6 +60,16 @@ class TransactionEditViewModelTest {
     private suspend fun TransactionEditViewModel.ready() = withTimeout(5_000) { state.first { !it.loading } }
 
     private suspend fun TransactionEditViewModel.finished() = withTimeout(5_000) { state.first { it.done } }
+
+    @Test fun aPaymentShowsItsArchivedCategory() = runBlocking<Unit> {
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!
+        val id = graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 500_00, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1))
+        categories.setArchived(food.id, true)
+        val s = vm(TransactionEditViewModel.TXN_ID_ARG to id).ready()
+        assertEquals(food.id, s.draft.categoryId)
+        assertTrue(s.categories.any { it.id == food.id })
+        assertTrue(vm().ready().categories.none { it.id == food.id })
+    }
 
     @Test fun newEntryIsManualAndConfirmed() = runBlocking<Unit> {
         val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)

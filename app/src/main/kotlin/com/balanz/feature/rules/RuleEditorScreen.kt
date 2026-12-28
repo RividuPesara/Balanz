@@ -83,7 +83,7 @@ fun RuleEditorRoute(onDone: () -> Unit, viewModel: RuleEditorViewModel = hiltVie
 
     RuleEditorScreen(
         state = state,
-        categories = viewModel.categoriesFor(state.draft.direction, categories),
+        categories = viewModel.categoriesFor(state.draft, categories),
         actions = EditorActions(
             back = onDone,
             mode = viewModel::setMode,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -104,6 +107,7 @@ fun CategoriesRoute(onBack: () -> Unit, viewModel: CategoriesViewModel = hiltVie
         if (req.used == 0) DeleteCategoryDialog(req, { viewModel.confirmDelete(null) }, viewModel::cancelDelete)
         else MoveTransactionsDialog(req, viewModel::confirmDelete, viewModel::cancelDelete)
     }
+    state.onlyOne?.let { OnlyCategoryDialog(it, viewModel::dismissOnlyOne) }
 }
 
 @Composable
@@ -297,6 +301,7 @@ private fun DeleteCategoryDialog(req: DeleteRequest, onConfirm: () -> Unit, onCa
             Text(
                 listOfNotNull(
                     "No payments use it yet.",
+                    req.category.monthlyBudgetCents?.let { "Its budget of ${formatLkr(it)} a month is deleted with it." },
                     req.rules.category.takeIf { it.isNotEmpty() }?.let { "These category rules are deleted with it: ${it.joinToString()}." },
                     req.rules.bank.takeIf { it.isNotEmpty() }?.let { "These bank rules ask you for a category again: ${it.joinToString()}." },
                 ).joinToString("\n\n"),
@@ -308,18 +313,36 @@ private fun DeleteCategoryDialog(req: DeleteRequest, onConfirm: () -> Unit, onCa
 }
 
 @Composable
+private fun OnlyCategoryDialog(category: Category, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Keep ${category.name} for now") },
+        text = { Text("It's your only ${if (category.kind == CategoryKind.EXPENSE) "expense" else "income"} category. Add another one first, so payments have somewhere to go.") },
+        confirmButton = { TextButton(onDismiss) { Text("OK") } },
+    )
+}
+
+@Composable
 private fun MoveTransactionsDialog(req: DeleteRequest, onConfirm: (Long) -> Unit, onCancel: () -> Unit) {
-    var target by remember { mutableStateOf(req.targets.firstOrNull()?.id) }
+    // a move cannot be undone, so turning the phone must not change where it goes
+    var target by rememberSaveable(req.category.id) { mutableStateOf(req.targets.firstOrNull()?.id) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Move ${req.used} transactions") },
+        title = { Text("Move ${req.used} ${if (req.used == 1) "transaction" else "transactions"}") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${req.category.name} has transactions. Pick where they should go.", color = Balanz.colors.muted)
+                req.category.monthlyBudgetCents?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Its budget of ${formatLkr(it)} a month is deleted and not added to the other one.", color = Balanz.colors.muted)
+                }
                 Spacer(Modifier.height(8.dp))
                 req.targets.forEach { c ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        RadioButton(selected = target == c.id, onClick = { target = c.id })
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(target == c.id, role = Role.RadioButton) { target = c.id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = target == c.id, onClick = null, modifier = Modifier.padding(horizontal = 12.dp))
                         Text(c.name)
                     }
                 }

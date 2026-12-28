@@ -153,4 +153,54 @@ class CategoriesViewModelTest {
         assertNull(taken(new.copy(name = "Pets")))
         assertNull(taken(CategoryDraft.from(vm.state.value.active.first { it.name == "Food" })))
     }
+
+    private suspend fun ask(name: String): DeleteRequest {
+        vm.edit(repo.observeAll().first().first { it.name == name })
+        vm.requestDelete()
+        return withTimeout(5_000) { vm.state.first { it.deleting != null } }.deleting!!
+    }
+
+    private suspend fun pay(categoryId: Long) = db.transactionDao().insert(
+        Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 500_00, categoryId = categoryId, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1).toEntity(),
+    )
+
+    @Test fun aPaymentFiledWhileAskingIsMovedInsteadOfCrashing() = runBlocking<Unit> {
+        val active = loaded().active
+        val health = active.first { it.name == "Health" }
+        RuleRepo(db, FixedClock()).save(SmsRule(name = "Clinic", sender = "S", template = "Paid Rs {amount} to the clinic", direction = Direction.OUT, defaultCategoryId = health.id))
+        assertEquals(0, ask("Health").used)
+        val txnId = pay(health.id)
+
+        vm.confirmDelete(null)
+        val again = withTimeout(5_000) { vm.state.first { it.deleting?.used == 1 } }.deleting!!
+        assertEquals(health.id, repo.get(health.id)?.id)
+
+        val misc = again.targets.first { it.name == "Misc" }
+        vm.confirmDelete(misc.id)
+        withTimeout(5_000) { vm.state.first { st -> st.deleting == null && st.active.none { it.id == health.id } } }
+        assertEquals(misc.id, db.transactionDao().getById(txnId)!!.categoryId)
+    }
+
+    @Test fun aBudgetIsNotDeletedWithoutAsking() = runBlocking<Unit> {
+        val health = loaded().active.first { it.name == "Health" }
+        repo.setBudget(health.id, 10_000_00)
+        val asked = ask("Health")
+        assertEquals(0 to 10_000_00L, asked.used to asked.category.monthlyBudgetCents)
+        vm.cancelDelete()
+        assertEquals(10_000_00L, repo.get(health.id)!!.monthlyBudgetCents)
+    }
+
+    @Test fun theLastCategoryOfItsKindStays() = runBlocking<Unit> {
+        loaded()
+        listOf("Interest", "Other income").forEach { n -> repo.delete(repo.findActive(n, CategoryKind.INCOME)!!.id, moveTransactionsTo = null) }
+        val salary = repo.findActive("Salary", CategoryKind.INCOME)!!
+        listOf<() -> Unit>(vm::requestDelete, { vm.setArchived(true) }).forEach { remove ->
+            vm.edit(salary)
+            remove()
+            assertEquals("Salary", withTimeout(5_000) { vm.state.first { it.onlyOne != null } }.onlyOne!!.name)
+            vm.dismissOnlyOne()
+            withTimeout(5_000) { vm.state.first { it.onlyOne == null } }
+        }
+        assertEquals(listOf(salary.id), repo.observeActive(CategoryKind.INCOME).first().map { it.id })
+    }
 }
