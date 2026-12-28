@@ -5,6 +5,7 @@ import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,5 +71,17 @@ class RecurringFinderTest {
         val txns = listOf(1L, 31L, 61L).map { paid(1_200_00, it) }
         assertEquals(1, RecurringFinder.find(txns, now = 100 * day).size)
         assertTrue(RecurringFinder.find(txns, now = 140 * day).isEmpty())
+    }
+
+    @Test fun ruleAlsoNeedsTheShopWhenAllPaymentsHaveTheSame() {
+        val g = RecurringFinder.find(listOf(1L, 31, 61).map { paid(4_000_00, it).copy(merchant = "GYM ONE") }).single()
+        assertEquals("GYM ONE", RecurringFinder.ruleFor(g, 7).conditions.single { it.field == RuleField.SHOP }.text)
+    }
+
+    @Test fun ruleWithoutAShopOnlyFitsThatTimeOfTheMonth() {
+        // 30 jan, 1 mar and 31 mar 1970
+        val g = RecurringFinder.find(listOf(29L, 59, 89).map { paid(4_000_00, it) }).single()
+        val days = RecurringFinder.ruleFor(g, 7, ZoneOffset.UTC).conditions.single { it.field == RuleField.DAY_OF_MONTH }
+        assertEquals(27L to 4L, days.number to days.number2)
     }
 }

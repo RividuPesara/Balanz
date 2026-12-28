@@ -6,6 +6,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.balanz.core.ui.back
 import com.balanz.feature.rules.RuleEditorRoute
 import com.balanz.feature.rules.SenderAnalysisRoute
 import com.balanz.feature.rules.SenderAnalysisViewModel
@@ -34,9 +35,9 @@ fun NavController.navigateToRuleEditor(ruleId: Long? = null, unmatchedId: Long? 
     )
 
 fun NavGraphBuilder.rulesScreens(navController: NavController) {
-    composable(RULES_ROUTE) {
+    composable(RULES_ROUTE) { screen ->
         RulesRoute(
-            onBack = navController::popBackStack,
+            onBack = { navController.back(screen) },
             onOpen = { navController.navigateToRuleEditor(ruleId = it) },
             onTester = { navController.navigate(TESTER_ROUTE) },
         )
@@ -49,8 +50,8 @@ fun NavGraphBuilder.rulesScreens(navController: NavController) {
             navArgument(SENDER_ARG) { type = NavType.StringType; defaultValue = "" },
             navArgument(SAMPLE_ARG) { type = NavType.StringType; defaultValue = "" },
         ),
-    ) {
-        RuleEditorRoute(onDone = navController::popBackStack)
+    ) { screen ->
+        RuleEditorRoute(onDone = { navController.back(screen) })
     }
     composable(
         ANALYSIS_ROUTE,
@@ -60,14 +61,14 @@ fun NavGraphBuilder.rulesScreens(navController: NavController) {
         ),
     ) { entry ->
         SenderAnalysisRoute(
-            onBack = navController::popBackStack,
+            onBack = { navController.back(entry) },
             onTeach = { sender, body -> navController.navigateToRuleEditor(sender = sender, sample = body) },
             setup = entry.arguments?.getBoolean(SETUP_ARG) == true,
         )
     }
-    composable(TESTER_ROUTE) {
+    composable(TESTER_ROUTE) { screen ->
         RuleTesterRoute(
-            onBack = navController::popBackStack,
+            onBack = { navController.back(screen) },
             onTeach = { sender, body -> navController.navigateToRuleEditor(sender = sender, sample = body) },
         )
     }

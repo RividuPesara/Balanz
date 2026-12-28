@@ -32,7 +32,7 @@ class CsvExporter @Inject constructor(
     }
 
     companion object {
-        private val HEADER = listOf("Date", "Time", "Type", "Amount", "Account", "Category", "Merchant", "Note", "Status", "Source")
+        private val HEADER = listOf("Date", "Time", "Type", "Amount", "Account", "Category", "Merchant", "Note", "Status", "Source", "Possible repeat")
         private val DATE = DateTimeFormatter.ISO_LOCAL_DATE
         private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -51,6 +51,8 @@ class CsvExporter @Inject constructor(
                     text(t.note),
                     t.status.name,
                     t.source.name,
+                    // the totals leave these out until the user answers, so a sum over the file can too
+                    if (t.isUnansweredRepeat) "yes" else "",
                 )
             }
             return (listOf(HEADER) + rows).joinToString("\r\n", postfix = "\r\n") { row -> row.joinToString(",") { quote(it) } }

@@ -6,6 +6,7 @@ import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
 import com.balanz.core.model.SmsRule
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -17,7 +18,13 @@ class RuleRepo @Inject constructor(
 
     fun observeAll(): Flow<List<SmsRule>> = dao.observeAll().map { list -> list.map { it.toModel() } }
 
-    suspend fun enabled(): List<SmsRule> = dao.getEnabled().map { it.toModel() }
+    // an archived category takes nothing new, its rule asks instead until the category is back
+    suspend fun enabled(): List<SmsRule> {
+        val archived = archivedCategories()
+        return dao.getEnabled().map { it.toModel() }.map { if (it.defaultCategoryId in archived) it.copy(defaultCategoryId = null, autoConfirm = false) else it }
+    }
+
+    suspend fun archivedCategories(): Set<Long> = db.categoryDao().observeAll().first().filter { it.isArchived }.map { it.id }.toSet()
 
     suspend fun forSender(sender: String): List<SmsRule> = dao.getBySender(sender).map { it.toModel() }
 

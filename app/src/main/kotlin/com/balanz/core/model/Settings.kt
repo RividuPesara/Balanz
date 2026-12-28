@@ -7,6 +7,8 @@ data class Settings(
     val lastImportAt: Long? = null,
     // where the last import began, 0 when it read everything
     val importSince: Long? = null,
+    // up to when the phone's messages were read, null until the app has opened once after setup
+    val lastReadAt: Long? = null,
     val totalExcludedAccounts: Set<Long> = emptySet(),
     val ignoredSenders: Set<String> = emptySet(),
     val rollover: Boolean = false,

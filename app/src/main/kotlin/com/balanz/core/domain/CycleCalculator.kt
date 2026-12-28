@@ -15,7 +15,9 @@ data class Cycle(val start: LocalDate, val endExclusive: LocalDate) {
     fun endMillis(zone: ZoneId): Long = endExclusive.atStartOfDay(zone).toInstant().toEpochMilli()
 
     // the first import often starts in the middle of a month, which is no month to compare with
-    fun isWhole(earliest: Long?, zone: ZoneId): Boolean = earliest != null && earliest < start.plusDays(SETTLING_DAYS).atStartOfDay(zone).toInstant().toEpochMilli()
+    fun isWhole(earliest: Long?, zone: ZoneId): Boolean = earliest != null && earliest < settledMillis(zone)
+
+    fun settledMillis(zone: ZoneId): Long = start.plusDays(SETTLING_DAYS).atStartOfDay(zone).toInstant().toEpochMilli()
 
     private companion object {
         const val SETTLING_DAYS = 5L

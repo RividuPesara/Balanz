@@ -3,6 +3,7 @@ package com.balanz.core.notifications
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.balanz.core.common.ApplicationScope
@@ -48,12 +49,12 @@ class CategoryActionReceiver : HiltBroadcastReceiver() {
 
         fun intent(context: Context, tag: String, txnId: Long, categoryId: Long): PendingIntent {
             val intent = Intent(context, CategoryActionReceiver::class.java)
+                // extras do not tell two intents apart and a number made from both ids can repeat, android then hands back another button's intent
+                .setData(Uri.fromParts("balanz", "category/$tag/$txnId/$categoryId", null))
                 .putExtra(EXTRA_TXN, txnId)
                 .putExtra(EXTRA_CATEGORY, categoryId)
                 .putExtra(EXTRA_TAG, tag)
-            // each button needs its own request code or android hands back the first button's intent
-            val requestCode = (txnId * 31 + categoryId).toInt()
-            return PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
     }
 }

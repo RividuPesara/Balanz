@@ -9,6 +9,10 @@ object BankText {
 
     private val ADVERT = Regex("""\b(play store|app store|app ?gallery|download (?:it|the|our|now|via)|stay tuned|grand prize|special offer|offer valid|win (?:up to|a|an)|t&cs? apply)\b""", RegexOption.IGNORE_CASE)
 
+    private val REFUND = Regex("""\b(?:refund(?:ed)?|revers(?:ed|al)|charge\s?back)\b""", RegexOption.IGNORE_CASE)
+
+    fun isRefund(text: String): Boolean = REFUND.containsMatchIn(text)
+
     // an amount alone is too loose since offers quote prices, so a word that moves money must be there too
     // a declined payment or a reminder quotes money too but is never one
     fun looksLikeMoney(text: String): Boolean = AMOUNT.containsMatchIn(text) && ACTION.containsMatchIn(text) && NotPayment.reason(text) == null

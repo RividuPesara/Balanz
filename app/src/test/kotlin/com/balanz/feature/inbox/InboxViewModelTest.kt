@@ -3,6 +3,11 @@ package com.balanz.feature.inbox
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.ManualLedger
+import com.balanz.core.model.CategoryKind
+import com.balanz.core.model.CategoryRule
+import com.balanz.core.model.RuleCondition
+import com.balanz.core.model.RuleField
+import com.balanz.core.model.RuleOp
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -11,6 +16,7 @@ import com.balanz.core.sms.AutoFiler
 import com.balanz.core.sms.TestGraph
 import com.balanz.feature.MainDispatcherRule
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -73,7 +79,9 @@ class InboxViewModelTest {
         vm.fileRecurring(s.recurring.single(), rent)
         withTimeout(5_000) { vm.state.first { it.recurring.isEmpty() && it.pending.isEmpty() } }
         assertTrue(ids.all { graph.transactions.get(it)!!.categoryId == rent.id })
-        assertEquals(rent.id, graph.categoryRules.all().single { it.name.startsWith("About LKR") }.categoryId)
+        // the rule is saved after the payments are filed
+        val rule = withTimeout(5_000) { graph.categoryRules.observeAll().mapNotNull { all -> all.singleOrNull { it.name.startsWith("About LKR") } }.first() }
+        assertEquals(rent.id, rule.categoryId)
     }
 
     @Test fun dismissedMonthlyPaymentStaysHidden() = runBlocking<Unit> {
@@ -109,6 +117,8 @@ class InboxViewModelTest {
 
         val second = add(a, TxnType.EXPENSE, 20_000)
         val third = add(a, TxnType.EXPENSE, 30_000)
+        // the empty list from before would pass for the finished one below
+        withTimeout(5_000) { vm.state.first { it.pending.size == 2 } }
         vm.pickCategory(second, rent)
         val sug = withTimeout(5_000) { vm.suggestion.first { it != null } }!!
         assertEquals("Bank A", sug.accountName)
@@ -170,6 +180,16 @@ class InboxViewModelTest {
         assertEquals(1, autoFiler.updateRule(graph.categoryRules.all().first { it.name == "first" }))
         assertEquals(TxnStatus.PENDING, graph.transactions.get(transfer)!!.status)
         assertEquals(food.id, graph.transactions.get(plain)!!.categoryId)
+    }
+
+    @Test fun aCategoryRuleLeavesPossibleRepeatsWaiting() = runBlocking<Unit> {
+        val a = graph.addAccount("Bank A", "BANKA")
+        val first = add(a, TxnType.EXPENSE, 10_000, TxnStatus.CONFIRMED)
+        val copy = add(a, TxnType.EXPENSE, 11_000)
+        graph.transactions.update(graph.transactions.get(copy)!!.copy(possibleDuplicateOf = first))
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.name == "Food" }
+        assertEquals(0, autoFiler.addRule(CategoryRule(name = "Any", categoryId = food.id, conditions = listOf(RuleCondition(RuleField.ACCOUNT, RuleOp.IS, number = a)))))
+        assertEquals(TxnStatus.PENDING, graph.transactions.get(copy)!!.status)
     }
 
     @Test fun aDismissedMessageStaysAway() = runBlocking<Unit> {
@@ -276,5 +296,27 @@ class InboxViewModelTest {
         val old = Transaction(id = 1, accountId = 1, type = TxnType.EXPENSE, amountCents = 100, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 5)
         val items = listOf(old, old.copy(id = 2, possibleDuplicateOf = 1)).map { PendingItem(it, null, null, null) }
         assertEquals(1, InboxState(pending = items, cycleStartMillis = 10).olderCount)
+    }
+
+    @Test fun aPossibleRepeatIsAskedAboutBeforeAnythingElse() = runBlocking<Unit> {
+        val a = graph.addAccount("A", "A")
+        val b = graph.addAccount("B", "B")
+        val first = add(a, TxnType.EXPENSE, 1_000, TxnStatus.CONFIRMED)
+        val again = graph.transactions.insert(Transaction(accountId = a, type = TxnType.EXPENSE, amountCents = 5_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 2_000, possibleDuplicateOf = first))
+        add(b, TxnType.INCOME, 2_000)
+        val item = withTimeout(5_000) { vm.state.first { s -> s.pending.size == 2 } }.pending.single { it.txn.id == again }
+        assertEquals(first, item.duplicateOf?.id)
+        assertNull(item.transfer)
+        assertEquals(0, vm.state.value.olderCount)
+    }
+
+    @Test fun allUnmatchedMessagesCanBeDismissedAtOnce() = runBlocking<Unit> {
+        graph.addAccount("Bank", "BOC", "345")
+        val texts = listOf("one", "two", "three").mapIndexed { i, t -> com.balanz.core.sms.IncomingSms("BOC", "Something new $t Rs 10.00 debited", 1_000L * (i + 1), 1_000L * (i + 1)) }
+        texts.forEach { graph.pipeline.process(it) }
+        withTimeout(5_000) { vm.state.first { it.unmatched.size == 3 } }
+        vm.dismissAllUnmatched()
+        withTimeout(5_000) { vm.state.first { it.unmatched.isEmpty() } }
+        assertTrue(texts.all { graph.pipeline.process(it) is com.balanz.core.sms.ProcessResult.Duplicate })
     }
 }

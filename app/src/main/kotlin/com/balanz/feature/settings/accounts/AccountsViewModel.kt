@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.common.formatMoney
 import com.balanz.core.data.AccountRepo
-import com.balanz.core.data.Clock
 import com.balanz.core.model.Account
 import com.balanz.core.sms.NewBankReader
 import com.balanz.core.sms.PackOffer
@@ -13,11 +12,13 @@ import com.balanz.core.sms.PackOffers
 import com.balanz.core.sms.SmsInbox
 import com.balanz.core.ui.AccountDraft
 import com.balanz.core.ui.SenderScan
+import com.balanz.core.ui.scanSenders
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,6 +38,7 @@ data class AccountEditState(
     val scan: SenderScan = SenderScan.Idle,
     val packOffer: PackOffer? = null,
     val learnSender: String? = null,
+    val saving: Boolean = false,
     val done: Boolean = false,
 )
 
@@ -47,7 +49,6 @@ class AccountEditViewModel @Inject constructor(
     private val packs: PackOffers,
     private val inbox: SmsInbox,
     private val reader: NewBankReader,
-    private val clock: Clock,
 ) : ViewModel() {
 
     private val accountId: Long? = savedState.get<Long>(ACCOUNT_ID_ARG)?.takeIf { it > 0 }
@@ -60,6 +61,10 @@ class AccountEditViewModel @Inject constructor(
         if (accountId == null && sender.isNotBlank()) {
             _state.update { it.copy(draft = it.draft.copy(name = sender, sender = sender, suffix = savedState.get<String>(SUFFIX_ARG).orEmpty())) }
         }
+        viewModelScope.launch {
+            val others = accounts.observeActive().first().filter { it.id != accountId }
+            _state.update { it.copy(draft = it.draft.copy(others = others)) }
+        }
         if (accountId != null) {
             viewModelScope.launch {
                 val a = accounts.get(accountId) ?: return@launch
@@ -67,6 +72,8 @@ class AccountEditViewModel @Inject constructor(
                     it.copy(
                         original = a,
                         draft = AccountDraft(
+                            others = it.draft.others,
+                            isCredit = a.isCredit,
                             name = a.name,
                             iconKey = a.iconKey ?: "bank",
                             sender = a.sender.orEmpty(),
@@ -84,11 +91,7 @@ class AccountEditViewModel @Inject constructor(
     fun scanSenders() {
         _state.update { it.copy(scan = SenderScan.Loading) }
         viewModelScope.launch {
-            val scan = try {
-                SenderScan.Found(inbox.senderCounts())
-            } catch (_: SecurityException) {
-                SenderScan.NoPermission
-            }
+            val scan = inbox.scanSenders()
             _state.update { it.copy(scan = scan) }
         }
     }
@@ -102,10 +105,12 @@ class AccountEditViewModel @Inject constructor(
 
     fun save() {
         val s = _state.value
+        if (s.saving) return
         if (!s.draft.isValid) {
             _state.update { it.copy(showErrors = true) }
             return
         }
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val d = s.draft
             val original = s.original
@@ -113,14 +118,14 @@ class AccountEditViewModel @Inject constructor(
                 accounts.add(
                     Account(
                         name = d.name.trim(), iconKey = d.iconKey, sender = d.sender, accountSuffix = d.suffix,
-                        balanceCents = d.balanceCents, balanceUpdatedAt = null,
+                        balanceCents = d.balanceCents, balanceUpdatedAt = null, isCredit = d.isCredit,
                     ),
                 )
             } else {
                 // a typed balance replaces the known one and counts as current from now
                 val balanceChanged = d.balanceCents != original.balanceCents
-                accounts.updateDetails(original.id, d.name.trim(), d.iconKey, d.sender.trim().ifEmpty { null }, d.suffix.ifEmpty { null })
-                if (balanceChanged) accounts.updateBalance(original.id, d.balanceCents, d.balanceCents?.let { clock.now() })
+                accounts.updateDetails(original.id, d.name.trim(), d.iconKey, d.sender.trim().ifEmpty { null }, d.suffix.ifEmpty { null }, d.isCredit)
+                if (balanceChanged) d.balanceCents?.let { accounts.countBalance(original.id, it) } ?: accounts.updateBalance(original.id, null, null)
             }
             val offer = packs.accountSaved(d.sender)
             // a new sender gets its messages sorted into draft rules right after saving
@@ -150,6 +155,8 @@ class AccountEditViewModel @Inject constructor(
         val id = accountId ?: return
         viewModelScope.launch {
             accounts.setArchived(id, archived)
+            // the bank kept sending while it was away
+            _state.value.original?.takeIf { !archived }?.let { a -> a.sender?.let { reader.read(it, a.balanceUpdatedAt) } }
             _state.update { it.copy(done = true) }
         }
     }

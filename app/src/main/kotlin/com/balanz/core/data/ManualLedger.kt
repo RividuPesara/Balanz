@@ -13,10 +13,18 @@ class ManualLedger @Inject constructor(
     private val tx: DbTransaction,
     private val clock: Clock,
 ) {
-    suspend fun save(txn: Transaction): Long = tx {
-        val old = if (txn.id == 0L) null else transactions.get(txn.id)
+    suspend fun save(edited: Transaction): Long = tx {
+        val old = if (edited.id == 0L) null else transactions.get(edited.id)
+        // the sms can arrive while a hand entry is open, and what it said only holds for its own account
+        val reported = old?.takeIf { it.accountId == edited.accountId }
+        val row = if (edited.source == TxnSource.MANUAL) edited.copy(rawSms = reported?.rawSms, balanceAfterCents = reported?.balanceAfterCents) else edited
+        // saving a possible repeat as handled says it is a payment of its own
+        val handled = old != null && row.status == TxnStatus.CONFIRMED
+        if (handled) transactions.clearDuplicate(row.id)
+        val txn = if (handled) row.copy(possibleDuplicateOf = null) else row
         listOfNotNull(old?.accountId, txn.accountId).distinct().forEach { startBalance(it) }
         old?.let { adjust(it, -1) }
+        if (old != null && old.occurredAt != txn.occurredAt) transactions.rememberSentAt(old)
         val id = if (txn.id == 0L) transactions.insert(txn) else txn.id.also { transactions.update(txn) }
         adjust(txn, 1)
         old?.takeIf { it.needsAmount }?.let { explainGap(txn) }
@@ -41,8 +49,14 @@ class ManualLedger @Inject constructor(
 
     suspend fun delete(id: Long) = tx {
         val old = transactions.get(id) ?: return@tx
-        transactions.linkedWith(old)?.takeIf { it.source == TxnSource.MANUAL }?.let { remove(it) }
-        remove(old)
+        val partner = transactions.linkedWith(old)
+        when {
+            partner == null -> Unit
+            partner.source == TxnSource.MANUAL -> remove(partner)
+            // the bank did report the other side, so the user is asked again what it was
+            else -> transactions.unlinkTransfer(id)
+        }
+        remove(transactions.get(id) ?: return@tx)
     }
 
     private suspend fun remove(txn: Transaction) {
@@ -85,11 +99,14 @@ class ManualLedger @Inject constructor(
         val account = accounts.get(accountId) ?: return
         if (account.sender != null) {
             // a hand entry dated before the bank's last balance explains part of the gap that balance revealed
+            // one the bank reported too has its sms for that
             val known = account.balanceUpdatedAt
-            if (txn.source == TxnSource.MANUAL && known != null && txn.occurredAt <= known) transactions.absorbIntoGap(accountId, txn.occurredAt, sign * txn.signedCents, reopenUntil = known.takeIf { sign < 0 })
+            if (txn.source == TxnSource.MANUAL && txn.rawSms == null && known != null && txn.occurredAt <= known) transactions.absorbIntoGap(accountId, txn.occurredAt, sign * txn.signedCents, reopenUntil = known.takeIf { sign < 0 })
             return
         }
         val balance = account.balanceCents ?: return
+        // the money was counted after this, so the count already has it
+        if (account.countedAt != null && txn.occurredAt <= account.countedAt) return
         val delta = if (txn.type.isOutflow) -txn.amountCents else txn.amountCents
         accounts.updateBalance(accountId, balance + sign * delta, clock.now())
     }

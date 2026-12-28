@@ -1,7 +1,7 @@
 package com.balanz.core.rules
 
 import com.balanz.core.common.normalize
-import com.balanz.core.common.toCents
+import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.model.Direction
 import com.balanz.core.model.SmsRule
 
@@ -76,10 +76,14 @@ class RuleEngine(rules: List<SmsRule>, blockKeywords: List<String>, ignoredSende
             fun group(name: String): String? =
                 e.compiled.tokens.indexOf(name).takeIf { it >= 0 }?.let { m.groupValues[it + 1] }
 
+            // a broken or endless number is no payment this rule can read, the message is kept to teach instead of lost
+            val amount = group("amount")
+            if (amount != null && amount.toCentsOrNull() == null) continue
+
             return RuleResult.Matched(
                 rule = e.rule,
-                amountCents = group("amount")?.toCents(),
-                balanceCents = group("balance")?.toCents(),
+                amountCents = amount?.toCentsOrNull(),
+                balanceCents = group("balance")?.toCentsOrNull(),
                 // only the visible digits can be compared with the account suffix
                 accountDigits = group("account")?.filter(Char::isDigit),
                 merchant = e.compiled.tokens.indexOf("merchant").takeIf { it >= 0 }?.let { m.groups[it + 1] }?.let { ShopName.tidy(wholeName(text, it)) },

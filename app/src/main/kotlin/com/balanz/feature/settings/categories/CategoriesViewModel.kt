@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.balanz.core.common.formatMoney
 import com.balanz.core.common.toCents
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.FilingRules
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -56,7 +58,7 @@ data class CategoryDraft(
     }
 }
 
-data class DeleteRequest(val category: Category, val used: Int, val targets: List<Category>)
+data class DeleteRequest(val category: Category, val used: Int, val targets: List<Category>, val rules: FilingRules = FilingRules())
 
 data class CategoriesState(
     val kind: CategoryKind = CategoryKind.EXPENSE,
@@ -64,7 +66,18 @@ data class CategoriesState(
     val archived: List<Category> = emptyList(),
     val editing: CategoryDraft? = null,
     val deleting: DeleteRequest? = null,
-)
+    val onlyOne: Category? = null,
+) {
+    // two of the same name look alike everywhere, one that already was that way can still be edited
+    val nameTaken: String? get() {
+        val d = editing ?: return null
+        val name = d.name.trim()
+        val all = active + archived
+        if (all.firstOrNull { it.id == d.id }?.name == name) return null
+        val same = all.firstOrNull { it.id != d.id && it.name.equals(name, ignoreCase = true) } ?: return null
+        return if (same.isArchived) "${same.name} is in the archive, restore it instead" else "You already have a category called ${same.name}"
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -93,7 +106,9 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
 
     fun saveDraft() {
         val d = ui.value.editing ?: return
-        if (!d.isValid) return
+        if (!d.isValid || state.value.copy(editing = d).nameTaken != null) return
+        // closed before saving so a second tap has nothing left to save
+        dismissEdit()
         viewModelScope.launch {
             val category = Category(
                 id = d.id, name = d.name.trim(), kind = d.kind, iconKey = d.iconKey, colorHex = d.colorHex,
@@ -103,13 +118,17 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
                 isFixed = d.isFixed && d.kind == CategoryKind.EXPENSE,
             )
             if (d.id == 0L) repo.add(category) else repo.update(category)
-            ui.update { it.copy(editing = null) }
         }
     }
 
     fun setArchived(archived: Boolean) {
         val d = ui.value.editing ?: return
         viewModelScope.launch {
+            val category = repo.get(d.id) ?: return@launch
+            if (archived && others(category).isEmpty()) {
+                ui.update { it.copy(editing = null, onlyOne = category) }
+                return@launch
+            }
             repo.setArchived(d.id, archived)
             ui.update { it.copy(editing = null) }
         }
@@ -117,26 +136,40 @@ class CategoriesViewModel @Inject constructor(private val repo: CategoryRepo) : 
 
     fun requestDelete() {
         val d = ui.value.editing ?: return
-        viewModelScope.launch {
-            val category = repo.get(d.id) ?: return@launch
-            val used = repo.transactionCount(d.id)
-            if (used == 0) {
-                repo.delete(d.id, moveTransactionsTo = null)
-                ui.update { it.copy(editing = null) }
-            } else {
-                val targets = state.value.active.filter { it.id != d.id }
-                ui.update { it.copy(editing = null, deleting = DeleteRequest(category, used, targets)) }
-            }
-        }
+        viewModelScope.launch { repo.get(d.id)?.let { ask(it) } }
     }
 
-    fun confirmDelete(moveTo: Long) {
+    private suspend fun others(category: Category) = repo.observeActive(category.kind).first().filter { it.id != category.id }
+
+    private suspend fun ask(category: Category) {
+        val targets = others(category)
+        // without any category of its kind a payment could never be filed
+        if (targets.isEmpty()) {
+            ui.update { it.copy(editing = null, deleting = null, onlyOne = category) }
+            return
+        }
+        val used = repo.transactionCount(category.id)
+        // rules follow payments that move, with none they would go without a word
+        val rules = if (used == 0) repo.rulesFiling(category.id) else FilingRules()
+        val nothingLost = used == 0 && rules.isEmpty && category.monthlyBudgetCents == null
+        val gone = nothingLost && repo.deleteUnused(category.id)
+        ui.update { it.copy(editing = null, deleting = if (gone) null else DeleteRequest(category, used, targets, rules)) }
+    }
+
+    fun confirmDelete(moveTo: Long?) {
         val req = ui.value.deleting ?: return
         viewModelScope.launch {
-            repo.delete(req.category.id, moveTransactionsTo = moveTo)
+            // an sms can file a payment into it while the box is open, then that one needs a new place too
+            if (moveTo == null && !repo.deleteUnused(req.category.id)) {
+                ask(req.category)
+                return@launch
+            }
+            if (moveTo != null) repo.delete(req.category.id, moveTransactionsTo = moveTo)
             ui.update { it.copy(deleting = null) }
         }
     }
 
     fun cancelDelete() = ui.update { it.copy(deleting = null) }
+
+    fun dismissOnlyOne() = ui.update { it.copy(onlyOne = null) }
 }

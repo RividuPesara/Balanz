@@ -14,11 +14,14 @@ import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
 import com.balanz.core.model.TxnType
 import com.balanz.core.notifications.AlertChannel
+import com.balanz.core.notifications.CategoryActionReceiver
 import com.balanz.core.notifications.TxnNotifier
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -47,7 +50,8 @@ class SmsAlertsTest {
 
     @After fun tearDown() = graph.close()
 
-    private fun posted(): List<Notification> = shadowOf(manager).allNotifications
+    private fun posted(): List<Notification> = shown().map { it.notification }
+    private fun shown() = manager.activeNotifications.filter { it.tag != "summary" }
     private fun Notification.text() = extras.getString(Notification.EXTRA_TEXT)
 
     private fun txn(id: Long, type: TxnType, account: Long?, amount: Long = 21648, status: TxnStatus = TxnStatus.PENDING, source: TxnSource = TxnSource.SMS) =
@@ -133,6 +137,12 @@ class SmsAlertsTest {
         assertEquals(listOf("Health", "Food", "Rent"), labels)
     }
 
+    @Test fun aPossibleRepeatIsOnlyAnsweredInTheInbox() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
+        alerts.announce(ProcessResult.Recorded(transaction = txn(7, TxnType.EXPENSE, boc).copy(possibleDuplicateOf = 3), inferred = null, transfer = null))
+        assertTrue(posted().single().actions.isNullOrEmpty())
+    }
+
     @Test fun quickPicksSkipArchivedAndDuplicates() {
         val base = com.balanz.core.model.Category(id = 1, name = "A", kind = CategoryKind.EXPENSE, iconKey = "misc", colorHex = "#000000", sortOrder = 0)
         val active = listOf(base, base.copy(id = 2, name = "B", sortOrder = 1), base.copy(id = 3, name = "C", sortOrder = 2), base.copy(id = 4, name = "D", sortOrder = 3))
@@ -156,7 +166,7 @@ class SmsAlertsTest {
         alerts.announce(ProcessResult.Recorded(out, null, null))
         alerts.announce(ProcessResult.Recorded(txn(3, TxnType.EXPENSE, boc), null, null))
         alerts.announce(ProcessResult.Recorded(inflow, null, TransferSuggestion(out, inflow)))
-        assertEquals(setOf("transfers" to 1, "expenses" to 3), manager.activeNotifications.map { it.tag to it.id }.toSet())
+        assertEquals(setOf("transfers" to 1, "expenses" to 3), shown().map { it.tag to it.id }.toSet())
     }
 
     @Test fun aHandledTransferLosesItsNotification() = runBlocking<Unit> {
@@ -169,5 +179,25 @@ class SmsAlertsTest {
         assertEquals(1, manager.activeNotifications.size)
         notifier.cancelHandled(emptySet())
         assertEquals(0, manager.activeNotifications.size)
+    }
+
+    @Test fun severalPaymentsFoldIntoOneEntryThatGoesWithTheLast() = runBlocking<Unit> {
+        val boc = graph.addAccount("BOC Main", "BOC", "345")
+        fun summary() = manager.activeNotifications.firstOrNull { it.tag == "summary" }?.notification
+        alerts.announce(ProcessResult.Recorded(txn(1, TxnType.EXPENSE, boc), null, null))
+        assertNull(summary())
+        alerts.announce(ProcessResult.Recorded(txn(2, TxnType.EXPENSE, boc), null, null))
+        assertEquals("2 payments to review", summary()!!.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(setOf(summary()!!.group), posted().map { it.group }.toSet())
+        notifier.cancelPayments(listOf(1, 2))
+        assertEquals(0, manager.activeNotifications.size)
+    }
+
+    @Test fun everyNotificationButtonIsItsOwn() {
+        val first = CategoryActionReceiver.intent(app, "expenses", 1, 33)
+        val second = CategoryActionReceiver.intent(app, "expenses", 2, 2)
+        assertNotEquals(first, second)
+        assertEquals(2L, shadowOf(second).savedIntent.getLongExtra("com.balanz.extra.TXN", -1))
+        assertEquals(1L, shadowOf(first).savedIntent.getLongExtra("com.balanz.extra.TXN", -1))
     }
 }

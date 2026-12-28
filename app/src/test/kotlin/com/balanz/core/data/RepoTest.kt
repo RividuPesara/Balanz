@@ -106,7 +106,7 @@ class RepoTest {
         assertTrue(categories.get(food) != null)
     }
 
-    @Test fun deleteUsedCategoryMovesTransactionsAndClearsRules() = runTest {
+    @Test fun deleteUsedCategoryMovesTransactionsAndRules() = runTest {
         val interest = categoryId("Interest", CategoryKind.INCOME)
         val other = categoryId("Other income", CategoryKind.INCOME)
         val txnId = txns.insert(expense(interest))
@@ -115,6 +115,17 @@ class RepoTest {
         categories.delete(interest, moveTransactionsTo = other)
 
         assertEquals(other, txns.get(txnId)!!.categoryId)
+        val rule = rules.observeAll().first().single { it.name == "Interest" }
+        assertEquals(other, rule.defaultCategoryId)
+        assertTrue(rule.autoConfirm)
+    }
+
+    @Test fun deletingAnUnusedCategoryMakesItsBankRulesAskAgain() = runTest {
+        val interest = categoryId("Interest", CategoryKind.INCOME)
+        rules.addPack(RulePacks.dialogFinance(interestCategoryId = interest))
+
+        assertTrue(categories.deleteUnused(interest))
+
         val rule = rules.observeAll().first().single { it.name == "Interest" }
         assertNull(rule.defaultCategoryId)
         assertFalse(rule.autoConfirm)

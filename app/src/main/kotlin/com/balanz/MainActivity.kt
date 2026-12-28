@@ -18,17 +18,20 @@ import com.balanz.core.designsystem.theme.BalanzTheme
 import com.balanz.core.notifications.OpenRequest
 import com.balanz.core.notifications.OpenTarget
 import com.balanz.core.notifications.TxnNotifier
+import com.balanz.core.sms.SmsCatchUp
 import com.balanz.feature.onboarding.OnboardingRoute
 import com.balanz.feature.recovery.RecoveryRoute
 import com.balanz.feature.settings.update.WhatsNewDialog
 import com.balanz.navigation.BalanzMain
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val appViewModel: AppViewModel by viewModels()
 
     private var openRequest by mutableStateOf<OpenRequest?>(null)
+    @Inject lateinit var catchUp: SmsCatchUp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +57,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // also right after sms access is allowed, that dialog only pauses the app
+    override fun onResume() {
+        super.onResume()
+        catchUp.run()
     }
 
     override fun onNewIntent(intent: Intent) {

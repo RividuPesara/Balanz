@@ -97,4 +97,9 @@ class TeachHelperTest {
         val text = "Balance Rs .50 now"
         assertEquals(listOf(".50"), TeachHelper.suggest(text).map { text.substring(it) })
     }
+
+    @Test fun aDateIsNotTakenForMoney() {
+        val text = "Paid Rs 450.00 on 31.07.26 at 10.45.12 bal Rs 1,200.50."
+        assertEquals(listOf("450.00", "1,200.50"), TeachHelper.suggest(text).map { text.substring(it) })
+    }
 }

@@ -18,8 +18,11 @@ import androidx.compose.ui.unit.dp
 import com.balanz.core.common.toCents
 import com.balanz.core.designsystem.component.BalanzTextField
 import com.balanz.core.designsystem.component.IconBadge
+import com.balanz.core.designsystem.component.ToggleRow
+import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.model.Account
 
 @Immutable
 data class AccountDraft(
@@ -28,11 +31,22 @@ data class AccountDraft(
     val sender: String = "",
     val suffix: String = "",
     val balance: String = "",
+    val isCredit: Boolean = false,
+    // the other accounts in use, two that nobody can tell apart would mix up their payments
+    val others: List<Account> = emptyList(),
 ) {
-    val nameError: String? get() = if (name.isBlank()) "Give the account a name" else null
-
+    val nameError: String?
+        get() = when {
+            name.isBlank() -> "Give the account a name"
+            others.any { it.name.equals(name.trim(), ignoreCase = true) } -> "You already have an account called ${name.trim()}"
+            else -> null
+        }
     val suffixError: String?
-        get() = if (suffix.isNotEmpty() && (suffix.length !in 3..4 || !suffix.all(Char::isDigit))) "Use the last 3 or 4 digits" else null
+        get() {
+            if (suffix.isNotEmpty() && (suffix.length !in 3..4 || !suffix.all(Char::isDigit))) return "Use the last 3 or 4 digits"
+            val same = others.firstOrNull { sender.isNotBlank() && it.sender.equals(sender.trim(), ignoreCase = true) && it.accountSuffix.orEmpty() == suffix } ?: return null
+            return if (suffix.isEmpty()) "${same.name} reads ${sender.trim()} too. Add the last digits of this account" else "${same.name} already has this number"
+        }
 
     val balanceCents: Long? get() = balance.trim().takeIf { it.isNotEmpty() }?.let { runCatching { it.toCents() }.getOrNull() }
 
@@ -91,7 +105,7 @@ fun AccountForm(
         )
         if (showBalance) {
             BalanzTextField(
-                draft.balance, { onChange(draft.copy(balance = it)) }, "Current balance",
+                draft.balance, { onChange(draft.copy(balance = it)) }, if (draft.isCredit) "Credit left" else "Current balance",
                 placeholder = "Optional",
                 prefix = "LKR ",
                 keyboardType = KeyboardType.Decimal,
@@ -99,6 +113,13 @@ fun AccountForm(
                 supporting = draft.balanceError ?: "The next SMS with a balance fills this in anyway",
             )
         }
+        ToggleRow(
+            "Credit card",
+            draft.isCredit,
+            { onChange(draft.copy(isCredit = it)) },
+            subtitle = "Its balance is credit you can still use, so it stays out of your total",
+            modifier = Modifier.bleed(12.dp),
+        )
         Text(
             "Balanz records payments from the senders you add here. A message that looks like it's from another bank is kept in the inbox so you can add that bank too.",
             style = MaterialTheme.typography.bodySmall,

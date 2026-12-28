@@ -93,6 +93,7 @@ fun ListRow(
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    subtitleLines: Int = 2,
 ) {
     Row(
         modifier
@@ -110,7 +111,7 @@ fun ListRow(
             Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = Balanz.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Balanz.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Balanz.colors.muted, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
             }
         }
         if (trailing != null) {

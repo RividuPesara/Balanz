@@ -111,6 +111,40 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate6To7_keepsTransactions() {
+        helper.createDatabase(TEST_DB, 6).use { db ->
+            db.execSQL("INSERT INTO transactions (id, accountId, type, amountCents, status, source, occurredAt, smsHash, possibleDuplicateOf) VALUES (1, 2, 'EXPENSE', 25000, 'PENDING', 'SMS', 9000, 'h', 5)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 7, true).use { db ->
+            db.query("SELECT accountId, amountCents, occurredAt, smsHash, possibleDuplicateOf FROM transactions WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(listOf("2", "25000", "9000", "h", "5"), (0..4).map { c.getString(it) })
+            }
+        }
+    }
+
+    @Test
+    fun migrate7To8_startsTheBudgetHistoryFromTheBudgetsThatAreSet() {
+        helper.createDatabase(TEST_DB, 7).use { db ->
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, budgetSetAt) VALUES (1, 'Rent', 'EXPENSE', 'rent', '#000000', 4000000, 0, 0, 900)")
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, budgetSetAt) VALUES (2, 'Food', 'EXPENSE', 'food', '#000000', 2500000, 1, 0, NULL)")
+            db.execSQL("INSERT INTO categories (id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived) VALUES (3, 'Misc', 'EXPENSE', 'misc', '#000000', NULL, 2, 0)")
+            db.execSQL("INSERT INTO accounts (id, name, sender, balanceCents, balanceUpdatedAt, isArchived) VALUES (1, 'Bank', 'BANK', 5000, 10, 0)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 8, true).use { db ->
+            db.query("SELECT categoryId, cents, setAt FROM budget_changes ORDER BY categoryId").use { c ->
+                val rows = generateSequence { if (c.moveToNext()) (0..2).map(c::getLong) else null }.toList()
+                assertEquals(listOf(listOf(1L, 4000000L, 900L), listOf(2L, 2500000L, 0L)), rows)
+            }
+            db.query("SELECT balanceCents, isCredit, countedAt FROM accounts WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(5000L to 0, c.getLong(0) to c.getInt(1))
+                assertTrue(c.isNull(2))
+            }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

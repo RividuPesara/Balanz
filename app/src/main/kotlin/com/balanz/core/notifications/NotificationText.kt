@@ -38,6 +38,13 @@ object NotificationText {
         else "${formatLkr(amountCents)} arrived. Tap to pick the account and category",
     )
 
+    fun refund(amountCents: Long, accountName: String?, shop: String? = null) = Alert(
+        AlertChannel.INCOME,
+        "Money back",
+        formatLkr(amountCents) + (if (shop != null) " from $shop" else "") +
+            (if (accountName != null) " came back to $accountName. Tap to pick what it was for" else " came back. Tap to pick the account and category"),
+    )
+
     fun inferredIn(amountCents: Long, accountName: String) = Alert(
         AlertChannel.UNKNOWN,
         "Money arrived without an SMS",

@@ -119,7 +119,8 @@ class SenderAnalysisViewModel @Inject constructor(
 
     fun create() {
         val chosen = _state.value.chosen
-        if (chosen.isEmpty()) return
+        // a second tap would add every rule again
+        if (chosen.isEmpty() || _state.value.saving || _state.value.result != null) return
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             // after every existing rule so packs and hand made rules keep winning

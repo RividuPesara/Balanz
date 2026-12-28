@@ -107,4 +107,15 @@ class DatabaseTest {
         db.transactionDao().setCategory(id, 3, TxnStatus.CONFIRMED)
         assertEquals(0, db.transactionDao().observeCount(TxnStatus.PENDING).first())
     }
+
+    @Test fun clearingOlderPaymentsLeavesArchivedAccountsAlone() = runTest {
+        fun account(archived: Boolean) = AccountEntity(name = "a", iconKey = null, sender = "S", accountSuffix = null, balanceCents = null, balanceUpdatedAt = null, isArchived = archived)
+        val open = db.accountDao().insert(account(false))
+        val away = db.accountDao().insert(account(true))
+        val a = db.transactionDao().insert(txn("a", open))
+        val b = db.transactionDao().insert(txn("b", away))
+        db.transactionDao().confirmPendingBefore(100)
+        assertEquals(TxnStatus.CONFIRMED, db.transactionDao().getById(a)!!.status)
+        assertEquals(TxnStatus.PENDING, db.transactionDao().getById(b)!!.status)
+    }
 }

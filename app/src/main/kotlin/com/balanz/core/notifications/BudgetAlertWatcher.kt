@@ -45,10 +45,10 @@ class BudgetAlertWatcher @Inject constructor(
                     CycleCalculator(day, zone).let { calc -> calc.cycles(clock::now).map { c -> Window(c, calc.previous(c), rollover, excluded) } }
                 }
             cycle.flatMapLatest { (c, before, rollover, excluded) ->
-                combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { all, cats ->
-                    val txns = BudgetCalculator.counted(all, excluded)
+                combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll(), transactions.observeLikely()) { all, cats, transfers ->
+                    val txns = BudgetCalculator.counted(all, excluded, transfers)
                     val start = c.startMillis(zone)
-                    c to BudgetCalculator.summarise(cats, txns.filter { it.occurredAt >= start }, txns.filter { it.occurredAt < start }.takeIf { rollover }, start)
+                    c to BudgetCalculator.summarise(cats, txns.filter { it.occurredAt >= start }, txns.filter { it.occurredAt < start }.takeIf { rollover }, start, before.settledMillis(zone))
                 }
             }.collect { (c, summary) ->
                 val plan = BudgetAlertPlanner.plan(c.start, summary, settings.budgetAlertsSent())

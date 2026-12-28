@@ -33,8 +33,11 @@ class AccountRepo @Inject constructor(
     }
 
     // leaves the balance alone because a bank sms may have moved it while the form was open
-    suspend fun updateDetails(id: Long, name: String, iconKey: String?, sender: String?, suffix: String?) =
-        dao.updateDetails(id, name, iconKey, sender, suffix)
+    suspend fun updateDetails(id: Long, name: String, iconKey: String?, sender: String?, suffix: String?, isCredit: Boolean = false) =
+        dao.updateDetails(id, name, iconKey, sender, suffix, isCredit)
+
+    // the user counted the money, so older hand entries no longer change it
+    suspend fun countBalance(id: Long, cents: Long) = dao.countBalance(id, cents, clock.now())
 
     suspend fun setArchived(id: Long, archived: Boolean) = dao.setArchived(id, archived)
 

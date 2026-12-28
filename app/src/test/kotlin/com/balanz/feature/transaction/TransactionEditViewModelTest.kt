@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.ManualLedger
+import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -60,6 +61,16 @@ class TransactionEditViewModelTest {
 
     private suspend fun TransactionEditViewModel.finished() = withTimeout(5_000) { state.first { it.done } }
 
+    @Test fun aPaymentShowsItsArchivedCategory() = runBlocking<Unit> {
+        val food = categories.findActive("Food", CategoryKind.EXPENSE)!!
+        val id = graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 500_00, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1))
+        categories.setArchived(food.id, true)
+        val s = vm(TransactionEditViewModel.TXN_ID_ARG to id).ready()
+        assertEquals(food.id, s.draft.categoryId)
+        assertTrue(s.categories.any { it.id == food.id })
+        assertTrue(vm().ready().categories.none { it.id == food.id })
+    }
+
     @Test fun newEntryIsManualAndConfirmed() = runBlocking<Unit> {
         val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
         val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
@@ -77,6 +88,18 @@ class TransactionEditViewModelTest {
         assertEquals(250_50L, t.amountCents)
         assertEquals(food.id, t.categoryId)
         assertEquals(749_50L, graph.accounts.get(cash)!!.balanceCents)
+    }
+
+    @Test fun tappingSaveTwiceAddsOnePayment() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
+        val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
+        v.ready()
+        v.onAmount("100")
+        v.save()
+        v.save()
+        v.finished()
+        assertEquals(1, graph.transactions.all().size)
+        assertEquals(900_00L, graph.accounts.get(cash)!!.balanceCents)
     }
 
     @Test fun transferBetweenTwoAccountsRecordsBothSides() = runBlocking<Unit> {
@@ -253,6 +276,8 @@ class TransactionEditViewModelTest {
         val v = vm(TransactionEditViewModel.TXN_ID_ARG to gap)
         assertTrue(v.ready().canSplit)
 
+        v.askSplit()
+        v.split(5_000_00)
         v.split(5_000_00)
         val s = withTimeout(5_000) { v.state.first { it.original?.amountCents == 10_000_00L } }
         assertEquals("10,000.00", s.draft.amount)
@@ -334,5 +359,52 @@ class TransactionEditViewModelTest {
         withTimeout(5_000) { while (saved.get<Bundle>("draft")?.getLongArray("tags")?.contains(9) != true) delay(5) }
         val restored = SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null)
         assertEquals(typed, vm(restored).ready().draft)
+    }
+
+    @Test fun savingAPossibleRepeatAsksFirst() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", "BANK")
+        fun paid(of: Long? = null) = Transaction(accountId = bank, type = TxnType.EXPENSE, amountCents = 700_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = 1_000, possibleDuplicateOf = of)
+        val first = graph.transactions.insert(paid())
+        val again = graph.transactions.insert(paid(first))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to again)
+        assertEquals(first, v.ready().repeatOf?.id)
+        v.onCategory(v.state.value.expense.first().id)
+        v.save()
+        assertTrue(v.state.value.askRepeat)
+        assertTrue(graph.transactions.get(again)!!.isUnansweredRepeat)
+        v.keepBoth()
+        v.finished()
+        assertNull(graph.transactions.get(again)!!.possibleDuplicateOf)
+    }
+
+    @Test fun aTypedTagIsSavedWithoutTheButton() = runBlocking<Unit> {
+        val cash = graph.addAccount("Cash", sender = null, balance = 1_000_00)
+        val v = vm(TransactionEditViewModel.ACCOUNT_ID_ARG to cash)
+        v.ready()
+        v.onAmount("10")
+        v.onCategory(v.state.value.expense.first().id)
+        v.onNewTag(" Trip ")
+        v.save()
+        v.finished()
+        assertEquals(listOf("Trip"), graph.tags.observeAll().first().map { it.name })
+    }
+
+    @Test fun aDateAfterTodayIsNotTaken() = runBlocking<Unit> {
+        val v = vm()
+        v.ready()
+        v.onDate(LocalDate.of(2026, 4, 1))
+        assertEquals(LocalDate.of(2026, 3, 10), v.state.value.draft.date)
+    }
+
+    @Test fun anAmountThatShrankWhileOpenStaysSmaller() = runBlocking<Unit> {
+        val bank = graph.addAccount("Bank", "BANK")
+        val gap = graph.transactions.insert(Transaction(accountId = bank, type = TxnType.UNKNOWN_OUT, amountCents = 900_00, status = TxnStatus.PENDING, source = TxnSource.INFERRED, occurredAt = 9_000, windowStart = 1_000))
+        val v = vm(TransactionEditViewModel.TXN_ID_ARG to gap)
+        v.ready()
+        v.onCategory(v.state.value.expense.first().id)
+        graph.transactions.absorbIntoGap(bank, 5_000, -200_00)
+        v.save()
+        v.finished()
+        assertEquals(700_00L, graph.transactions.get(gap)!!.amountCents)
     }
 }

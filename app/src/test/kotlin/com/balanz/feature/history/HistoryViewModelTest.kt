@@ -142,4 +142,24 @@ class HistoryViewModelTest {
         val linked = withTimeout(5_000) { vm.state.first { it.likely.isEmpty() && it.days.isNotEmpty() } }
         assertEquals(setOf(out, inflow), linked.days.flatMap { d -> d.items.map { it.id } }.toSet())
     }
+
+    @Test fun searchLooksThroughEveryMonth() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        suspend fun paid(cents: Long, shop: String?, date: LocalDate, note: String? = null) =
+            graph.transactions.insert(txn(TxnType.EXPENSE, bank).copy(amountCents = cents, merchant = shop, note = note, occurredAt = millis(date)))
+        val old = paid(1_500_75, "KEELLS 100%", LocalDate.of(2025, 6, 1))
+        val new = paid(90_00, "Cargills", LocalDate.of(2026, 3, 2), note = "keells card")
+        val cafe = paid(80_00, "Cafe", LocalDate.of(2026, 3, 3))
+        suspend fun find(text: String, vararg wanted: Long) {
+            vm.setSearch(text)
+            withTimeout(5_000) { vm.state.first { s -> s.filters.search == text && s.days.flatMap { it.items }.map { it.id }.toSet() == wanted.toSet() } }
+        }
+        find("Keells", old, new)
+        find("1500", old)
+        find("100%", old)
+        find("5%0")
+        find("", new, cafe)
+        find("k", new, cafe)
+    }
 }

@@ -55,6 +55,8 @@ data class TxnDraft(
     val goalId: Long? = null,
     val tagIds: Set<Long> = emptySet(),
     val newTag: String = "",
+    // money in that gives back something spent
+    val refund: Boolean = false,
 ) {
     val amountCents: Long? get() = amount.takeIf { amountProblem(it) == null }?.toCentsOrNull()
     val amountError: String? get() = amountProblem(amount)
@@ -72,18 +74,22 @@ data class TxnEditState(
     val tags: List<Tag> = emptyList(),
     val showErrors: Boolean = false,
     val confirmDelete: Boolean = false,
+    val saving: Boolean = false,
     val done: Boolean = false,
     val linked: Transaction? = null,
     val pick: TransferPick? = null,
     val splitting: Boolean = false,
     val askedCategory: Boolean = false,
+    val repeatOf: Transaction? = null,
+    val askRepeat: Boolean = false,
+    val today: LocalDate = LocalDate.now(),
 ) {
     val isNew: Boolean get() = original == null
     val needsCategory: Boolean get() = askedCategory && draft.categoryId == null && draft.flow != MoneyFlow.TRANSFER
     val canSplit: Boolean get() = original?.isUnexplained == true && original.amountCents > 1
     val categories: List<Category> get() = when (draft.flow) {
         MoneyFlow.OUT -> expense
-        MoneyFlow.IN -> income
+        MoneyFlow.IN -> if (draft.refund) expense else income
         MoneyFlow.TRANSFER -> emptyList()
     }
 }
@@ -91,6 +97,7 @@ data class TxnEditState(
 private fun TxnDraft.toBundle() = bundleOf(
     "amount" to amount, "flow" to flow.name, "account" to (accountId ?: NONE), "to" to (toAccountId ?: NONE), "category" to (categoryId ?: NONE),
     "date" to date.toEpochDay(), "note" to note, "goal" to (goalId ?: NONE), "tags" to tagIds.toLongArray(), "newTag" to newTag,
+    "refund" to refund,
 )
 
 private fun Bundle.toDraft(): TxnDraft {
@@ -106,6 +113,7 @@ private fun Bundle.toDraft(): TxnDraft {
         goalId = id("goal"),
         tagIds = getLongArray("tags")?.toSet().orEmpty(),
         newTag = getString("newTag").orEmpty(),
+        refund = getBoolean("refund"),
     )
 }
 
@@ -141,8 +149,10 @@ class TransactionEditViewModel @Inject constructor(
 
     private suspend fun load(id: Long?, accountId: Long?) {
         val txn = id?.let { transactions.get(it) }
-        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
-        val income = categories.observeActive(CategoryKind.INCOME).first()
+        // an archived category is still the one its old payments are filed in
+        val archived = txn?.categoryId?.let { categories.get(it) }?.takeIf { it.isArchived }
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first() + listOfNotNull(archived?.takeIf { it.kind == CategoryKind.EXPENSE })
+        val income = categories.observeActive(CategoryKind.INCOME).first() + listOfNotNull(archived?.takeIf { it.kind == CategoryKind.INCOME })
         val accountList = accounts.observeActive().first()
         val draft = txn?.let {
             TxnDraft(
@@ -158,6 +168,7 @@ class TransactionEditViewModel @Inject constructor(
                 note = it.note.orEmpty(),
                 goalId = it.goalId,
                 tagIds = tags.tagIdsFor(it.id),
+                refund = it.type == TxnType.REFUND,
             )
         } ?: TxnDraft(accountId = accountId ?: accountList.singleOrNull()?.id, date = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate())
         _state.update {
@@ -172,9 +183,15 @@ class TransactionEditViewModel @Inject constructor(
                 goals = goals.observeProgress().first().map { g -> g.goal },
                 tags = tags.observeAll().first(),
                 linked = txn?.let { t -> transactions.linkedWith(t) },
+                repeatOf = txn?.let { t -> repeatOf(t) },
+                today = today(),
             )
         }
     }
+
+    private suspend fun repeatOf(txn: Transaction): Transaction? = txn.takeIf { it.isUnansweredRepeat }?.possibleDuplicateOf?.let { transactions.get(it) }
+
+    private fun today(): LocalDate = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
 
     // the stored row changed under the draft so its link and amount are read again
     private suspend fun refresh(flow: MoneyFlow? = null) {
@@ -183,10 +200,12 @@ class TransactionEditViewModel @Inject constructor(
             s.copy(
                 original = txn,
                 linked = transactions.linkedWith(txn),
+                repeatOf = repeatOf(txn),
                 draft = s.draft.copy(
                     amount = formatMoney(txn.amountCents, alwaysShowCents = true),
                     flow = flow ?: s.draft.flow,
                     categoryId = if (flow == MoneyFlow.TRANSFER) null else s.draft.categoryId,
+                    refund = s.draft.refund && flow != MoneyFlow.TRANSFER,
                 ),
             )
         }
@@ -226,11 +245,25 @@ class TransactionEditViewModel @Inject constructor(
         }
     }
 
+    // the user knows it is a payment of its own, a save that was waiting for the answer goes on
+    fun keepBoth() {
+        val txn = _state.value.original ?: return
+        val saving = _state.value.askRepeat
+        viewModelScope.launch {
+            transactions.clearDuplicate(txn.id)
+            _state.update { it.copy(original = transactions.get(txn.id) ?: txn, repeatOf = null, askRepeat = false) }
+            if (saving) save()
+        }
+    }
+
+    fun cancelRepeat() = _state.update { it.copy(askRepeat = false) }
+
     fun askSplit() = _state.update { it.copy(splitting = true) }
 
     fun cancelSplit() = _state.update { it.copy(splitting = false) }
 
     fun split(partCents: Long) {
+        if (!_state.value.splitting) return
         val txn = _state.value.original ?: return
         if (partCents !in 1 until txn.amountCents) return
         _state.update { it.copy(splitting = false) }
@@ -245,7 +278,9 @@ class TransactionEditViewModel @Inject constructor(
     fun onAmount(text: String) = edit { it.copy(amount = text) }
 
     // a category only fits one side so switching sides drops it
-    fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null, goalId = it.goalId.takeIf { flow != MoneyFlow.IN }) }
+    fun onFlow(flow: MoneyFlow) = edit { if (it.flow == flow) it else it.copy(flow = flow, categoryId = null, goalId = it.goalId.takeIf { flow != MoneyFlow.IN }, refund = false) }
+
+    fun onRefund() = edit { it.copy(refund = !it.refund, categoryId = null) }
 
     fun onAccount(id: Long?) = edit { it.copy(accountId = id, toAccountId = it.toAccountId.takeIf { to -> to != id }) }
 
@@ -253,7 +288,8 @@ class TransactionEditViewModel @Inject constructor(
 
     fun onCategory(id: Long?) = edit { it.copy(categoryId = if (it.categoryId == id) null else id) }
 
-    fun onDate(date: LocalDate) = edit { it.copy(date = date) }
+    // money that has not moved yet would already change today's balance
+    fun onDate(date: LocalDate) = edit { it.copy(date = minOf(date, today())) }
 
     fun onNote(text: String) = edit { it.copy(note = text) }
 
@@ -279,9 +315,14 @@ class TransactionEditViewModel @Inject constructor(
 
     fun save() {
         val s = _state.value
+        if (s.saving) return
         val cents = s.draft.amountCents
         if (cents == null) {
             _state.update { it.copy(showErrors = true) }
+            return
+        }
+        if (s.original?.isUnansweredRepeat == true) {
+            _state.update { it.copy(askRepeat = true) }
             return
         }
         // without this the payment stays in the inbox and saving looks like it did nothing
@@ -289,16 +330,40 @@ class TransactionEditViewModel @Inject constructor(
             _state.update { it.copy(askedCategory = true) }
             return
         }
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            val txn = build(s, cents)
-            val to = s.draft.toAccountId
-            val picked = txn.accountId?.takeIf { s.original?.source == TxnSource.SMS && s.original.accountId == null }
+            val id = s.original?.id
+            val stored = id?.let { transactions.get(it) }
+            // an sms explained it while it was open and took it away, so there is nothing left to save
+            if (id != null && stored == null) {
+                _state.update { it.copy(done = true) }
+                return@launch
+            }
+            val picked = s.draft.accountId?.takeIf { stored?.source == TxnSource.SMS && stored.accountId == null }
             // the sms carries a bank balance that only the pipeline can apply to the account
-            if (picked != null && accounts.get(picked)?.sender != null) pipeline.assignAccount(txn.id, picked)
-            val id = if (s.isNew && s.draft.flow == MoneyFlow.TRANSFER && to != null && to != s.draft.accountId) ledger.saveTransfer(txn, to) else ledger.save(txn)
-            tags.setTags(id, s.draft.tagIds)
-            _state.update { it.copy(done = true) }
+            if (stored != null && picked != null && accounts.get(picked)?.sender != null) {
+                pipeline.assignAccount(stored.id, picked)
+                val now = transactions.get(stored.id) ?: stored
+                // only its account shows that the payment was typed in before
+                if (now.isUnansweredRepeat) {
+                    _state.update { it.copy(saving = false, original = now, repeatOf = repeatOf(now), askRepeat = true) }
+                    return@launch
+                }
+            }
+            val now = id?.let { transactions.get(it) }
+            // an amount nobody touched is the stored one, a message may have made the gap smaller meanwhile
+            val txn = build(s.copy(original = now), if (now != null && cents == s.original?.amountCents) now.amountCents else cents)
+            save(s, txn)
         }
+    }
+
+    private suspend fun save(s: TxnEditState, txn: Transaction) {
+        val to = s.draft.toAccountId
+        val id = if (s.isNew && s.draft.flow == MoneyFlow.TRANSFER && to != null && to != s.draft.accountId) ledger.saveTransfer(txn, to) else ledger.save(txn)
+        // a name typed without tapping add was meant too
+        val typed = s.draft.newTag.trim().takeIf { it.isNotEmpty() }?.let { tags.findOrCreate(it).id }
+        tags.setTags(id, s.draft.tagIds + setOfNotNull(typed))
+        _state.update { it.copy(done = true) }
     }
 
     private fun build(s: TxnEditState, cents: Long): Transaction {
@@ -333,14 +398,15 @@ class TransactionEditViewModel @Inject constructor(
             MoneyFlow.TRANSFER -> if (old != null && !wasOut) TxnType.TRANSFER_IN else TxnType.TRANSFER_OUT
             // an unexplained gap stays unexplained until a category says what it was
             MoneyFlow.OUT -> if (old?.type == TxnType.UNKNOWN_OUT && d.categoryId == null) TxnType.UNKNOWN_OUT else TxnType.EXPENSE
-            MoneyFlow.IN -> if (old?.type == TxnType.UNKNOWN_IN && d.categoryId == null) TxnType.UNKNOWN_IN else TxnType.INCOME
+            MoneyFlow.IN -> if (old?.type == TxnType.UNKNOWN_IN && d.categoryId == null) TxnType.UNKNOWN_IN else if (d.refund) TxnType.REFUND else TxnType.INCOME
         }
     }
 
     // keep the time of day so editing the date of an sms does not move it to midnight
     private fun occurredAt(date: LocalDate, old: Transaction?): Long {
-        val time = Instant.ofEpochMilli(old?.occurredAt ?: clock.now()).atZone(zone).toLocalTime()
-        return date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        val then = Instant.ofEpochMilli(old?.occurredAt ?: clock.now()).atZone(zone)
+        if (old != null && then.toLocalDate() == date) return old.occurredAt
+        return minOf(date.atTime(then.toLocalTime()).atZone(zone).toInstant().toEpochMilli(), clock.now())
     }
 
     fun askDelete() = _state.update { it.copy(confirmDelete = true) }

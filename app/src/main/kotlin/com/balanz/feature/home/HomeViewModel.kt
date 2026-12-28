@@ -12,13 +12,13 @@ import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
-import com.balanz.core.domain.TransferMatcher
+import com.balanz.core.domain.StartingBalance
 import com.balanz.core.domain.SpendPace
+import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
-import com.balanz.core.model.TxnType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,7 +58,8 @@ data class HomeState(
     val recent: List<Transaction> = emptyList(),
     val categories: Map<Long, Category> = emptyMap(),
 ) {
-    val counted: List<Account> get() = accounts.filter { it.id !in excluded }
+    // credit left on a card is the bank's money
+    val counted: List<Account> get() = accounts.filter { it.id !in excluded && !it.isCredit }
     val totalBalanceCents: Long get() = counted.sumOf { it.balanceCents ?: 0 }
     val hasBalances: Boolean get() = counted.any { it.balanceCents != null }
     val moneyInCents: Long get() = inCents + startingCents
@@ -96,10 +97,11 @@ private data class HomeSettings(
     val startingOverride: Long?,
 )
 
-// an account left out here is left out of every figure on home, cash added by hand always counts
+// an account left out here is left out of the balance and the money in and out, cash added by hand always counts
+// what is left to spend follows the accounts picked for the budget instead, so it says the same as the budget page
 private fun Transaction.counts(excluded: Set<Long>) = accountId == null || accountId !in excluded
 
-private data class Window(val cycle: Cycle, val previous: Cycle, val txns: List<Transaction>)
+private data class Window(val cycle: Cycle, val previous: Cycle, val txns: List<Transaction>, val transfers: List<TransferSuggestion>, val moved: Map<Long, Long>)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -116,7 +118,9 @@ class HomeViewModel @Inject constructor(
     private val window = settings.settings.map { it.cycleStartDay }.distinctUntilChanged()
         .flatMapLatest { day -> CycleCalculator(day, zone).let { calc -> calc.cycles(clock::now).map { it to calc.previous(it) } } }
         .flatMapLatest { (c, prev) ->
-            transactions.observeBetween(prev.startMillis(zone), c.endMillis(zone)).map { Window(c, prev, it) }
+            combine(transactions.observeBetween(prev.startMillis(zone), c.endMillis(zone)), transactions.observeLikely(), transactions.observeMovedSince(c.startMillis(zone))) { txns, transfers, moved ->
+                Window(c, prev, txns, transfers, moved)
+            }
         }
 
     private val recent = combine(transactions.observeRecent(RECENT * 10), categories.observeAll()) { txns, cats ->
@@ -138,7 +142,9 @@ class HomeViewModel @Inject constructor(
     ) { home, expenseCategories, w, pending, (latest, categoryById) ->
         val (accountList, excluded, rollover, budgetExcluded) = home
         val c = w.cycle
-        val shown = MoneyTotals.countable(w.txns).filter { it.counts(excluded) }
+        val countable = MoneyTotals.countable(w.txns, w.transfers)
+        val shown = countable.filter { it.counts(excluded) }
+        val (budgetBefore, budgetNow) = countable.filter { it.counts(budgetExcluded) }.partition { it.occurredAt < c.startMillis(zone) }
         val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
         val now = shown.filter { it.occurredAt >= c.startMillis(zone) }
         val before = shown.filter { it.occurredAt < c.startMillis(zone) }
@@ -154,7 +160,7 @@ class HomeViewModel @Inject constructor(
             daysLeft = ChronoUnit.DAYS.between(today, c.endExclusive).toInt(),
             inCents = totals.inCents,
             startingCents = if (home.earliest == null || home.earliest >= c.startMillis(zone)) {
-                home.startingOverride ?: startingBalance(accountList.filter { it.id !in excluded }, w.txns, c.startMillis(zone))
+                home.startingOverride ?: StartingBalance.of(accountList.filter { it.id !in excluded }, w.moved)
             } else {
                 0
             },
@@ -163,19 +169,20 @@ class HomeViewModel @Inject constructor(
             unexplainedInCents = totals.unexplainedInCents,
             unexplainedOutCents = totals.unexplainedOutCents,
             reviewCount = totals.reviewCount,
-            unfiledCents = now.filter { it.type == TxnType.EXPENSE && it.categoryId == null && it.counts(budgetExcluded) }.sumOf { it.amountCents },
-            likelyTransfers = TransferMatcher.likely(w.txns).count { it.outflow.occurredAt >= c.startMillis(zone) && (it.outflow.counts(excluded) || it.inflow.counts(excluded)) },
+            unfiledCents = budgetNow.filter { it.isSpending && it.categoryId == null }.sumOf { it.spentCents },
+            likelyTransfers = w.transfers.count { it.outflow.occurredAt >= c.startMillis(zone) && it.outflow.occurredAt < c.endMillis(zone) && (it.outflow.counts(excluded) || it.inflow.counts(excluded)) },
             cumulative = cumulative(c, now).take(todayIndex + 1),
             previousCumulative = if (w.previous.isWhole(home.earliest, zone)) cumulative(w.previous, before) else emptyList(),
             // the same rows as left to spend so the chart and the bar never disagree
-            budgetedCumulative = cumulative(c, shown.filter { it.categoryId in budgetedIds && it.counts(budgetExcluded) }).take(todayIndex + 1),
+            budgetedCumulative = cumulative(c, budgetNow.filter { it.categoryId in budgetedIds }).take(todayIndex + 1),
             cycleDays = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt(),
             // left to spend matches the budget tab
             budget = BudgetCalculator.summarise(
                 expenseCategories,
-                shown.filter { it.occurredAt >= c.startMillis(zone) && it.counts(budgetExcluded) },
-                shown.filter { it.occurredAt < c.startMillis(zone) && it.counts(budgetExcluded) }.takeIf { rollover },
+                budgetNow,
+                budgetBefore.takeIf { rollover },
                 c.startMillis(zone),
+                w.previous.settledMillis(zone),
             ),
             pendingCount = pending,
             recent = latest.filter { it.counts(excluded) }.take(RECENT),
@@ -195,24 +202,15 @@ class HomeViewModel @Inject constructor(
     private fun cumulative(c: Cycle, txns: List<Transaction>): List<Float> {
         val days = ChronoUnit.DAYS.between(c.start, c.endExclusive).toInt()
         val totals = FloatArray(days)
-        txns.filter { it.type == TxnType.EXPENSE }.forEach { t ->
+        txns.filter { it.isSpending }.forEach { t ->
             val day = ChronoUnit.DAYS.between(c.start, Instant.ofEpochMilli(t.occurredAt).atZone(zone).toLocalDate()).toInt()
-            if (day in 0 until days) totals[day] += t.amountCents.toFloat()
+            if (day in 0 until days) totals[day] += t.spentCents.toFloat()
         }
         for (i in 1 until days) totals[i] += totals[i - 1]
-        return totals.toList()
+        return totals.map { it.coerceAtLeast(0f) }
     }
 
     companion object {
         private const val RECENT = 5
-
-        // the balance each account had when the cycle began, undoing what the bank has already counted since
-        fun startingBalance(accounts: List<Account>, txns: List<Transaction>, cycleStart: Long): Long = accounts.sumOf { a ->
-            val balance = a.balanceCents ?: return@sumOf 0L
-            val until = a.balanceUpdatedAt ?: Long.MAX_VALUE
-            val moved = txns.filter { it.accountId == a.id && it.occurredAt in cycleStart..until }
-                .sumOf { if (it.type.isOutflow) -it.amountCents else it.amountCents }
-            (balance - moved).coerceAtLeast(0)
-        }
     }
 }

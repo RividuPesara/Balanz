@@ -5,7 +5,8 @@ object TeachHelper {
 
     val TOKENS = setOf("amount", "balance", "account", "merchant", "*")
 
-    private val money = Regex("""\d[\d,]*\.\d{2}|(?<!\S)\.\d{2}(?!\d)""")
+    // 31.07.26 is a date, its first half only looks like an amount
+    private val money = Regex("""(?<!\d)(?<!\d[./:-])\d[\d,]*\.\d{2}(?![./:-]?\d)|(?<!\S)\.\d{2}(?!\d)""")
     private val masked = Regex("""\d*[Xx*]{3,}\d{3,4}""")
 
     // ranges index into the normalised sample shown on the teach screen

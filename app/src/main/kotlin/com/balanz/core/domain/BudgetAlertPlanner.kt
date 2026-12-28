@@ -22,6 +22,11 @@ object BudgetAlertPlanner {
             } else {
                 AlertStep.entries.filter { ratio * 100 >= it.percent }
             }
+            // alerts sent for another amount only stand while the new budget is as full, else a raised budget would never warn again
+            val mine = "$prefix${spend.category.id}/"
+            val (current, other) = kept.filter { it.startsWith(mine) }.partition { sent -> AlertStep.entries.any { key(cycleStart, spend, it) == sent } }
+            kept -= other.toSet()
+            kept += reached.filter { step -> other.any { it.removePrefix(mine).substringBefore("/") == "${step.percent}" } }.map { key(cycleStart, spend, it) } + current
             val fresh = reached.filter { key(cycleStart, spend, it) !in kept }
             fresh.lastOrNull()?.let { post += BudgetCrossing(spend, it) }
             reached.forEach { kept += key(cycleStart, spend, it) }
@@ -29,5 +34,6 @@ object BudgetAlertPlanner {
         return AlertPlan(post, kept)
     }
 
-    private fun key(cycleStart: LocalDate, spend: CategorySpend, step: AlertStep) = "$cycleStart/${spend.category.id}/${step.percent}"
+    private fun key(cycleStart: LocalDate, spend: CategorySpend, step: AlertStep) =
+        "$cycleStart/${spend.category.id}/${step.percent}" + spend.category.monthlyBudgetCents?.let { "/$it" }.orEmpty()
 }
