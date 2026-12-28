@@ -147,4 +147,18 @@ class TransferMatcherTest {
         val second = t(2, TxnType.EXPENSE, account = 1, at = 200 * min, amount = 3_500_00)
         assertTrue(TransferMatcher.likely(listOf(out, second, second.copy(id = 3), both)).isEmpty())
     }
+
+    @Test fun aShopPaymentStaysSpendingEvenNextToAnEqualDeposit() {
+        val shop = out.copy(merchant = "KEELLS SUPER", rawSms = "Purchase of Rs 6,500.00 at KEELLS SUPER")
+        val deposit = t(2, TxnType.INCOME, account = 2, at = 101 * min)
+        assertTrue(TransferMatcher.likely(listOf(shop, deposit)).isEmpty())
+        assertEquals(1, TransferMatcher.likely(listOf(out.copy(rawSms = "CEFT Transfer Debit Rs 6,500.00"), deposit)).size)
+    }
+
+    @Test fun aFiledShopPaymentIsNotOfferedAsATransferOrAsPartOfOne() {
+        val shop = out.copy(merchant = "KEELLS SUPER", categoryId = 3, status = TxnStatus.CONFIRMED)
+        val gap = t(2, TxnType.UNKNOWN_IN, account = 2, at = 500 * min, amount = 9_000_00, source = TxnSource.INFERRED, windowStart = 50 * min)
+        assertTrue(TransferMatcher.suggestAll(listOf(shop, t(3, TxnType.INCOME, account = 2, at = 101 * min))).isEmpty())
+        assertTrue(TransferMatcher.suggestAll(listOf(shop, gap)).isEmpty())
+    }
 }

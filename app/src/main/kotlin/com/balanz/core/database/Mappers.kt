@@ -11,9 +11,9 @@ import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
 import kotlinx.serialization.json.Json
 
-fun AccountEntity.toModel() = Account(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived)
+fun AccountEntity.toModel() = Account(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived, isCredit, countedAt)
 
-fun Account.toEntity() = AccountEntity(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived)
+fun Account.toEntity() = AccountEntity(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived, isCredit, countedAt)
 
 fun CategoryEntity.toModel() = Category(id, name, kind, iconKey, colorHex, monthlyBudgetCents, sortOrder, isArchived, suggestedBudgetCents, isFixed, budgetSetAt)
 

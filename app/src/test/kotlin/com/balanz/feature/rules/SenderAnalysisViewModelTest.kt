@@ -130,4 +130,15 @@ class SenderAnalysisViewModelTest {
         vm.setDirection(s.others.first(), Direction.OUT)
         assertEquals(s.others, vm.state.value.others)
     }
+
+    @Test fun tappingAddRulesTwiceAddsThemOnce() = runBlocking<Unit> {
+        graph.addAccount("BOC Main", "BOC", "345")
+        val vm = analysed(debit("1,000.00", "5,000.00"), debit("2,000.00", "3,000.00"))
+        withTimeout(5_000) { vm.state.first { !it.loading } }
+        vm.create()
+        vm.create()
+        withTimeout(5_000) { vm.state.first { it.result != null } }
+        vm.create()
+        assertEquals(1, graph.rules.forSender("BOC").size)
+    }
 }

@@ -31,7 +31,12 @@ object NotPayment {
     )
     private val MONEY_WORD = words("""\b(?:debit|credit|purchase|payment|withdraw\w*|deposit\w*|transfer\w*|txn|transaction)\b""")
 
-    fun reason(text: String): Reason? = when {
+    fun reason(message: String): Reason? {
+        if (SecretCode.isIn(message)) return Reason.OTP
+        return said(SecretCode.withoutWarning(ShopName.mask(message)))
+    }
+
+    private fun said(text: String): Reason? = when {
         OTP.containsMatchIn(text) -> Reason.OTP
         DECLINED.containsMatchIn(text) -> Reason.DECLINED
         PENDING.containsMatchIn(text) -> Reason.PENDING

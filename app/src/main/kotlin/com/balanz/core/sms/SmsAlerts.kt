@@ -50,9 +50,15 @@ class SmsAlerts @Inject constructor(
         // auto confirmed rules exist so the user is not asked again
         if (txn.status == TxnStatus.PENDING) {
             val accountName = name(txn.accountId)
-            val alert = if (txn.type == TxnType.INCOME) NotificationText.income(txn.amountCents, accountName)
-            else NotificationText.expense(txn.amountCents, accountName)
-            notifier.post(alert, OpenTarget.INBOX, txn.id, quickActions(txn))
+            val shop = txn.merchant?.takeIf { it.isNotBlank() }
+            val alert = when {
+                txn.needsAmount -> NotificationText.needsAmount(txn.note.orEmpty(), shop, moneyIn = !txn.type.isOutflow)
+                txn.type == TxnType.REFUND -> NotificationText.refund(txn.amountCents, accountName, shop)
+                txn.type == TxnType.INCOME -> NotificationText.income(txn.amountCents, accountName)
+                else -> NotificationText.expense(txn.amountCents, accountName, shop)
+            }
+            // a possible repeat needs its own question answered in the inbox first
+            notifier.post(alert, OpenTarget.INBOX, txn.id, if (txn.needsAmount || txn.possibleDuplicateOf != null) emptyList() else quickActions(txn))
         }
 
         val inferred = result.inferred ?: return
@@ -63,7 +69,7 @@ class SmsAlerts @Inject constructor(
     }
 
     private suspend fun quickActions(txn: Transaction): List<QuickAction> {
-        val kind = if (txn.type.isOutflow) CategoryKind.EXPENSE else CategoryKind.INCOME
+        val kind = if (txn.type.isOutflow || txn.type == TxnType.REFUND) CategoryKind.EXPENSE else CategoryKind.INCOME
         val types = if (kind == CategoryKind.EXPENSE) listOf(TxnType.EXPENSE) else listOf(TxnType.INCOME)
         val used = transactions.mostUsedCategoryIds(types, clock.now() - RECENT_MILLIS)
         return pickQuick(categories.observeActive(kind).first(), used, txn.categoryId).map { QuickAction(it.name, it.id) }

@@ -50,6 +50,7 @@ import com.balanz.core.notifications.OpenRequest
 import com.balanz.core.notifications.OpenTarget
 import com.balanz.core.ui.LocalRuleNames
 import com.balanz.core.ui.RuleNamesViewModel
+import com.balanz.core.ui.back
 import com.balanz.feature.account.AccountDetailRoute
 import com.balanz.feature.budget.BudgetRoute
 import com.balanz.feature.history.HistoryRoute
@@ -127,7 +128,7 @@ fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
                         onOpen = { navController.navigate("$TXN?txnId=$it") },
                     )
                 }
-                composable(INBOX) {
+                composable(INBOX) { screen ->
                     InboxRoute(
                         pagePadding,
                         requestedTab = inboxTab,
@@ -135,7 +136,7 @@ fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
                         onTabConsumed = { inboxTab = null; inboxId = null },
                         onTeach = { navController.navigateToRuleEditor(unmatchedId = it) },
                         onOpen = { navController.navigate("$TXN?txnId=$it") },
-                        onBack = navController::popBackStack,
+                        onBack = { navController.back(screen) },
                         onAddAccount = navController::navigateToNewAccount,
                         onAnalyse = navController::navigateToSenderAnalysis,
                     )
@@ -156,10 +157,10 @@ fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
                         navArgument("txnId") { type = NavType.LongType; defaultValue = -1L },
                         navArgument("accountId") { type = NavType.LongType; defaultValue = -1L },
                     ),
-                ) { TransactionEditRoute(onDone = navController::popBackStack) }
-                composable("$ACCOUNT/{accountId}", arguments = listOf(navArgument("accountId") { type = NavType.LongType })) {
+                ) { screen -> TransactionEditRoute(onDone = { navController.back(screen) }) }
+                composable("$ACCOUNT/{accountId}", arguments = listOf(navArgument("accountId") { type = NavType.LongType })) { screen ->
                     AccountDetailRoute(
-                        onBack = navController::popBackStack,
+                        onBack = { navController.back(screen) },
                         onEdit = { navController.navigateToAccountEdit(it) },
                         onOpen = { navController.navigate("$TXN?txnId=$it") },
                         onAdd = { navController.navigate("$TXN?accountId=$it") },

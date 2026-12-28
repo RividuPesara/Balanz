@@ -11,7 +11,6 @@ import com.balanz.core.data.TransactionRepo
 import com.balanz.core.domain.Cycle
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
-import com.balanz.core.domain.TransferMatcher
 import com.balanz.core.domain.TransferSuggestion
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
@@ -42,7 +41,11 @@ data class HistoryFilters(
     val accountId: Long? = null,
     val categoryId: Long? = null,
     val tagId: Long? = null,
-)
+    val search: String = "",
+) {
+    // one letter would list nearly everything
+    val searching: Boolean get() = search.trim().length >= 2
+}
 
 data class DayGroup(val date: LocalDate, val items: List<Transaction>)
 
@@ -67,6 +70,8 @@ data class HistoryState(
     val categoryById: Map<Long, Category> = categories.associateBy { it.id }
 }
 
+private data class CycleTxns(val cycle: Cycle, val current: Boolean, val txns: List<Transaction>, val transfers: List<TransferSuggestion>)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
@@ -88,13 +93,15 @@ class HistoryViewModel @Inject constructor(
     private val cycle = combine(today, offset) { (calc, now), back ->
         var c = now
         repeat(-back) { c = calc.previous(c) }
-        Triple(c, back == 0, calc.previous(c))
+        c to (back == 0)
     }
 
     // the offset travels with its cycle so a state never mixes a new offset with the old cycle's rows
-    // the cycle before is read too so a transfer across the first night pairs up the same way as on home
-    private val cycleTxns = cycle.flatMapLatest { (c, current, before) ->
-        transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)).map { Triple(c, current, it) }
+    // a search looks through every month
+    private val cycleTxns = combine(cycle, filters.map { f -> f.search.takeIf { f.searching } }.distinctUntilChanged()) { c, text -> c to text }.flatMapLatest { (viewed, text) ->
+        val (c, current) = viewed
+        val rows = if (text == null) transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)) else transactions.observeSearch(text)
+        combine(rows, transactions.observeLikely()) { txns, transfers -> CycleTxns(c, current, txns, transfers) }
     }
 
     val state: StateFlow<HistoryState> = combine(
@@ -103,11 +110,10 @@ class HistoryViewModel @Inject constructor(
         accounts.observeActive(),
         categories.observeAll(),
         combine(tags.observeAll(), tags.observeLinks()) { t, l -> t to l },
-    ) { (c, current, all), f, accountList, cats, (tagList, links) ->
-        val shown = all.filter { it.occurredAt >= c.startMillis(zone) && matches(it, f, links[it.id].orEmpty()) }
+    ) { (c, current, all, pairs), f, accountList, cats, (tagList, links) ->
+        val shown = all.filter { matches(it, f, links[it.id].orEmpty()) }
         val shownIds = shown.map { it.id }.toSet()
-        val pairs = TransferMatcher.likely(all)
-        val totals = MoneyTotals.of(MoneyTotals.countable(all).filter { it.id in shownIds })
+        val totals = MoneyTotals.of(MoneyTotals.countable(shown, pairs))
         HistoryState(
             loading = false,
             cycle = c,
@@ -119,9 +125,9 @@ class HistoryViewModel @Inject constructor(
             unexplainedInCents = totals.unexplainedInCents,
             unexplainedOutCents = totals.unexplainedOutCents,
             likelyTransfers = pairs.count { it.outflow.id in shownIds || it.inflow.id in shownIds },
-            likely = if (f.type != TypeFilter.TRANSFER || f.tagId != null) emptyList() else pairs.filter { p ->
+            likely = if (f.type != TypeFilter.TRANSFER || f.tagId != null || f.searching) emptyList() else pairs.filter { p ->
                 val sides = listOf(p.outflow, p.inflow)
-                sides.any { it.occurredAt >= c.startMillis(zone) } && (f.accountId == null || sides.any { it.accountId == f.accountId })
+                sides.any { it.occurredAt >= c.startMillis(zone) && it.occurredAt < c.endMillis(zone) } && (f.accountId == null || sides.any { it.accountId == f.accountId })
             }.sortedByDescending { it.outflow.occurredAt },
             accounts = accountList,
             categories = cats,
@@ -144,6 +150,7 @@ class HistoryViewModel @Inject constructor(
 
     fun setCategory(id: Long?) = filters.update { it.copy(categoryId = id) }
 
+    fun setSearch(text: String) = filters.update { it.copy(search = text) }
     fun setTag(id: Long?) = filters.update { it.copy(tagId = id) }
 
     private fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
@@ -153,7 +160,8 @@ class HistoryViewModel @Inject constructor(
         fun matches(t: Transaction, f: HistoryFilters, tagIds: Set<Long> = emptySet()): Boolean {
             val typeOk = when (f.type) {
                 TypeFilter.ALL -> true
-                TypeFilter.OUT -> t.type == TxnType.EXPENSE || t.type == TxnType.UNKNOWN_OUT
+                // money back is taken off what went out, so it is listed there too
+                TypeFilter.OUT -> t.isSpending || t.type == TxnType.UNKNOWN_OUT
                 TypeFilter.IN -> t.type == TxnType.INCOME || t.type == TxnType.UNKNOWN_IN
                 TypeFilter.TRANSFER -> t.type.isTransfer
             }

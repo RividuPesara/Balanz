@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +40,15 @@ fun TxnType.label(): String = when (this) {
     TxnType.TRANSFER_IN -> "Transfer in"
     TxnType.UNKNOWN_IN -> "Unexplained money in"
     TxnType.UNKNOWN_OUT -> "Unexplained money out"
+    TxnType.REFUND -> "Refund"
 }
 
-fun outText(cents: Long): String = if (cents == 0L) formatMoney(0) else "-" + formatMoney(cents)
+// more can come back in a month than went out
+fun outText(cents: Long): String = when {
+    cents == 0L -> formatMoney(0)
+    cents < 0 -> "+" + formatMoney(-cents)
+    else -> "-" + formatMoney(cents)
+}
 
 fun Transaction.signedCents(): Long = if (type.isOutflow) -amountCents else amountCents
 
@@ -54,6 +61,7 @@ private val dayTimeYear = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy")
 private val dayOnly = DateTimeFormatter.ofPattern("EEE d MMM")
+private val dayOnlyYear = DateTimeFormatter.ofPattern("EEE d MMM yyyy")
 
 fun cycleLabel(cycle: Cycle, today: LocalDate): String {
     val last = cycle.endExclusive.minusDays(1)
@@ -70,7 +78,7 @@ fun formatWhen(millis: Long, zone: ZoneId = ZoneId.systemDefault(), today: Local
 fun dayHeading(date: LocalDate, today: LocalDate): String = when (date) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
-    else -> date.format(dayOnly)
+    else -> date.format(if (date.year == today.year) dayOnly else dayOnlyYear)
 }
 
 // an inferred gap only says the money moved some time between two balance messages
@@ -106,7 +114,8 @@ fun TransactionRow(
         leading = { IconBadge(icon, tint = tint, container = tint.copy(alpha = 0.12f)) },
         trailing = {
             Column(horizontalAlignment = Alignment.End) {
-                MoneyText(
+                if (txn.needsAmount) Text(txn.note.orEmpty(), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                else MoneyText(
                     txn.signedCents(),
                     MaterialTheme.typography.titleSmall,
                     prefix = "",

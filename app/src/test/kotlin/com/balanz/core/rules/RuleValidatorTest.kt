@@ -4,6 +4,7 @@ import com.balanz.core.model.Direction
 import com.balanz.core.rules.RuleValidator.Issue
 import com.balanz.core.rules.RuleValidator.Warning
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,5 +75,15 @@ class RuleValidatorTest {
     @Test fun askTransferWithAutoConfirmWarns() {
         assertEquals(listOf(Warning.AskTransferOverridesAutoConfirm), RuleValidator.warnings(askTransfer = true, autoConfirm = true))
         assertTrue(RuleValidator.warnings(askTransfer = true, autoConfirm = false).isEmpty())
+    }
+
+    @Test fun aDateLeftAsTextIsFound() {
+        fun date(t: String) = RuleValidator.fixedDate(t)
+        assertEquals("31.07.26", date("Debit Rs {amount} on 31.07.26 bal Rs {balance}"))
+        assertEquals("2026-07-31", date("Debit Rs {amount} on 2026-07-31"))
+        assertEquals("31 Jul 2026", date("Debit Rs {amount} on 31 Jul 2026 done"))
+        assertEquals("14:05", date("Debit Rs {amount} at 14:05"))
+        assertNull(date("Debit Rs {amount} on {*} bal Rs {balance}. Call 011 2 204 444 or 1/2 price"))
+        assertNull(date(good))
     }
 }

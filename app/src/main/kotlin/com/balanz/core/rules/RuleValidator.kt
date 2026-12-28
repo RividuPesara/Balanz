@@ -20,6 +20,15 @@ object RuleValidator {
         data object AskTransferOverridesAutoConfirm : Warning
     }
 
+    private const val MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+    private val DATED = Regex(
+        """\b\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})\b|\b\d{4}([./-])\d{1,2}\2\d{1,2}\b|\b\d{1,2}[ -]?$MONTH\b(?:[ ,-]{1,2}\d{2,4}\b)?|\b\d{1,2}:\d{2}(?::\d{2})?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // a date left as plain text only ever fits the messages of that day
+    fun fixedDate(template: String): String? = DATED.find(template.replace(Regex("""\{[^}]*\}"""), "|"))?.value
+
     // wildcards may repeat so they stay out of the duplicate check
     private val CAPTURE =Regex("""\{(amount|balance|account|merchant)\}""")
 

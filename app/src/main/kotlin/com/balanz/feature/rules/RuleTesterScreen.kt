@@ -130,7 +130,7 @@ private fun ResultCard(result: RuleResult, onTeach: () -> Unit) {
                 }
             }
             RuleResult.Ignored -> Outcome(Icons.Rounded.Block, "Ignored", "A rule set to Ignore matches it, so it's skipped.")
-            RuleResult.Blocked -> Outcome(Icons.Rounded.Block, "Blocked", "It contains a block list word, so it's dropped and never stored.")
+            RuleResult.Blocked -> Outcome(Icons.Rounded.Block, "Blocked", "It has a security code or a block list word, so it's dropped and never stored.")
             is RuleResult.NoMatch -> {
                 Outcome(Icons.Rounded.HelpOutline, "No rule matches", "It would wait in the inbox as an unmatched message.")
                 Spacer(Modifier.height(12.dp))

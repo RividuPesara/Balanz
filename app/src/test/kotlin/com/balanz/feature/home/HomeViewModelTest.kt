@@ -204,15 +204,15 @@ class HomeViewModelTest {
     @Test fun aBudgetSetThisCycleHasNothingToCarryOver() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         graph.settings.setRollover(true)
-        val (food, rent) = categories.observeActive(CategoryKind.EXPENSE).first()
-        graph.clock.time = millis(LocalDate.of(2026, 2, 10))
-        categories.setBudget(rent.id, 1_000_00)
+        val (food, transport) = categories.observeActive(CategoryKind.EXPENSE).first().filter { !it.isFixed }
+        graph.clock.time = millis(LocalDate.of(2026, 2, 1))
+        categories.setBudget(transport.id, 1_000_00)
         graph.clock.time = millis(LocalDate.of(2026, 3, 10))
-        categories.setBudget(rent.id, 2_000_00)
+        categories.setBudget(transport.id, 2_000_00)
         categories.update(categories.get(food.id)!!.copy(monthlyBudgetCents = 20_000_00))
         val s = withTimeout(5_000) { vm.state.first { it.budget?.budgeted?.size == 2 } }
         val carried = s.budget!!.budgeted.associate { it.category.id to it.carriedCents }
-        assertEquals(mapOf(food.id to 0L, rent.id to 2_000_00L), carried)
+        assertEquals(mapOf(food.id to 0L, transport.id to 1_000_00L), carried)
     }
 
     private suspend fun addTo(accountId: Long, type: TxnType, cents: Long, date: LocalDate) {
@@ -233,6 +233,16 @@ class HomeViewModelTest {
         assertEquals(115_000_00L, s.startingCents)
         assertEquals(120_000_00L, s.moneyInCents)
         assertEquals(false, s.startingIsYours)
+    }
+
+    @Test fun aHalfImportedLastMonthIsNotComparedWith() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        add(TxnType.EXPENSE, 200_00, LocalDate.of(2026, 2, 9))
+        add(TxnType.EXPENSE, 9_000_00, LocalDate.of(2026, 3, 5))
+
+        val s = withTimeout(5_000) { vm.state.first { it.spentCents == 9_000_00L } }
+        assertNull(s.versusLastCents)
+        assertNull(s.pace!!.diffCents)
     }
 
     @Test fun laterCyclesCountOnlyRealIncome() = runBlocking<Unit> {
@@ -297,5 +307,36 @@ class HomeViewModelTest {
         val s = withTimeout(5_000) { vm.state.first { !it.loading && it.unexplainedOutCents == 500_00L } }
         assertEquals(0L, s.moneyInCents)
         assertEquals(5_500_00L, s.savedCents)
+    }
+
+    @Test fun creditLeftOnACardIsNotMoneyYouHave() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.addAccount("Bank", "BANK", balance = 10_000_00)
+        val card = graph.addAccount("Card", "CARD", balance = 200_000_00)
+        graph.accounts.updateDetails(card, "Card", null, "CARD", null, isCredit = true)
+        val s = withTimeout(5_000) { vm.state.first { it.accounts.any { a -> a.isCredit } } }
+        assertEquals(10_000_00L, s.totalBalanceCents)
+        assertEquals(10_000_00L, s.startingCents)
+    }
+
+    @Test fun aRepeatWaitingForAnAnswerDoesNotRaiseTheStartingBalance() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK", balance = 9_000_00)
+        fun paid(day: Int, of: Long? = null) = Transaction(accountId = bank, type = TxnType.EXPENSE, amountCents = 1_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, day)), possibleDuplicateOf = of)
+        val first = graph.transactions.insert(paid(5))
+        graph.transactions.insert(paid(6, first))
+        val s = withTimeout(5_000) { vm.state.first { it.spentCents == 1_000_00L && it.startingCents > 0 } }
+        assertEquals(10_000_00L, s.startingCents)
+    }
+
+    @Test fun leftToSpendFollowsTheBudgetAccountsOnly() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK", balance = 9_000_00)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.name == "Food" }
+        categories.setBudget(food.id, 10_000_00)
+        graph.transactions.insert(Transaction(accountId = bank, type = TxnType.EXPENSE, amountCents = 4_000_00, categoryId = food.id, status = TxnStatus.CONFIRMED, source = TxnSource.SMS, occurredAt = millis(LocalDate.of(2026, 3, 5))))
+        graph.settings.setTotalExcludedAccounts(setOf(bank))
+        val s = withTimeout(5_000) { vm.state.first { bank in it.excluded && it.budget?.leftThisCycleCents == 6_000_00L } }
+        assertEquals(0L, s.spentCents)
     }
 }

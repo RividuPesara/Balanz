@@ -23,6 +23,7 @@ data class GoalEdit(
     val target: String = "",
     val saved: String = "",
     val showErrors: Boolean = false,
+    val confirmDelete: Boolean = false,
 ) {
     val targetCents: Long? get() = target.toCentsOrNull()?.takeIf { it > 0 }
     val savedCents: Long? get() = if (saved.isBlank()) 0 else saved.toCentsOrNull()?.takeIf { it >= 0 }
@@ -68,6 +69,10 @@ class GoalsViewModel @Inject constructor(private val goals: GoalRepo) : ViewMode
             }
         }
     }
+
+    fun askDelete() = change { it.copy(confirmDelete = true) }
+
+    fun cancelDelete() = change { it.copy(confirmDelete = false) }
 
     fun delete() {
         val id = edit.value?.original?.id ?: return

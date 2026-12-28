@@ -52,11 +52,10 @@ class AccountDetailViewModel @Inject constructor(
         accounts.observeAll().map { list -> list.firstOrNull { it.id == accountId } },
         transactions.observeForAccount(accountId),
         categories.observeAll(),
-        settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { CycleCalculator(it, zone).cycles(clock::now) }
-            // every account is needed here, a transfer only shows when both of its sides do
-            .flatMapLatest { c -> transactions.observeBetween(c.startMillis(zone), c.endMillis(zone)) },
-    ) { account, txns, cats, inCycle ->
-        val totals = MoneyTotals.of(MoneyTotals.countable(inCycle).filter { it.accountId == accountId })
+        settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { CycleCalculator(it, zone).cycles(clock::now) },
+        transactions.observeLikely(),
+    ) { account, txns, cats, cycle, transfers ->
+        val totals = MoneyTotals.of(MoneyTotals.countable(txns, transfers).filter { it.occurredAt >= cycle.startMillis(zone) && it.occurredAt < cycle.endMillis(zone) })
         AccountDetailState(
             loading = false,
             account = account,

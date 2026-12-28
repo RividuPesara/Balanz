@@ -9,4 +9,8 @@ data class Account(
     val balanceCents: Long?,
     val balanceUpdatedAt: Long?,
     val isArchived: Boolean = false,
+    // its balance is the credit that is left, which is the bank's money
+    val isCredit: Boolean = false,
+    // when the user last corrected the balance, everything before that is already in it
+    val countedAt: Long? = null,
 )

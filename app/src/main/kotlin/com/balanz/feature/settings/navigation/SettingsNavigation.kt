@@ -7,6 +7,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.balanz.core.ui.back
 import com.balanz.feature.rules.navigation.navigateToSenderAnalysis
 import com.balanz.feature.settings.SettingsRoute
 import com.balanz.feature.settings.accounts.AccountEditRoute
@@ -41,8 +42,8 @@ fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding:
             bottomPadding = bottomPadding,
         )
     }
-    composable(ACCOUNTS_ROUTE) {
-        AccountsRoute(onBack = navController::popBackStack, onOpen = navController::navigateToAccountEdit)
+    composable(ACCOUNTS_ROUTE) { screen ->
+        AccountsRoute(onBack = { navController.back(screen) }, onOpen = navController::navigateToAccountEdit)
     }
     composable(
         ACCOUNT_EDIT_ROUTE,
@@ -51,15 +52,12 @@ fun NavGraphBuilder.settingsScreens(navController: NavController, bottomPadding:
             navArgument(AccountEditViewModel.SENDER_ARG) { type = NavType.StringType; defaultValue = "" },
             navArgument(AccountEditViewModel.SUFFIX_ARG) { type = NavType.StringType; defaultValue = "" },
         ),
-    ) {
+    ) { screen ->
         AccountEditRoute(
-            onDone = { learn ->
-                navController.popBackStack()
-                learn?.let { navController.navigateToSenderAnalysis(it, setup = true) }
-            },
+            onDone = { learn -> if (navController.back(screen)) learn?.let { navController.navigateToSenderAnalysis(it, setup = true) } },
         )
     }
-    composable(CATEGORIES_ROUTE) { CategoriesRoute(onBack = navController::popBackStack) }
-    composable(BLOCK_LIST_ROUTE) { BlockListRoute(onBack = navController::popBackStack) }
-    composable(CATEGORY_RULES_ROUTE) { CategoryRulesRoute(onBack = navController::popBackStack) }
+    composable(CATEGORIES_ROUTE) { screen -> CategoriesRoute(onBack = { navController.back(screen) }) }
+    composable(BLOCK_LIST_ROUTE) { screen -> BlockListRoute(onBack = { navController.back(screen) }) }
+    composable(CATEGORY_RULES_ROUTE) { screen -> CategoryRulesRoute(onBack = { navController.back(screen) }) }
 }

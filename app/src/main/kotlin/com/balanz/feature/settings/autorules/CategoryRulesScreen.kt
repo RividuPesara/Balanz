@@ -30,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -126,6 +128,7 @@ data class RuleDraft(
     val sortOrder: Int = 0,
     val conditions: List<ConditionDraft> = listOf(ConditionDraft()),
     val showErrors: Boolean = false,
+    val confirmDelete: Boolean = false,
 ) {
     val nameError: Boolean get() = name.isBlank()
     val categoryError: Boolean get() = categoryId == null
@@ -223,6 +226,10 @@ class CategoryRulesViewModel @Inject constructor(
         }
     }
 
+    fun askDelete() = edit { it.copy(confirmDelete = true) }
+
+    fun cancelDelete() = edit { it.copy(confirmDelete = false) }
+
     fun delete() {
         val id = draft.value?.id ?: return
         draft.value = null
@@ -244,8 +251,18 @@ fun CategoryRulesRoute(onBack: () -> Unit, viewModel: CategoryRulesViewModel = h
         BackHandler(onBack = viewModel::cancel)
         RuleEditor(
             d, state.categories, state.accounts,
-            RuleEditorActions(viewModel::edit, viewModel::editCondition, viewModel::addCondition, viewModel::removeCondition, viewModel::save, viewModel::cancel, viewModel::delete),
+            RuleEditorActions(viewModel::edit, viewModel::editCondition, viewModel::addCondition, viewModel::removeCondition, viewModel::save, viewModel::cancel, viewModel::askDelete),
         )
+        if (d.confirmDelete) {
+            AlertDialog(
+                onDismissRequest = viewModel::cancelDelete,
+                containerColor = Color.White,
+                title = { Text("Delete this rule?") },
+                text = { Text("Payments it already filed stay where they are. New ones it would have filed will wait in the inbox.") },
+                confirmButton = { TextButton(viewModel::delete) { Text("Delete", color = Balanz.colors.expense) } },
+                dismissButton = { TextButton(viewModel::cancelDelete) { Text("Cancel") } },
+            )
+        }
     }
     state.message?.let { msg ->
         AlertDialog(
@@ -313,7 +330,7 @@ fun CategoryRulesScreen(
                                 rule.name,
                                 subtitle = describe(rule, accountNames) + " → " + (category?.name ?: "deleted category"),
                                 leading = { IconBadge(BalanzIcons.category(category?.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
-                                trailing = { Switch(rule.enabled, { onEnabled(rule, it) }) },
+                                trailing = { Switch(rule.enabled, { onEnabled(rule, it) }, Modifier.semantics { contentDescription = "Use ${rule.name}" }) },
                                 onClick = { onOpen(rule) },
                             )
                         }
@@ -390,7 +407,7 @@ fun RuleEditor(d: RuleDraft, categories: List<Category>, accounts: List<Account>
 
                 SectionTitle(if (d.showErrors && d.categoryError) "File as (pick one)" else "File as")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    categories.filter { it.kind == d.kind && !it.isArchived }.forEach { c ->
+                    categories.filter { it.kind == d.kind && (!it.isArchived || it.id == d.categoryId) }.forEach { c ->
                         CategoryChip(c, { actions.edit { it.copy(categoryId = c.id) } }, selected = d.categoryId == c.id)
                     }
                 }

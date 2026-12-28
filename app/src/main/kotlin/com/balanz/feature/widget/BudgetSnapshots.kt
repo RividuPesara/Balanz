@@ -9,7 +9,6 @@ import com.balanz.core.domain.BudgetCalculator
 import com.balanz.core.domain.BudgetSummary
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
-import com.balanz.core.model.TxnType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -64,14 +63,14 @@ class BudgetSnapshots @Inject constructor(
         val calc = CycleCalculator(day, zone)
         calc.cycles(clock::now).flatMapLatest { c ->
             val before = calc.previous(c)
-            combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll()) { all, cats ->
-                val txns = BudgetCalculator.counted(all, excluded)
+            combine(transactions.observeBetween(before.startMillis(zone), c.endMillis(zone)), categories.observeAll(), transactions.observeLikely()) { all, cats, transfers ->
+                val txns = BudgetCalculator.counted(all, excluded, transfers)
                 val start = c.startMillis(zone)
                 val now = txns.filter { it.occurredAt >= start }
-                val summary = BudgetCalculator.summarise(cats, now, txns.filter { it.occurredAt < start }.takeIf { rollover }, start)
+                val summary = BudgetCalculator.summarise(cats, now, txns.filter { it.occurredAt < start }.takeIf { rollover }, start, before.settledMillis(zone))
                 val today = Instant.ofEpochMilli(clock.now()).atZone(zone).toLocalDate()
                 BudgetSnapshot.of(summary, MoneyTotals.of(now).outCents, c.endExclusive, today)
-                    .copy(unfiledCents = now.filter { it.type == TxnType.EXPENSE && it.categoryId == null }.sumOf { it.amountCents })
+                    .copy(unfiledCents = now.filter { it.isSpending && it.categoryId == null }.sumOf { it.spentCents })
             }
         }
     }

@@ -295,18 +295,19 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
 
             val spends = (summary.budgeted + summary.noBudget).filter { it.spentCents > 0 }
             val hasTrend = state.trend.any { it.spentCents > 0 }
-            if (tab == 1 && spends.isNotEmpty()) {
+            val hasSpending = spends.isNotEmpty() || state.insights.byShop.isNotEmpty()
+            if (tab == 1 && hasSpending) {
                 item(key = "where-gap") { Spacer(Modifier.height(16.dp)) }
                 item(key = "where") { WhereItWent(spends, state.insights) }
             }
-            if (tab == 1 && spends.isEmpty() && !hasTrend) {
+            if (tab == 1 && !hasSpending && !hasTrend) {
                 item(key = "where-empty") {
                     EmptyState("Nothing spent yet", "Spending this cycle will show up here by category, day, account and shop.", icon = Icons.Outlined.PieChart, modifier = Modifier.padding(top = 32.dp))
                 }
             }
             if (tab == 1 && hasTrend) {
                 item(key = "trend-title") { SectionTitle("Last ${state.trend.size} months") }
-                item(key = "trend") { TrendCard(state.trend) }
+                item(key = "trend") { TrendCard(state.trend, state.averageBeforeCents) }
             }
 
             if (tab == 0) {
@@ -442,6 +443,20 @@ private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
 
 @Composable
 private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
+    if (e.original != null && e.confirmDelete) {
+        AlertDialog(
+            onDismissRequest = vm::cancelDelete,
+            containerColor = Color.White,
+            title = { Text("Delete ${e.original.name}?") },
+            text = {
+                val aside = e.original.manualCents.takeIf { it > 0 }?.let { "The LKR ${formatMoney(it)} you put aside is no longer tracked. " }.orEmpty()
+                Text(aside + "Payments you sent to this goal stay in your history.")
+            },
+            confirmButton = { TextButton(vm::delete) { Text("Delete", color = Balanz.colors.expense) } },
+            dismissButton = { TextButton(vm::cancelDelete) { Text("Cancel") } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = vm::cancel,
         containerColor = Color.White,
@@ -473,7 +488,7 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
         confirmButton = { TextButton(vm::save) { Text("Save") } },
         dismissButton = {
             Row {
-                if (e.original != null) TextButton(vm::delete) { Text("Delete", color = Balanz.colors.expense) }
+                if (e.original != null) TextButton(vm::askDelete) { Text("Delete", color = Balanz.colors.expense) }
                 TextButton(vm::cancel) { Text("Cancel") }
             }
         },
@@ -483,12 +498,16 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
 @Composable
 private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
     val income = state.incomeCents
+    // drafts replace budgets already set, so the total counts each category once
+    val others = state.summary.budgeted.filter { b -> state.suggestions.none { it.id == b.category.id } }.sumOf { it.category.monthlyBudgetCents ?: 0 }
+    val left = (income ?: 0) - state.suggestedCents - others
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         Text(
             if (state.incomeUnclear) {
                 "Drafts from what you usually spend. ${formatMoney(state.unexplainedInCents)} came in lately without an explanation, so your income isn't clear yet. File it in the inbox and suggest again to have savings worked in."
             } else if (income != null) {
-                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first, wants stay under 30% and at least 20% is left to save. Nothing counts until you accept it."
+                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first" +
+                    (if (left * 100 >= income * 20) ", wants stay under 30% and at least 20% is left to save." else " and wants stay under 30%.") + " Nothing counts until you accept it."
             } else {
                 "Drafts from what you usually spend. Nothing counts until you accept it."
             },
@@ -519,9 +538,6 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
         RowDivider()
         Column(Modifier.padding(16.dp)) {
             if (income != null) {
-                // drafts replace budgets already set, so the total counts each category once
-                val others = state.summary.budgeted.filter { b -> state.suggestions.none { it.id == b.category.id } }.sumOf { it.budgetCents ?: 0 }
-                val left = income - state.suggestedCents - others
                 Text(
                     if (left >= 0) "Leaves ${formatMoney(left)} to save, ${left * 100 / income}% of income" else "This is ${formatMoney(-left)} more than comes in",
                     style = MaterialTheme.typography.titleSmall,
@@ -610,7 +626,8 @@ private fun WhereItWent(spends: List<CategorySpend>, insights: SpendingInsights)
         SegmentedToggle(groupings, by, { by = it })
         Spacer(Modifier.height(14.dp))
         when (by) {
-            0 -> CategoryDonut(spends)
+            0 -> if (spends.isNotEmpty()) CategoryDonut(spends)
+            else Text("Nothing has a category yet. Pick one in the inbox to see it here.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted)
             1 -> WeekdayBars(insights)
             2 -> Ranked(insights.byAccount)
             else -> Ranked(insights.byShop)
@@ -701,10 +718,8 @@ private val trendDay = DateTimeFormatter.ofPattern("d MMM")
 private fun trendLabel(start: LocalDate): String = start.format(if (start.dayOfMonth == 1) trendMonth else trendDay)
 
 @Composable
-private fun TrendCard(trend: List<CycleSpend>) {
+private fun TrendCard(trend: List<CycleSpend>, average: Long?) {
     val viewed = trend.lastOrNull() ?: return
-    val before = trend.dropLast(1).filter { it.spentCents > 0 }
-    val average = if (before.isEmpty()) null else before.sumOf { it.spentCents } / before.size
     BalanzCard(contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
@@ -720,7 +735,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
         }
         Spacer(Modifier.height(14.dp))
         ColumnChart(
-            trend.map { it.spentCents.toFloat() },
+            trend.map { it.spentCents.coerceAtLeast(0).toFloat() },
             trend.map { trendLabel(it.start) },
             description = trend.joinToString { "${trendLabel(it.start)} ${formatMoney(it.spentCents)}" },
         )
@@ -732,7 +747,7 @@ private fun TrendCard(trend: List<CycleSpend>) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(monthName(t.cycle, LocalDate.now()), style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
-                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + (if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "") + (if (t.unexplainedOutCents > 0) ", ${formatMoney(t.unexplainedOutCents)} out unexplained" else ""), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                    Text("${formatMoney(t.inCents)} in, ${formatMoney(t.spentCents)} out" + (if (t.startingCents > 0) ", ${formatMoney(t.startingCents)} to start with" else "") + (if (t.unexplainedInCents > 0) ", ${formatMoney(t.unexplainedInCents)} in unexplained" else "") + (if (t.unexplainedOutCents > 0) ", ${formatMoney(t.unexplainedOutCents)} out unexplained" else ""), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 }
                 Text(
                     (if (t.savedCents < 0) "-" else "+") + formatMoney(kotlin.math.abs(t.savedCents)),

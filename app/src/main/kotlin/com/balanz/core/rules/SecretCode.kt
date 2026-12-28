@@ -1,0 +1,31 @@
+package com.balanz.core.rules
+
+object SecretCode {
+    private const val KEY = """(?:otps?|pin|passwords?|passcode|(?:verification|security|authentication|access|one[- ]time) (?:code|pin|password))"""
+    private const val CODE = """(?<![\w*#.,@/-])(?:\d{4,8}|\d{3}[ -]\d{3})(?![\w/.,-]?\d)"""
+
+    // numbers a payment message always has, which must not be taken for a code
+    private val KNOWN_NUMBERS = Regex(
+        """\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}:\d{2}(?::\d{2})?|\d[\d,]*\.\d{1,2}|\b(?i:rs|lkr|usd)\.?\s*[\d,]+""" +
+            """|\b(?i:card|a/?c|account|acc)(?: (?:no|number|ending)(?: with)?)?[.:#]?\s*\d+|\bending\s+(?:with\s+)?#?\d+""" +
+            """|\b(?i:call|dial|tel|hotline|hot line|centre|center)\W*\d+|\b(?i:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\W+\d{4}""",
+    )
+    private val CARRIES = Regex(
+        """\b$KEY\s+$CODE|\b$KEY\b.{0,120}?(?:\bis|:|-|=)\s*$CODE|$CODE\s+(?:is|as)\b.{0,60}?\b$KEY\b|$CODE\W+(?:your\s+)?$KEY\b""" +
+            """|\b(?:use|enter)\s+(?:the\s+)?(?:code\s+)?$CODE\s+(?:to|as|for)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SHORT_LIVED = Regex("""\bcode\W+$CODE.*\bvalid\b.*\b(?:min|sec)""", RegexOption.IGNORE_CASE)
+    private val WARNING = Regex("""\b(?:do not|don'?t|never|not to|please avoid)\s+(?:share|disclose|reveal|give|tell)\b[^.]{0,30}?\b$KEY\b(?:[^.]{0,20}\b(?:anyone|others|anybody)\b)?""", RegexOption.IGNORE_CASE)
+    private val WORD = Regex("""\b$KEY\b""", RegexOption.IGNORE_CASE)
+
+    fun isAboutCodes(keyword: String): Boolean = WORD.matches(keyword.trim())
+
+    fun isIn(text: String): Boolean {
+        val rest = KNOWN_NUMBERS.replace(text, " ~ ")
+        return CARRIES.containsMatchIn(rest) || SHORT_LIVED.containsMatchIn(rest)
+    }
+
+    // some banks end every payment with a warning not to share codes
+    fun withoutWarning(text: String): String = WARNING.replace(text, " ")
+}

@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -31,6 +32,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -63,9 +65,11 @@ import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.model.TxnSource
 import com.balanz.core.ui.CategoryChip
+import com.balanz.core.ui.RepeatNotice
 import com.balanz.core.ui.TransferPickerDialog
 import com.balanz.core.ui.formatWhen
 import com.balanz.core.ui.label
+import com.balanz.core.ui.repeatText
 import com.balanz.core.ui.windowText
 import java.time.Instant
 import java.time.LocalDate
@@ -96,8 +100,21 @@ fun TransactionEditRoute(onDone: () -> Unit, viewModel: TransactionEditViewModel
             link = viewModel::startLink,
             unlink = viewModel::unlink,
             split = viewModel::askSplit,
+            refund = viewModel::onRefund,
+            remove = viewModel::delete,
+            keepBoth = viewModel::keepBoth,
         ),
     )
+    if (state.askRepeat) {
+        AlertDialog(
+            onDismissRequest = viewModel::cancelRepeat,
+            containerColor = Color.White,
+            title = { Text("Is this the same payment?") },
+            text = { Text(repeatText(state.repeatOf) + ". Keep both only if you paid twice.") },
+            confirmButton = { TextButton(viewModel::keepBoth) { Text("Keep both") } },
+            dismissButton = { TextButton(viewModel::delete) { Text("Remove this one", color = Balanz.colors.expense) } },
+        )
+    }
     state.pick?.let { p ->
         TransferPickerDialog(p, state.accounts, viewModel::pickLinkAccount, viewModel::link, null, viewModel::cancelLink)
     }
@@ -132,6 +149,9 @@ class TxnActions(
     val link: () -> Unit = {},
     val unlink: () -> Unit = {},
     val split: () -> Unit = {},
+    val refund: () -> Unit = {},
+    val remove: () -> Unit = {},
+    val keepBoth: () -> Unit = {},
 )
 
 private val dateFormat = DateTimeFormatter.ofPattern("EEE d MMMM yyyy")
@@ -152,6 +172,10 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
     ) {
         Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                if (state.original?.isUnansweredRepeat == true) {
+                    RepeatNotice(repeatText(state.repeatOf), actions.remove, actions.keepBoth)
+                    Spacer(Modifier.height(14.dp))
+                }
                 SegmentedToggle(listOf("Money out", "Money in", "Transfer"), d.flow.ordinal, { actions.flow(MoneyFlow.entries[it]) })
                 Spacer(Modifier.height(14.dp))
                 BalanzTextField(
@@ -202,7 +226,7 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                             }
                             SoftChip("Unlink", actions.unlink, accent = Balanz.colors.inkSecondary)
                         }
-                    } else {
+                    } else if (state.original?.isUnansweredRepeat != true) {
                         Text("Not linked to the other account yet.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
                         SoftChip("Link the other side", actions.link, icon = Icons.Rounded.SwapHoriz, selected = true)
                     }
@@ -210,6 +234,10 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
 
                 if (d.flow != MoneyFlow.TRANSFER) {
                     SectionTitle("Category")
+                    if (d.flow == MoneyFlow.IN) {
+                        SoftChip("Money back for something you bought", actions.refund, icon = Icons.AutoMirrored.Rounded.Undo, selected = d.refund, accent = Balanz.colors.inkSecondary)
+                        Spacer(Modifier.height(10.dp))
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.categories.forEach { c -> CategoryChip(c, { actions.category(c.id) }, selected = c.id == d.categoryId) }
                     }
@@ -281,11 +309,11 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
                 )
             }
-            PrimaryButton(if (state.isNew) "Add" else if (state.needsCategory) "Leave it for later" else "Save", actions.save, enabled = !state.loading, modifier = Modifier.padding(16.dp).navigationBarsPadding())
+            PrimaryButton(if (state.isNew) "Add" else if (state.needsCategory) "Leave it for later" else "Save", actions.save, enabled = !state.loading && !state.saving, modifier = Modifier.padding(16.dp).navigationBarsPadding())
         }
     }
 
-    if (pickDate) DateDialog(d.date, { actions.date(it); pickDate = false }, { pickDate = false })
+    if (pickDate) DateDialog(d.date, state.today, { actions.date(it); pickDate = false }, { pickDate = false })
 }
 
 @Composable
@@ -321,8 +349,16 @@ private fun SplitDialog(totalCents: Long, onSplit: (Long) -> Unit, onDismiss: ()
 // the material picker works in utc midnight so the date is converted at the edges
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateDialog(current: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
-    val picker = rememberDatePickerState(initialSelectedDateMillis = current.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+private fun DateDialog(current: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = current.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = remember(today) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(today)
+                override fun isSelectableYear(year: Int) = year <= today.year
+            }
+        },
+    )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

@@ -78,7 +78,7 @@ data class InboxState(
     val changed: List<ChangedSender> = emptyList(),
     val recurring: List<RecurringGroup> = emptyList(),
 ) {
-    val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis && it.txn.possibleDuplicateOf == null }
+    val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis && !it.txn.needsAmount && it.txn.possibleDuplicateOf == null }
 }
 
 private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate, val moneySenders: Set<String>)
@@ -101,6 +101,7 @@ class InboxViewModel @Inject constructor(
     private val zone = ZoneId.systemDefault()
 
     private val tab = MutableStateFlow(InboxTab.PENDING)
+    private val filing = mutableSetOf<String>()
 
     private val _pick = MutableStateFlow<TransferPick?>(null)
     val pick: StateFlow<TransferPick?> = _pick.asStateFlow()
@@ -119,23 +120,25 @@ class InboxViewModel @Inject constructor(
     private val recurring = combine(
         transactions.observeUncategorised(),
         settings.settings.map { it.dismissedRecurring }.distinctUntilChanged(),
-    ) { loose, dismissed -> RecurringFinder.find(MoneyTotals.countable(loose), clock.now()).filter { it.key !in dismissed } }
+        transactions.observeLikely(),
+    ) { loose, dismissed, transfers -> RecurringFinder.find(MoneyTotals.countable(loose, transfers), clock.now()).filter { it.key !in dismissed } }
 
     val state: StateFlow<InboxState> = combine(
         combine(tab, recurring) { t, r -> t to r },
-        transactions.observePending(),
+        combine(transactions.observePending(), transactions.observeRepeated()) { p, r -> p to r },
         transactions.observeRecent(RECENT_FOR_TRANSFERS),
         unmatchedRepo.observeAll(),
         lists,
-    ) { (t, regular), pending, recent, unmatched, (expense, income, accountList, start, moneySenders) ->
+    ) { (t, regular), (pending, repeated), recent, unmatched, (expense, income, accountList, start, moneySenders) ->
         val senders = accountList.mapNotNull { it.sender?.uppercase() }.toSet()
         val (fromKnown, fromNew) = unmatched.sortedByDescending { it.receivedAt }.partition { it.sender.uppercase() in senders }
         val byId = accountList.associateBy { it.id }
         val categoryById = (expense + income).associateBy { it.id }
         // a pending payment may pair with money that already arrived and was confirmed
         val known = (pending + recent).distinctBy { it.id }
-        val pairs = TransferMatcher.suggestAll(known).flatMap { listOf(it.outflow.id to it, it.inflow.id to it) }.toMap()
-        val byTxnId = known.associateBy { it.id }
+        // a possible repeat is asked about first, linking it would count the payment behind it twice
+        val pairs = TransferMatcher.suggestAll(MoneyTotals.settled(known)).flatMap { listOf(it.outflow.id to it, it.inflow.id to it) }.toMap()
+        val byTxnId = repeated.associateBy { it.id }
         InboxState(
             loading = false,
             tab = t,
@@ -188,10 +191,12 @@ class InboxViewModel @Inject constructor(
 
     // files every past payment in the group and keeps a rule so the next one is filed too
     fun fileRecurring(group: RecurringGroup, category: Category) {
+        // a second tap would leave a second rule
+        if (!filing.add(group.key)) return
         viewModelScope.launch {
             group.txns.forEach { transactions.confirmCategory(it.id, category) }
             autoFiler.addRule(RecurringFinder.ruleFor(group, category.id))
-        }
+        }.invokeOnCompletion { filing.remove(group.key) }
     }
 
     fun dismissRecurring(group: RecurringGroup) {
@@ -262,6 +267,11 @@ class InboxViewModel @Inject constructor(
 
     fun dismissUnmatched(id: Long) {
         viewModelScope.launch { unmatchedRepo.dismiss(id) }
+    }
+
+    fun dismissAllUnmatched() {
+        val ids = state.value.unmatched.map { it.id }
+        viewModelScope.launch { ids.forEach { unmatchedRepo.dismiss(it) } }
     }
 
     private companion object {

@@ -197,12 +197,12 @@ class BudgetViewModelTest {
 
     @Test fun rolloverAddsLastCyclesLeftoverOnlyWhenSwitchedOn() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
-        val rent = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "rent" }
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
         val now = graph.clock.time
         graph.clock.time = LocalDate.of(2026, 2, 1).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        categories.setBudget(rent.id, 40_000_00)
+        categories.setBudget(food.id, 40_000_00)
         graph.clock.time = now
-        spend(30_000_00, LocalDate.of(2026, 2, 3), rent.id)
+        spend(30_000_00, LocalDate.of(2026, 2, 3), food.id)
         val off = withTimeout(5_000) { vm.state.first { it.summary.budgeted.isNotEmpty() } }
         assertEquals(40_000_00L, off.summary.budgeted.single().budgetCents)
 
@@ -219,6 +219,56 @@ class BudgetViewModelTest {
 
         graph.clock.time = millis(LocalDate.of(2026, 4, 1))
         main.passTimeUntil { vm.state.value.cycle?.start == LocalDate.of(2026, 4, 1) }
+        watching.cancel()
+    }
+
+    @Test fun aTransferOverTheLastNightIsNotSpendingInTheMonthItLeft() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val (bank, savings) = graph.addAccount("Bank", "BANK") to graph.addAccount("Savings", "SAVE")
+        val midnight = LocalDate.of(2026, 3, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        listOf(Triple(bank, TxnType.EXPENSE, -5), Triple(savings, TxnType.INCOME, 5)).forEach { (account, type, minutes) ->
+            graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = 5_000_00, status = TxnStatus.PENDING, source = TxnSource.SMS, occurredAt = midnight + minutes * 60_000))
+        }
+        spend(300_00, LocalDate.of(2026, 2, 3), null)
+
+        vm.previous()
+        val feb = withTimeout(5_000) { vm.state.first { !it.loading && !it.isCurrent && it.uncategorisedCount > 0 } }
+        assertEquals(300_00L, feb.uncategorisedCents)
+        assertEquals(300_00L, feb.trend.last().spentCents)
+    }
+
+    @Test fun aMonthThatWasOnlyPartlyImportedDoesNotLowerTheSuggestions() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        graph.settings.setBudgetAccounts(emptySet())
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        spend(400_00, LocalDate.of(2025, 12, 28), food.id)
+        listOf(LocalDate.of(2026, 1, 5) to 4_000_00L, LocalDate.of(2026, 1, 19) to 6_000_00L, LocalDate.of(2026, 2, 9) to 3_000_00L, LocalDate.of(2026, 2, 22) to 7_000_00L)
+            .forEach { (day, cents) -> spend(cents, day, food.id) }
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
+
+        vm.suggest()
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
+        assertEquals(10_000_00L, s.suggestions.single { it.id == food.id }.suggestedBudgetCents)
+    }
+
+    @Test fun aHalfImportedMonthIsLeftOutOfTheAverage() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        spend(400_00, LocalDate.of(2025, 12, 28), null)
+        spend(6_000_00, LocalDate.of(2026, 1, 5), null)
+        spend(8_000_00, LocalDate.of(2026, 2, 5), null)
+        spend(1_000_00, LocalDate.of(2026, 3, 5), null)
+
+        val s = withTimeout(5_000) { vm.state.first { it.uncategorisedCount == 1 } }
+        assertEquals(7_000_00L, s.averageBeforeCents)
+    }
+
+    @Test fun aNewDayMovesTheDaysLeftWithoutLeavingTheScreen() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val watching = launch { vm.state.collect {} }
+        withTimeout(5_000) { vm.state.first { it.daysLeft == 11 } }
+
+        graph.clock.time = millis(LocalDate.of(2026, 3, 22))
+        main.passTimeUntil { vm.state.value.daysLeft == 10 }
         watching.cancel()
     }
 

@@ -50,8 +50,8 @@ class OnboardingViewModelTest {
 
     @Test fun stepsMoveForwardAndBack() {
         assertFalse(vm.back())
-        vm.next()
-        vm.next()
+        vm.next(OnboardingStep.WELCOME)
+        vm.next(OnboardingStep.WHY_SMS)
         assertEquals(OnboardingStep.PERMISSIONS, vm.state.value.step)
         assertTrue(vm.back())
         assertEquals(OnboardingStep.WHY_SMS, vm.state.value.step)
@@ -76,7 +76,10 @@ class OnboardingViewModelTest {
         assertTrue(graph.rules.forSender("BOC").isNotEmpty())
     }
 
+    private fun goTo(step: OnboardingStep) = OnboardingStep.entries.takeWhile { it < step }.forEach { vm.next(it) }
+
     @Test fun budgetsAreSavedAndEmptyOnesClearTheLimit() = runBlocking<Unit> {
+        goTo(OnboardingStep.BUDGETS)
         val expense = categories.observeActive(CategoryKind.EXPENSE).first()
         val food = expense.first { it.name == "Food" }
         val rent = expense.first { it.name == "Rent" }
@@ -85,16 +88,41 @@ class OnboardingViewModelTest {
         vm.onBudget(food.id, "25,000")
         vm.onBudget(rent.id, "")
         vm.saveBudgets()
-        withTimeout(5_000) { vm.state.first { it.step == OnboardingStep.WHY_SMS } }
+        withTimeout(5_000) { vm.state.first { it.step == OnboardingStep.CYCLE } }
         assertEquals(25_000_00L, categories.get(food.id)!!.monthlyBudgetCents)
         assertNull(categories.get(rent.id)!!.monthlyBudgetCents)
     }
 
+    @Test fun tappingSaveTwiceAddsOneAccount() = runBlocking<Unit> {
+        vm.openAccountSheet()
+        vm.pickSender("BOC")
+        vm.saveAccount()
+        vm.saveAccount()
+        withTimeout(5_000) { vm.state.first { it.packOffer != null } }
+        assertEquals(1, graph.accounts.observeAll().first().size)
+    }
+
+    @Test fun tappingContinueTwiceDoesNotSkipAStep() = runBlocking<Unit> {
+        goTo(OnboardingStep.BUDGETS)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first()
+        vm.onBudget(food.id, "100")
+        vm.saveBudgets()
+        vm.saveBudgets()
+        withTimeout(5_000) { vm.state.first { it.step == OnboardingStep.CYCLE } }
+        // the old screen is still fading out
+        vm.saveBudgets()
+        vm.next(OnboardingStep.BUDGETS)
+        // writes happen in order, so after this one every tap has saved too
+        categories.setBudget(food.id, null)
+        assertEquals(OnboardingStep.CYCLE, vm.state.value.step)
+    }
+
     @Test fun badBudgetStopsTheStep() {
+        goTo(OnboardingStep.BUDGETS)
         val food = runBlocking { categories.observeActive(CategoryKind.EXPENSE).first().first() }
         vm.onBudget(food.id, "-5")
         vm.saveBudgets()
-        assertEquals(OnboardingStep.WELCOME, vm.state.value.step)
+        assertEquals(OnboardingStep.BUDGETS, vm.state.value.step)
     }
 
     @Test fun cycleDayIsSaved() = runBlocking<Unit> {

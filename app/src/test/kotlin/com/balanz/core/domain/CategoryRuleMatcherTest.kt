@@ -78,4 +78,9 @@ class CategoryRuleMatcherTest {
         assertTrue(CategoryRuleMatcher.matches(rule(RuleCondition(RuleField.ACCOUNT, RuleOp.IS, 1)), txn(), zone))
         assertFalse(CategoryRuleMatcher.matches(rule(RuleCondition(RuleField.ACCOUNT, RuleOp.IS, 1)), txn(account = 2), zone))
     }
+
+    @Test fun daysCanGoRoundTheEndOfTheMonth() {
+        val days = rule(RuleCondition(RuleField.DAY_OF_MONTH, RuleOp.BETWEEN, 28, 3))
+        assertEquals(listOf(1, 2, 3, 28, 29, 30, 31), (1..31).filter { CategoryRuleMatcher.matches(days, txn(day = it), zone) })
+    }
 }

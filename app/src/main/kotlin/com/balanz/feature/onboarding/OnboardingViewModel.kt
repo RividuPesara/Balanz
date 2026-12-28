@@ -19,11 +19,13 @@ import com.balanz.core.sms.summary
 import com.balanz.core.ui.AccountDraft
 import com.balanz.core.ui.ImportState
 import com.balanz.core.ui.SenderScan
+import com.balanz.core.ui.scanSenders
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,9 +72,10 @@ class OnboardingViewModel @Inject constructor(
     val expenseCategories: StateFlow<List<Category>> =
         categoryRepo.observeActive(CategoryKind.EXPENSE).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun next() = _state.update { s ->
+    // a step can still be tapped while it fades out, so a second tap must not skip the one after it
+    fun next(from: OnboardingStep) = _state.update { s ->
         val steps = OnboardingStep.entries
-        s.copy(step = steps[(s.step.ordinal + 1).coerceAtMost(steps.lastIndex)])
+        if (s.step == from) s.copy(step = steps[(from.ordinal + 1).coerceAtMost(steps.lastIndex)]) else s
     }
 
     fun back(): Boolean {
@@ -82,7 +85,13 @@ class OnboardingViewModel @Inject constructor(
         return true
     }
 
-    fun openAccountSheet() = _state.update { it.copy(accountSheet = AccountSheet()) }
+    fun openAccountSheet() {
+        _state.update { it.copy(accountSheet = AccountSheet()) }
+        viewModelScope.launch {
+            val others = accountRepo.observeActive().first()
+            _state.update { s -> s.copy(accountSheet = s.accountSheet?.let { it.copy(draft = it.draft.copy(others = others)) }) }
+        }
+    }
 
     fun closeAccountSheet() = _state.update { it.copy(accountSheet = null) }
 
@@ -91,11 +100,7 @@ class OnboardingViewModel @Inject constructor(
     fun scanSenders() {
         _state.update { s -> s.copy(accountSheet = s.accountSheet?.copy(scan = SenderScan.Loading)) }
         viewModelScope.launch {
-            val scan = try {
-                SenderScan.Found(inbox.senderCounts())
-            } catch (_: SecurityException) {
-                SenderScan.NoPermission
-            }
+            val scan = inbox.scanSenders()
             _state.update { s -> s.copy(accountSheet = s.accountSheet?.copy(scan = scan)) }
         }
     }
@@ -115,15 +120,17 @@ class OnboardingViewModel @Inject constructor(
             _state.update { it.copy(accountSheet = sheet.copy(showErrors = true)) }
             return
         }
+        // closed before saving so a second tap has nothing left to save
+        closeAccountSheet()
         viewModelScope.launch {
             accountRepo.add(
                 Account(
                     name = d.name.trim(), iconKey = d.iconKey, sender = d.sender, accountSuffix = d.suffix,
-                    balanceCents = d.balanceCents, balanceUpdatedAt = null,
+                    balanceCents = d.balanceCents, balanceUpdatedAt = null, isCredit = d.isCredit,
                 ),
             )
             val offer = packs.accountSaved(d.sender)
-            _state.update { it.copy(accountSheet = null, packOffer = offer, learnSender = d.sender.trim().takeIf { s -> offer == null && s.isNotEmpty() }) }
+            _state.update { it.copy(packOffer = offer, learnSender = d.sender.trim().takeIf { s -> offer == null && s.isNotEmpty() }) }
         }
     }
 
@@ -155,7 +162,7 @@ class OnboardingViewModel @Inject constructor(
             budgets.forEach { (id, text) ->
                 categoryRepo.setBudget(id, text.trim().takeIf { it.isNotEmpty() }?.toCents())
             }
-            next()
+            next(OnboardingStep.BUDGETS)
         }
     }
 
@@ -164,7 +171,7 @@ class OnboardingViewModel @Inject constructor(
     fun saveCycleDay() {
         viewModelScope.launch {
             settings.setCycleStartDay(_state.value.cycleDay)
-            next()
+            next(OnboardingStep.CYCLE)
         }
     }
 

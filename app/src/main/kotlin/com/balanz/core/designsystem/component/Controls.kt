@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,10 +55,15 @@ fun SegmentedToggle(options: List<String>, selected: Int, onSelect: (Int) -> Uni
                 onClick = { onSelect(index) },
                 shape = RoundedCornerShape(10.dp),
                 color = bg,
-                modifier = Modifier.weight(1f).height(38.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 38.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium, color = if (active) Color.White else Balanz.colors.ink)
+                Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    val style = MaterialTheme.typography.bodyMedium
+                    // the largest text size only fits a third of the screen when it shrinks a little
+                    Text(
+                        label, style = style, color = if (active) Color.White else Balanz.colors.ink, maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize),
+                    )
                 }
             }
         }
@@ -145,11 +154,14 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modi
     ListRow(
         title = title,
         subtitle = subtitle,
-        modifier = modifier,
+        // it explains what the switch does, so it is never cut short
+        subtitleLines = Int.MAX_VALUE,
+        // the row is the switch, so a screen reader says its name and not just on or off
+        modifier = modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
         trailing = {
             Switch(
                 checked = checked,
-                onCheckedChange = onChange,
+                onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     checkedTrackColor = Balanz.colors.primary,
                     uncheckedTrackColor = Balanz.colors.surfaceMuted,
@@ -158,7 +170,6 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modi
                 ),
             )
         },
-        onClick = { onChange(!checked) },
     )
 }
 

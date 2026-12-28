@@ -71,7 +71,7 @@ fun AccountDetailScreen(state: AccountDetailState, onBack: () -> Unit, onEdit: (
                                 Text(accountSubtitle(account), style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
                             }
                             Spacer(Modifier.height(14.dp))
-                            Text("Balance", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+                            Text(if (account.isCredit) "Credit left" else "Balance", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
                             val balance = account.balanceCents
                             if (balance != null) MoneyText(balance, MaterialTheme.typography.displaySmall)
                             else Text("Not known yet", style = MaterialTheme.typography.headlineMedium, color = Balanz.colors.muted)

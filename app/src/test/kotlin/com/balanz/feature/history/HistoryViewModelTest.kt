@@ -71,6 +71,20 @@ class HistoryViewModelTest {
         assertTrue(withTimeout(5_000) { vm.state.first { it.isCurrent } }.isCurrent)
     }
 
+    @Test fun aTransferOverTheLastNightIsNotSpendingInTheMonthItLeft() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val (bank, savings) = graph.addAccount("Bank", "BANK") to graph.addAccount("Savings", "SAVE")
+        val midnight = LocalDate.of(2026, 3, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        graph.transactions.insert(txn(TxnType.EXPENSE, bank).copy(amountCents = 5_000_00, status = TxnStatus.PENDING, occurredAt = midnight - 5 * 60_000))
+        graph.transactions.insert(txn(TxnType.INCOME, savings).copy(amountCents = 5_000_00, status = TxnStatus.PENDING, occurredAt = midnight + 5 * 60_000))
+        graph.transactions.insert(txn(TxnType.EXPENSE, bank).copy(occurredAt = millis(LocalDate.of(2026, 2, 3))))
+
+        vm.previous()
+        val feb = withTimeout(5_000) { vm.state.first { !it.isCurrent && it.days.size == 2 } }
+        assertEquals(100L, feb.outCents)
+        assertEquals(1, feb.likelyTransfers)
+    }
+
     @Test fun tagFilterShowsOnlyTaggedTransactions() {
         val txn = com.balanz.core.model.Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 100, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = 1)
         val f = HistoryFilters(tagId = 7)
@@ -127,5 +141,25 @@ class HistoryViewModelTest {
         vm.link(s.likely.single())
         val linked = withTimeout(5_000) { vm.state.first { it.likely.isEmpty() && it.days.isNotEmpty() } }
         assertEquals(setOf(out, inflow), linked.days.flatMap { d -> d.items.map { it.id } }.toSet())
+    }
+
+    @Test fun searchLooksThroughEveryMonth() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val bank = graph.addAccount("Bank", "BANK")
+        suspend fun paid(cents: Long, shop: String?, date: LocalDate, note: String? = null) =
+            graph.transactions.insert(txn(TxnType.EXPENSE, bank).copy(amountCents = cents, merchant = shop, note = note, occurredAt = millis(date)))
+        val old = paid(1_500_75, "KEELLS 100%", LocalDate.of(2025, 6, 1))
+        val new = paid(90_00, "Cargills", LocalDate.of(2026, 3, 2), note = "keells card")
+        val cafe = paid(80_00, "Cafe", LocalDate.of(2026, 3, 3))
+        suspend fun find(text: String, vararg wanted: Long) {
+            vm.setSearch(text)
+            withTimeout(5_000) { vm.state.first { s -> s.filters.search == text && s.days.flatMap { it.items }.map { it.id }.toSet() == wanted.toSet() } }
+        }
+        find("Keells", old, new)
+        find("1500", old)
+        find("100%", old)
+        find("5%0")
+        find("", new, cafe)
+        find("k", new, cafe)
     }
 }

@@ -54,6 +54,13 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+// every budget there is starts its history with the amount it has now
+class BudgetChangesSpec : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL("INSERT INTO budget_changes (categoryId, cents, setAt) SELECT id, monthlyBudgetCents, COALESCE(budgetSetAt, 0) FROM categories WHERE monthlyBudgetCents IS NOT NULL")
+    }
+}
+
 // the built in bill categories start as fixed bills and the user can switch any category later
 class FixedBillsSpec : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) {

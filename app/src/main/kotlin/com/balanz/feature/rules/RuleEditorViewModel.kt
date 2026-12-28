@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -72,6 +71,7 @@ data class RuleDraft(
 
     val warnings: List<RuleValidator.Warning> get() = RuleValidator.warnings(askTransfer && capturesMoney, autoConfirm && capturesMoney)
 
+    val fixedDate: String? get() = RuleValidator.fixedDate(template).takeIf { "{" in template }
     val canSave: Boolean get() = template.isNotBlank() && sender.isNotBlank() && issues.isEmpty()
 
     val defaultName: String get() = when (direction) {
@@ -105,9 +105,11 @@ data class EditorState(
     val showErrors: Boolean = false,
     val testing: Boolean = false,
     val report: DraftReport? = null,
+    val saving: Boolean = false,
     val after: AfterSave? = null,
     val confirmDelete: Boolean = false,
     val confirmedCount: Int = 0,
+    val askedDate: Boolean = false,
     val done: Boolean = false,
 )
 
@@ -127,7 +129,6 @@ class RuleEditorViewModel @Inject constructor(
     val state: StateFlow<EditorState> = _state.asStateFlow()
 
     val categories: StateFlow<List<Category>> = categories.observeAll()
-        .map { list -> list.filter { !it.isArchived } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
@@ -160,7 +161,7 @@ class RuleEditorViewModel @Inject constructor(
         _state.update { it.copy(loading = false, isNew = rule == null, draft = draft, senders = allSenders, confirmedCount = confirmed) }
     }
 
-    private fun edit(block: (RuleDraft) -> RuleDraft) = _state.update { it.copy(draft = block(it.draft), report = null) }
+    private fun edit(block: (RuleDraft) -> RuleDraft) = _state.update { it.copy(draft = block(it.draft), report = null, askedDate = false) }
 
     fun setMode(mode: EditorMode) = edit { it.copy(mode = mode, selection = null) }
 
@@ -225,11 +226,18 @@ class RuleEditorViewModel @Inject constructor(
     }
 
     fun save() {
+        if (_state.value.saving) return
         val draft = _state.value.draft
         if (!draft.canSave) {
             _state.update { it.copy(showErrors = true) }
             return
         }
+        // the message that is being taught still fits, so nobody would notice until the next one does not
+        if (draft.fixedDate != null && !_state.value.askedDate) {
+            _state.update { it.copy(askedDate = true) }
+            return
+        }
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             // a new rule goes last for its sender so packs and earlier rules keep winning
             val priority = draft.priority ?: ((rules.forSender(draft.sender).maxOfOrNull { it.priority } ?: 0) + 10)
@@ -265,10 +273,14 @@ class RuleEditorViewModel @Inject constructor(
         }
     }
 
-    fun categoriesFor(direction: Direction, all: List<Category>): List<Category> = when (direction) {
-        Direction.OUT -> all.filter { it.kind == CategoryKind.EXPENSE }
-        Direction.IN -> all.filter { it.kind == CategoryKind.INCOME }
-        Direction.IGNORE -> emptyList()
+    // an archived category is only listed while this rule still has it
+    fun categoriesFor(draft: RuleDraft, all: List<Category>): List<Category> {
+        val kind = when (draft.direction) {
+            Direction.OUT -> CategoryKind.EXPENSE
+            Direction.IN -> CategoryKind.INCOME
+            Direction.IGNORE -> return emptyList()
+        }
+        return all.filter { it.kind == kind && (!it.isArchived || it.id == draft.defaultCategoryId) }
     }
 
     companion object {

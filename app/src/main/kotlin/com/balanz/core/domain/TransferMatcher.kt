@@ -27,6 +27,8 @@ object TransferMatcher {
 
     private val OUTFLOWS = setOf(TxnType.EXPENSE, TxnType.UNKNOWN_OUT)
     private val INFLOWS = setOf(TxnType.INCOME, TxnType.UNKNOWN_IN)
+    private val MOVED = Regex("""\b(?:transfer(?:red)?|trf|cefts?|slips)\b""", RegexOption.IGNORE_CASE)
+    private val BOUGHT = Regex("""\b(?:pos|purchase)\b""", RegexOption.IGNORE_CASE)
 
     // the sending bank takes its charge on top, so a little more leaves than arrives
     fun feeCents(outflow: Transaction, inflow: Transaction): Long {
@@ -35,7 +37,7 @@ object TransferMatcher {
     }
 
     fun matches(outflow: Transaction, inflow: Transaction): Boolean {
-        if (outflow.type !in OUTFLOWS || inflow.type !in INFLOWS) return false
+        if (outflow.type !in OUTFLOWS || inflow.type !in INFLOWS || inflow.amountCents == 0L) return false
         if (outflow.transferGroupId != null || inflow.transferGroupId != null) return false
         val outAccount = outflow.accountId ?: return false
         val inAccount = inflow.accountId ?: return false
@@ -77,16 +79,18 @@ object TransferMatcher {
         val (part, whole) = if (outflow.source == TxnSource.SMS) outflow to inflow else inflow to outflow
         val start = whole.windowStart ?: return false
         return part.source == TxnSource.SMS && whole.source == TxnSource.INFERRED &&
-            part.amountCents < whole.amountCents && part.occurredAt in start..whole.occurredAt
+            part.amountCents in 1 until whole.amountCents && part.occurredAt in start..whole.occurredAt
     }
 
     // each transaction is used in at most one pair, exact amounts first then ones with a charge, then the closest in time
     fun suggestAll(transactions: List<Transaction>): List<TransferSuggestion> {
-        val whole = eachOnce(wholePairs(transactions).sortedWith(closest))
-        val sums = sums(transactions, whole)
+        val whole = eachOnce(wholePairs(transactions.filter { !it.isDecided() || !isPurchase(it) }).sortedWith(closest))
+        // something bought or already filed is no piece of a bigger amount that moved
+        val open = transactions.filter { !it.isDecided() && !isPurchase(it) }
+        val sums = sums(open, whole)
         val used = (whole + sums).ids()
-        val parts = transactions.filter { it.source == TxnSource.INFERRED }.flatMap { gap ->
-            transactions.mapNotNull {
+        val parts = open.filter { it.source == TxnSource.INFERRED }.flatMap { gap ->
+            open.mapNotNull {
                 when {
                     isPart(it, gap) -> TransferSuggestion(it, gap)
                     isPart(gap, it) -> TransferSuggestion(gap, it)
@@ -100,10 +104,19 @@ object TransferMatcher {
 
     // pairs sure enough to leave out of the totals until the user links them or files them as something else
     fun likely(transactions: List<Transaction>): List<TransferSuggestion> {
-        val undecided = transactions.filter { it.status == TxnStatus.PENDING || it.categoryId == null }
+        val undecided = transactions.filter { !it.isDecided() && !isPurchase(it) }
         val whole = eachOnce(wholePairs(undecided).filter { it.feeCents == 0L || it.inflow.source == TxnSource.SMS }.sortedWith(closest))
         return whole + sums(undecided, whole)
     }
+
+    // a shop payment that happens to match money arriving elsewhere is still a payment
+    fun isPurchase(txn: Transaction): Boolean {
+        if (!txn.type.isOutflow || txn.source != TxnSource.SMS) return false
+        val text = txn.rawSms.orEmpty()
+        return !MOVED.containsMatchIn(text) && (txn.merchant != null || BOUGHT.containsMatchIn(text))
+    }
+
+    private fun Transaction.isDecided() = status == TxnStatus.CONFIRMED && categoryId != null
 
     private fun List<TransferSuggestion>.ids() = flatMap { listOf(it.outflow.id, it.inflow.id) }.toSet()
 
