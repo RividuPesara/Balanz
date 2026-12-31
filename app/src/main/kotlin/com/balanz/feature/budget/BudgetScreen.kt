@@ -20,23 +20,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,16 +102,20 @@ fun BudgetRoute(
     bottomPadding: Dp,
     onInbox: () -> Unit,
     onOpen: (Long) -> Unit,
+    onCategory: (Long, LocalDate?) -> Unit,
+    onUpcoming: () -> Unit,
     viewModel: BudgetViewModel = hiltViewModel(),
     goalsViewModel: GoalsViewModel = hiltViewModel(),
+    upcomingViewModel: UpcomingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val goals by goalsViewModel.state.collectAsStateWithLifecycle()
+    val upcoming by upcomingViewModel.state.collectAsStateWithLifecycle()
     goals.edit?.let { GoalDialog(it, goalsViewModel) }
     BudgetScreen(
         state, bottomPadding,
         BudgetActions(
-            viewModel::previous, viewModel::next, { viewModel.startEdit(it.category) }, onInbox, viewModel::suggest,
+            viewModel::previous, viewModel::next, { onCategory(it.category.id, state.cycle?.start) }, onInbox, viewModel::suggest,
             acceptDraft = viewModel::acceptSuggestion,
             editDraft = viewModel::startEdit,
             removeDraft = viewModel::removeSuggestion,
@@ -115,8 +125,10 @@ fun BudgetRoute(
             openGoal = goalsViewModel::open,
             chooseAccounts = viewModel::chooseAccounts,
             open = onOpen,
+            upcoming = onUpcoming,
         ),
         goals.goals,
+        upcoming = upcoming,
     )
     state.choosingAccounts?.let { left ->
         AccountChecklistDialog(
@@ -134,35 +146,38 @@ fun BudgetRoute(
             confirmButton = { TextButton(viewModel::dismissNoHistory) { Text("OK") } },
         )
     }
-    state.edit?.let { e ->
-        AlertDialog(
-            onDismissRequest = viewModel::cancelEdit,
-            containerColor = Color.White,
-            title = { Text(if (e.category.monthlyBudgetCents == null) "Budget for ${e.category.name}" else "Change ${e.category.name} budget") },
-            text = {
-                BalanzTextField(
-                    e.text, viewModel::onEditText, "Each month",
-                    prefix = "LKR ",
-                    keyboardType = KeyboardType.Decimal,
-                    isError = e.showError,
-                    supporting = if (e.showError) amountProblem(e.text) else null,
-                )
-            },
-            confirmButton = { TextButton(viewModel::saveEdit) { Text("Save") } },
-            dismissButton = {
-                Row {
-                    if (e.category.monthlyBudgetCents != null) TextButton(viewModel::removeBudget) { Text("Remove", color = Balanz.colors.expense) }
-                    TextButton(viewModel::cancelEdit) { Text("Cancel") }
-                }
-            },
-        )
-    }
+    state.edit?.let { BudgetEditDialog(it, viewModel::onEditText, viewModel::saveEdit, viewModel::removeBudget, viewModel::cancelEdit) }
+}
+
+@Composable
+internal fun BudgetEditDialog(e: BudgetEdit, onText: (String) -> Unit, onSave: () -> Unit, onRemove: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = Color.White,
+        title = { Text(if (e.category.monthlyBudgetCents == null) "Budget for ${e.category.name}" else "Change ${e.category.name} budget") },
+        text = {
+            BalanzTextField(
+                e.text, onText, "Each month",
+                prefix = "LKR ",
+                keyboardType = KeyboardType.Decimal,
+                isError = e.showError,
+                supporting = if (e.showError) amountProblem(e.text) else null,
+            )
+        },
+        confirmButton = { TextButton(onSave) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (e.category.monthlyBudgetCents != null) TextButton(onRemove) { Text("Remove", color = Balanz.colors.expense) }
+                TextButton(onCancel) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 class BudgetActions(
     val previous: () -> Unit = {},
     val next: () -> Unit = {},
-    val edit: (CategorySpend) -> Unit = {},
+    val category: (CategorySpend) -> Unit = {},
     val inbox: () -> Unit = {},
     val suggest: () -> Unit = {},
     val acceptDraft: (Category) -> Unit = {},
@@ -174,6 +189,7 @@ class BudgetActions(
     val openGoal: (Goal) -> Unit = {},
     val chooseAccounts: () -> Unit = {},
     val open: (Long) -> Unit = {},
+    val upcoming: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -203,7 +219,7 @@ private fun UnfiledSheet(state: BudgetState, onOpen: (Long) -> Unit, onDismiss: 
 private val budgetTabs = listOf("Budgets", "Where it went")
 
 @Composable
-fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList(), startTab: Int = 0) {
+fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, goals: List<GoalProgress> = emptyList(), startTab: Int = 0, upcoming: UpcomingState = UpcomingState()) {
     val summary = state.summary
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var filing by rememberSaveable { mutableStateOf(false) }
@@ -213,7 +229,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
     }
     SheetScaffold(header = { BalanzTopBar("Budget") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
-            item(key = "cycle") { CycleRow(state, actions) }
+            item(key = "cycle") { CycleRow(state.cycle, state.isCurrent, state.daysLeft, actions.previous, actions.next) }
             item(key = "summary") { SummaryCard(state, actions.suggest, actions.chooseAccounts) }
 
             if (state.uncategorisedCount > 0) {
@@ -242,6 +258,13 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
             if (tab == 0 && state.suggestions.isNotEmpty()) {
                 item(key = "drafts-title") { SectionTitle("Suggested budgets") }
                 item(key = "drafts") { DraftsCard(state, actions) }
+            }
+
+            if (tab == 0 && state.isCurrent && !upcoming.loading) {
+                item(key = "upcoming-title") {
+                    SectionTitle("Upcoming payments", trailing = { TextButton(actions.upcoming) { Text("See all", style = MaterialTheme.typography.labelLarge) } })
+                }
+                item(key = "upcoming") { UpcomingCard(upcoming, actions.upcoming) }
             }
 
             val bills = summary.budgeted.filter { it.category.isFixed }
@@ -283,10 +306,10 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
                             val tint = parseHex(s.category.colorHex)
                             ListRow(
                                 s.category.name,
-                                subtitle = "Tap to set a budget",
+                                subtitle = "Tap to see it or set a budget",
                                 leading = { IconBadge(BalanzIcons.category(s.category.iconKey), tint = tint, container = tint.copy(alpha = 0.12f)) },
                                 trailing = { MoneyText(s.spentCents, MaterialTheme.typography.titleSmall, prefix = "", color = if (s.spentCents == 0L) Balanz.colors.muted else Balanz.colors.ink) },
-                                onClick = { actions.edit(s) },
+                                onClick = { actions.category(s) },
                             )
                         }
                     }
@@ -327,23 +350,23 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
 }
 
 @Composable
-private fun CycleRow(state: BudgetState, actions: BudgetActions) {
+internal fun CycleRow(cycle: Cycle?, isCurrent: Boolean, daysLeft: Int, onPrevious: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous cycle", actions.previous)
+        CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous cycle", onPrevious)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                state.cycle?.let { cycleLabel(it, LocalDate.now()) }.orEmpty(),
+                cycle?.let { cycleLabel(it, LocalDate.now()) }.orEmpty(),
                 style = MaterialTheme.typography.titleMedium,
                 color = Balanz.colors.ink,
             )
             Text(
-                if (state.isCurrent) "${state.daysLeft} ${if (state.daysLeft == 1) "day" else "days"} left" else "Earlier month",
+                if (isCurrent) "${daysLeft} ${if (daysLeft == 1) "day" else "days"} left" else "Earlier month",
                 style = MaterialTheme.typography.bodySmall,
                 color = Balanz.colors.muted,
             )
         }
-        if (state.isCurrent) Spacer(Modifier.width(36.dp))
-        else CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next cycle", actions.next)
+        if (isCurrent) Spacer(Modifier.width(36.dp))
+        else CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next cycle", onNext)
     }
 }
 
@@ -413,6 +436,39 @@ private fun AccountsLine(state: BudgetState, onAccounts: () -> Unit) {
     }
 }
 
+private const val UPCOMING_ROWS = 3
+
+@Composable
+private fun UpcomingCard(upcoming: UpcomingState, onOpen: () -> Unit) {
+    BalanzCard(contentPadding = PaddingValues(0.dp)) {
+        if (upcoming.payments.isEmpty()) {
+            ListRow(
+                "Nothing coming up",
+                subtitle = "Rent, bills and subscriptions show up after three months",
+                leading = { IconBadge(Icons.Outlined.EventRepeat, tint = Balanz.colors.primary, container = Balanz.colors.primary.copy(alpha = 0.12f)) },
+                onClick = onOpen,
+            )
+        }
+        upcoming.payments.take(UPCOMING_ROWS).forEachIndexed { i, p ->
+            if (i > 0) RowDivider()
+            UpcomingRow(p, upcoming, onOpen)
+        }
+    }
+}
+
+private val goalDay = DateTimeFormatter.ofPattern("d MMM yyyy")
+
+internal fun goalPlan(g: GoalProgress, today: LocalDate): String? {
+    val date = g.goal.targetDate?.takeIf { !g.reached } ?: return null
+    val left = formatMoney(g.leftCents)
+    val month = g.perMonthCents(today)
+    return when {
+        date < today -> "$left short on ${date.format(goalDay)}"
+        month != null -> "Save ${formatMoney(month)} a month to get there by ${date.format(goalDay)}"
+        else -> "Save $left by ${date.format(goalDay)}"
+    }
+}
+
 @Composable
 private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
@@ -436,13 +492,41 @@ private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
                     onClick = { actions.openGoal(g.goal) },
                 )
                 LevelBar(g.ratio, Balanz.colors.income, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).height(6.dp))
+                goalPlan(g, LocalDate.now())?.let {
+                    Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), style = MaterialTheme.typography.bodySmall, color = Balanz.colors.inkSecondary)
+                }
             }
         }
     }
 }
 
+// the material picker works in utc midnight
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GoalDateDialog(current: LocalDate?, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val today = LocalDate.now()
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = current?.let { it.toEpochDay() * DAY_MILLIS },
+        selectableDates = remember(today) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis / DAY_MILLIS > today.toEpochDay()
+                override fun isSelectableYear(year: Int) = year >= today.year
+            }
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton({ picker.selectedDateMillis?.let { onPick(LocalDate.ofEpochDay(it / DAY_MILLIS)) } ?: onDismiss() }) { Text("OK") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    ) { DatePicker(picker) }
+}
+
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+
 @Composable
 private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
+    var pickingDate by remember { mutableStateOf(false) }
+    if (pickingDate) GoalDateDialog(e.date, { d -> vm.change { it.copy(date = d) }; pickingDate = false }) { pickingDate = false }
     if (e.original != null && e.confirmDelete) {
         AlertDialog(
             onDismissRequest = vm::cancelDelete,
@@ -483,6 +567,15 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
                     isError = e.showErrors && e.savedCents == null,
                     supporting = "Payments you send to this goal are added on top",
                 )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reach it by", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                        Text(e.date?.format(goalDay) ?: "No date", style = MaterialTheme.typography.bodyLarge, color = Balanz.colors.ink)
+                    }
+                    if (e.date != null) TextButton({ vm.change { it.copy(date = null) } }) { Text("Clear") }
+                    TextButton({ pickingDate = true }) { Text(if (e.date == null) "Pick a date" else "Change") }
+                }
             }
         },
         confirmButton = { TextButton(vm::save) { Text("Save") } },
@@ -581,7 +674,7 @@ private fun BillRow(s: CategorySpend, actions: BudgetActions) {
                 StatusPill("Paid", if (extra > budget * RecurringFinder.TOLERANCE) Balanz.colors.warning else Balanz.colors.income)
             }
         },
-        onClick = { actions.edit(s) },
+        onClick = { actions.category(s) },
     )
 }
 
@@ -602,14 +695,14 @@ private fun BudgetRow(s: CategorySpend, actions: BudgetActions) {
                     Text(if (left < 0) "over" else "left", style = MaterialTheme.typography.bodySmall, color = if (left < 0) Balanz.colors.expense else Balanz.colors.muted)
                 }
             },
-            onClick = { actions.edit(s) },
+            onClick = { actions.category(s) },
         )
         LevelBar(s.ratio ?: 0.0, color, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).height(6.dp))
     }
 }
 
 @Composable
-private fun levelColor(level: BudgetLevel?): Color = when (level) {
+internal fun levelColor(level: BudgetLevel?): Color = when (level) {
     BudgetLevel.OVER -> Balanz.colors.expense
     BudgetLevel.NEAR -> Balanz.colors.warning
     else -> Balanz.colors.primary
@@ -715,7 +808,7 @@ private const val RANKED_ROWS = 6
 private val trendMonth = DateTimeFormatter.ofPattern("MMM")
 private val trendDay = DateTimeFormatter.ofPattern("d MMM")
 
-private fun trendLabel(start: LocalDate): String = start.format(if (start.dayOfMonth == 1) trendMonth else trendDay)
+internal fun trendLabel(start: LocalDate): String = start.format(if (start.dayOfMonth == 1) trendMonth else trendDay)
 
 @Composable
 private fun TrendCard(trend: List<CycleSpend>, average: Long?) {

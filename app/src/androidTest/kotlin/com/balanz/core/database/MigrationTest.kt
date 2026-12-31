@@ -145,6 +145,19 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate8To9_keepsGoalsWithoutADate() {
+        helper.createDatabase(TEST_DB, 8).use { db ->
+            db.execSQL("INSERT INTO goals (id, name, targetCents, manualCents, createdAt, isArchived) VALUES (1, 'Trip', 6000000, 500, 9, 0)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 9, true).use { db ->
+            db.query("SELECT name, targetCents, manualCents, targetDay FROM goals WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(listOf("Trip", "6000000", "500", null), (0..3).map { c.getString(it) })
+            }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

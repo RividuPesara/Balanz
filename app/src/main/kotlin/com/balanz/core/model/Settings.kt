@@ -18,6 +18,8 @@ data class Settings(
     val dismissedRecurring: Set<String> = emptySet(),
     val cardBillPayees: Set<String> = emptySet(),
     val notCardBills: Set<String> = emptySet(),
+    val paymentReminders: Boolean = true,
+    val hiddenUpcoming: Set<String> = emptySet(),
     // null means worked out from the account balances
     val startingBalanceCents: Long? = null,
     val lastUpdateCheckAt: Long? = null,

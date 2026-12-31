@@ -10,6 +10,7 @@ import com.balanz.core.model.SmsRule
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.UnmatchedSms
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
 
 fun AccountEntity.toModel() = Account(id, name, iconKey, sender, accountSuffix, balanceCents, balanceUpdatedAt, isArchived, isCredit, countedAt)
 
@@ -57,8 +58,8 @@ fun CategoryRuleEntity.toModel() = CategoryRule(
 fun CategoryRule.toEntity(createdAt: Long) =
     CategoryRuleEntity(id, name, categoryId, ruleJson.encodeToString(conditions), matchAll, enabled, sortOrder, createdAt)
 
-fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived)
+fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived, targetDay?.let(LocalDate::ofEpochDay))
 
-fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived)
+fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived, targetDate?.toEpochDay())
 
 fun TagEntity.toModel() = Tag(id, name)

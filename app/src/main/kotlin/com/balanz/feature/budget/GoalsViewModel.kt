@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 data class GoalEdit(
@@ -22,6 +23,7 @@ data class GoalEdit(
     val name: String = "",
     val target: String = "",
     val saved: String = "",
+    val date: LocalDate? = null,
     val showErrors: Boolean = false,
     val confirmDelete: Boolean = false,
 ) {
@@ -44,7 +46,7 @@ class GoalsViewModel @Inject constructor(private val goals: GoalRepo) : ViewMode
     fun startNew() = edit.update { GoalEdit() }
 
     fun open(goal: Goal) = edit.update {
-        GoalEdit(goal, goal.name, formatMoney(goal.targetCents), goal.manualCents.takeIf { it > 0 }?.let { formatMoney(it) }.orEmpty())
+        GoalEdit(goal, goal.name, formatMoney(goal.targetCents), goal.manualCents.takeIf { it > 0 }?.let { formatMoney(it) }.orEmpty(), goal.targetDate)
     }
 
     fun change(block: (GoalEdit) -> GoalEdit) = edit.update { it?.let(block) }
@@ -63,9 +65,9 @@ class GoalsViewModel @Inject constructor(private val goals: GoalRepo) : ViewMode
             val saved = requireNotNull(e.savedCents)
             val old = e.original
             if (old == null) {
-                goals.add(Goal(name = e.name.trim(), targetCents = target, manualCents = saved))
+                goals.add(Goal(name = e.name.trim(), targetCents = target, manualCents = saved, targetDate = e.date))
             } else {
-                goals.update(old.copy(name = e.name.trim(), targetCents = target, manualCents = saved))
+                goals.update(old.copy(name = e.name.trim(), targetCents = target, manualCents = saved, targetDate = e.date))
             }
         }
     }

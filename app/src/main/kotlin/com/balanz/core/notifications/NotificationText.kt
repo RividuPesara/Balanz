@@ -11,6 +11,7 @@ enum class AlertChannel(val id: String, val title: String, val description: Stri
     TRANSFER("transfers", "Possible transfers", "Money that looks like it moved between your accounts"),
     UNMATCHED("unmatched", "Messages to teach", "Bank messages Balanz cannot read yet"),
     BUDGET("budget", "Budget alerts", "When a category reaches 80% or 100% of its budget"),
+    REMINDER("payment_reminders", "Payment reminders", "The day before a monthly payment is due"),
 }
 
 data class Alert(val channel: AlertChannel, val title: String, val text: String)
@@ -79,6 +80,12 @@ object NotificationText {
         AlertChannel.UNMATCHED,
         "New bank: $sender",
         "$sender sent a payment message. Add it as an account so Balanz can track it",
+    )
+
+    fun reminder(name: String, amountCents: Long, varies: Boolean, dueToday: Boolean) = Alert(
+        AlertChannel.REMINDER,
+        "$name is due ${if (dueToday) "today" else "tomorrow"}",
+        if (varies) "It was ${formatLkr(amountCents)} last time" else "About ${formatLkr(amountCents)}, going by your earlier payments",
     )
 
     fun budget(categoryName: String, spentCents: Long, budgetCents: Long) = Alert(

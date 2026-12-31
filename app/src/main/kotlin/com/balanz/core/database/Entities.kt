@@ -114,6 +114,7 @@ data class GoalEntity(
     val manualCents: Long = 0,
     val createdAt: Long,
     val isArchived: Boolean = false,
+    val targetDay: Long? = null,
 )
 
 @Entity(tableName = "tags", indices = [Index(value = ["name"], unique = true)])
