@@ -5,6 +5,7 @@ import com.balanz.core.model.Category
 import com.balanz.core.model.Tag
 import com.balanz.core.model.Goal
 import com.balanz.core.model.CategoryRule
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.model.RuleCondition
 import com.balanz.core.model.SmsRule
 import com.balanz.core.model.Transaction
@@ -61,5 +62,9 @@ fun CategoryRule.toEntity(createdAt: Long) =
 fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived, targetDay?.let(LocalDate::ofEpochDay))
 
 fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived, targetDate?.toEpochDay())
+
+fun PlannedPaymentEntity.toModel() = PlannedPayment(id, name, amountCents, dayOfMonth, categoryId, cardAccountId, paidThroughDay?.let(LocalDate::ofEpochDay), createdAt)
+
+fun PlannedPayment.toEntity() = PlannedPaymentEntity(id, name, amountCents, dayOfMonth, categoryId, cardAccountId, paidThrough?.toEpochDay(), createdAt)
 
 fun TagEntity.toModel() = Tag(id, name)

@@ -1,6 +1,7 @@
 package com.balanz.core.domain
 
 import com.balanz.core.model.Category
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
 import java.time.Instant
@@ -19,6 +20,9 @@ data class UpcomingPayment(
     val varies: Boolean,
     val due: LocalDate,
     val past: List<Transaction>,
+    // set when the user added it by hand
+    val plan: PlannedPayment? = null,
+    val isCard: Boolean = false,
 )
 
 object UpcomingPayments {
@@ -43,6 +47,12 @@ object UpcomingPayments {
         val waiting = (paid - byShop.flatten().toSet() - byCategory.flatten().toSet()).filter { it.categoryId == null && it.merchant.isNullOrBlank() }.toMutableList()
         val current = byCategory.map { s -> latest(s, waiting, zone)?.let { waiting -= it; s + it } ?: s }
         return (byShop + current).mapNotNull { next(it, today, zone) }.sortedWith(compareBy({ it.due }, { -it.amountCents }))
+    }
+
+    // an estimate from earlier payments, the bank's own due day can be a little later
+    fun cardBills(settled: List<Transaction>, cards: Map<Long, String>, today: LocalDate, zone: ZoneId): List<UpcomingPayment> = cards.flatMap { (id, card) ->
+        repeats(PlannedPayments.cardPayments(id, settled, cards.keys), sameBill = true).mapNotNull { next(it, today, zone) }
+            .map { it.copy(name = "$card bill", accountId = id, categoryId = null, isCard = true) }
     }
 
     private fun payer(t: Transaction) = "${t.accountId}:${t.merchant?.trim().orEmpty().lowercase()}"
@@ -115,7 +125,7 @@ object PaymentReminderPlanner {
 
     // the due day can shift a little when older messages come in
     private fun isFor(sent: String, p: UpcomingPayment): Boolean =
-        UpcomingPayments.isSame(sent.substringBeforeLast('/'), p) && day(sent)?.let { abs(it.toEpochDay() - p.due.toEpochDay()) <= UpcomingPayments.NEAR_DAYS } == true
+        sent.substringBeforeLast('/').let { if (p.plan != null) it == p.key else UpcomingPayments.isSame(it, p) } && day(sent)?.let { abs(it.toEpochDay() - p.due.toEpochDay()) <= UpcomingPayments.NEAR_DAYS } == true
 
     private fun key(p: UpcomingPayment) = "${p.key}/${p.due}"
 }

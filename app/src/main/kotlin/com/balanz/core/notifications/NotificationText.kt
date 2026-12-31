@@ -85,7 +85,8 @@ object NotificationText {
     fun reminder(name: String, amountCents: Long, varies: Boolean, dueToday: Boolean) = Alert(
         AlertChannel.REMINDER,
         "$name is due ${if (dueToday) "today" else "tomorrow"}",
-        if (varies) "It was ${formatLkr(amountCents)} last time" else "About ${formatLkr(amountCents)}, going by your earlier payments",
+        if (amountCents == 0L) "Check the bill for the amount"
+        else if (varies) "It was ${formatLkr(amountCents)} last time" else "About ${formatLkr(amountCents)}, going by your earlier payments",
     )
 
     fun budget(categoryName: String, spentCents: Long, budgetCents: Long) = Alert(

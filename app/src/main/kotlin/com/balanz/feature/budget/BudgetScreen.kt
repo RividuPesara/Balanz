@@ -444,7 +444,7 @@ private fun UpcomingCard(upcoming: UpcomingState, onOpen: () -> Unit) {
         if (upcoming.payments.isEmpty()) {
             ListRow(
                 "Nothing coming up",
-                subtitle = "Rent, bills and subscriptions show up after three months",
+                subtitle = "Tap to add rent, a bill or a subscription",
                 leading = { IconBadge(Icons.Outlined.EventRepeat, tint = Balanz.colors.primary, container = Balanz.colors.primary.copy(alpha = 0.12f)) },
                 onClick = onOpen,
             )

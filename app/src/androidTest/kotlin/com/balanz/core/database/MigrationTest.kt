@@ -158,6 +158,17 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate9To10_addsPlannedPayments() {
+        helper.createDatabase(TEST_DB, 9).close()
+        helper.runMigrationsAndValidate(TEST_DB, 10, true).use { db ->
+            db.query("SELECT COUNT(*) FROM planned_payments").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(0, c.getInt(0))
+            }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

@@ -2,6 +2,7 @@ package com.balanz.core.data
 
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
+import com.balanz.core.domain.PlannedPayments
 import com.balanz.core.domain.UpcomingPayment
 import com.balanz.core.domain.UpcomingPayments
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,8 @@ data class Upcoming(val payments: List<UpcomingPayment>, val hiddenCount: Int, v
 class UpcomingRepo @Inject constructor(
     private val transactions: TransactionRepo,
     private val categories: CategoryRepo,
+    private val accounts: AccountRepo,
+    private val planned: PlannedPaymentRepo,
     private val settings: SettingsRepo,
     private val clock: Clock,
 ) {
@@ -30,13 +33,18 @@ class UpcomingRepo @Inject constructor(
     fun observe(): Flow<Upcoming> = combine(
         transactions.observeBetween(0, Long.MAX_VALUE),
         transactions.observeLikely(),
-        categories.observeAll(),
+        combine(categories.observeAll(), accounts.observeActive(), planned.observeAll(), ::Triple),
         settings.settings.map { it.hiddenUpcoming }.distinctUntilChanged(),
         // the cycle does not matter, it comes again on each new day
         CycleCalculator(1, zone).cycles(clock::now),
-    ) { txns, transfers, cats, hidden, _ ->
+    ) { txns, transfers, (cats, accountList, plans), hidden, _ ->
         val today = today()
-        val (gone, shown) = UpcomingPayments.find(MoneyTotals.countable(txns, transfers), cats, today, zone).partition { p -> hidden.any { UpcomingPayments.isSame(it, p) } }
-        Upcoming(shown, gone.size, today)
+        val cards = accountList.filter { it.isCredit }.associate { it.id to it.name }
+        val settled = MoneyTotals.settled(txns)
+        val spent = MoneyTotals.countable(txns, transfers)
+        val added = PlannedPayments.find(plans, spent, settled, cards, today, zone)
+        val found = (UpcomingPayments.find(spent, cats, today, zone) + UpcomingPayments.cardBills(settled, cards, today, zone)).filter { f -> added.none { PlannedPayments.covers(it, f) } }
+        val (gone, shown) = found.partition { p -> hidden.any { UpcomingPayments.isSame(it, p) } }
+        Upcoming((added + shown).sortedWith(compareBy({ it.due }, { -it.amountCents })), gone.size, today)
     }.flowOn(Dispatchers.Default)
 }

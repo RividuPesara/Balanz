@@ -7,7 +7,10 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.PlannedPaymentRepo
 import com.balanz.core.data.UpcomingRepo
+import com.balanz.core.model.Account
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -39,7 +42,8 @@ class PaymentRemindersTest {
     private val zone = ZoneId.systemDefault()
     private val graph by lazy { TestGraph(tmp.root) }
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
-    private val upcoming by lazy { UpcomingRepo(graph.transactions, categories, graph.settings, graph.clock) }
+    private val planned by lazy { PlannedPaymentRepo(graph.db, graph.clock) }
+    private val upcoming by lazy { UpcomingRepo(graph.transactions, categories, graph.accounts, planned, graph.settings, graph.clock) }
     private val reminders by lazy { PaymentReminders(upcoming, categories, graph.settings, TxnNotifier(app).also { it.createChannels() }) }
 
     @After fun tearDown() = graph.close()
@@ -120,5 +124,36 @@ class PaymentRemindersTest {
         val category = categories.observeAll().first().first { !it.isFixed }
         ids.forEach { graph.transactions.setCategory(it, category.id, confirm = true) }
         assertTrue(upcoming.observe().first().payments.isEmpty())
+    }
+
+    @Test fun aPaymentAddedByHandIsRemindedAndReplacesTheOneFound() = runBlocking<Unit> {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        netflix()
+        planned.add(PlannedPayment(name = "Netflix", amountCents = 1500_00, dayOfMonth = 5))
+
+        assertEquals("Netflix", upcoming.observe().first().payments.single().name)
+        reminders.check()
+        reminders.check()
+        assertEquals(listOf("Netflix is due tomorrow"), titles())
+    }
+
+    @Test fun aCardBillWithNoAmountIsReminded() = runBlocking<Unit> {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        graph.clock.time = millis(LocalDate.of(2026, 12, 4))
+        val card = graph.accounts.add(Account(name = "Visa", iconKey = null, sender = "CARD", accountSuffix = null, balanceCents = null, balanceUpdatedAt = null, isCredit = true))
+        planned.add(PlannedPayment(name = "Visa bill", amountCents = null, dayOfMonth = 5, cardAccountId = card))
+        reminders.check()
+
+        val sent = shadowOf(manager).allNotifications.single().extras
+        assertEquals("Visa bill is due tomorrow" to "Check the bill for the amount", sent.getString(Notification.EXTRA_TITLE) to sent.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test fun deletingACategoryKeepsThePlannedPayment() = runBlocking<Unit> {
+        val (a, b) = categories.observeAll().first()
+        planned.add(PlannedPayment(name = "Gym", amountCents = 900_00, dayOfMonth = 5, categoryId = a.id))
+        categories.delete(a.id, moveTransactionsTo = b.id)
+        assertEquals(b.id, planned.observeAll().first().single().categoryId)
+        categories.delete(b.id, moveTransactionsTo = null)
+        assertEquals(null, planned.observeAll().first().single().categoryId)
     }
 }

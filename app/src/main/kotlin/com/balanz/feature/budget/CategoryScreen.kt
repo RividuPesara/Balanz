@@ -45,6 +45,7 @@ import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.CategorySpend
 import com.balanz.core.domain.UpcomingPayment
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.ui.MoneyText
 import com.balanz.core.ui.TransactionRow
 
@@ -58,10 +59,11 @@ fun CategoryRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val upcoming by upcomingViewModel.state.collectAsStateWithLifecycle()
+    upcoming.edit?.let { PlannedDialog(it, upcoming, upcomingViewModel) }
     state.edit?.let { BudgetEditDialog(it, viewModel::onEditText, viewModel::saveEdit, viewModel::removeBudget, viewModel::cancelEdit) }
     CategoryScreen(
         state, upcoming.copy(payments = upcoming.payments.filter { it.categoryId == viewModel.categoryId }), bottomPadding,
-        onBack, viewModel::previous, viewModel::next, viewModel::startEdit, onOpen, upcomingViewModel::hide,
+        onBack, viewModel::previous, viewModel::next, viewModel::startEdit, onOpen, upcomingViewModel::hide, upcomingViewModel::startEdit, upcomingViewModel::markPaid,
     )
 }
 
@@ -76,9 +78,11 @@ fun CategoryScreen(
     onEdit: () -> Unit = {},
     onOpen: (Long) -> Unit = {},
     onHide: (UpcomingPayment) -> Unit = {},
+    onEditPlanned: (PlannedPayment) -> Unit = {},
+    onPaid: (UpcomingPayment) -> Unit = {},
 ) {
     var picked by remember { mutableStateOf<UpcomingPayment?>(null) }
-    picked?.let { p -> UpcomingDialog(p, upcoming.nameOf(p), onHide = { onHide(p); picked = null }) { picked = null } }
+    picked?.let { p -> UpcomingDialog(p, upcoming.nameOf(p), onHide, onEditPlanned, onPaid) { picked = null } }
     val spend = state.spend
     SheetScaffold(
         header = {

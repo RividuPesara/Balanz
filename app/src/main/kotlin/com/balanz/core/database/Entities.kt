@@ -117,6 +117,18 @@ data class GoalEntity(
     val targetDay: Long? = null,
 )
 
+@Entity(tableName = "planned_payments")
+data class PlannedPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amountCents: Long?,
+    val dayOfMonth: Int,
+    val categoryId: Long?,
+    val cardAccountId: Long?,
+    val paidThroughDay: Long?,
+    val createdAt: Long,
+)
+
 @Entity(tableName = "tags", indices = [Index(value = ["name"], unique = true)])
 data class TagEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

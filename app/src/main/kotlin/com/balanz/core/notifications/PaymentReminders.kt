@@ -37,7 +37,7 @@ class PaymentReminders @Inject constructor(
         val plan = PaymentReminderPlanner.plan(now.payments, now.today, settings.remindersSent())
         plan.post.forEach { p ->
             val name = p.name ?: p.categoryId?.let { categories.get(it)?.name } ?: "A monthly payment"
-            notifier.post(NotificationText.reminder(name, p.amountCents, p.varies, p.due == now.today), OpenTarget.UPCOMING, p.past.first().id)
+            notifier.post(NotificationText.reminder(name, p.amountCents, p.varies, p.due == now.today), OpenTarget.UPCOMING, p.plan?.let { -it.id } ?: p.past.first().id)
         }
         settings.setRemindersSent(plan.sent)
     }

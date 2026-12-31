@@ -1,5 +1,6 @@
 package com.balanz.feature.budget
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +36,7 @@ import com.balanz.core.designsystem.component.BalanzTopBar
 import com.balanz.core.designsystem.component.EmptyState
 import com.balanz.core.designsystem.component.IconBadge
 import com.balanz.core.designsystem.component.ListRow
+import com.balanz.core.designsystem.component.PrimaryButton
 import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SheetScaffold
@@ -41,6 +45,7 @@ import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.UpcomingPayment
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.ui.MoneyText
 import java.time.Instant
 import java.time.LocalDate
@@ -51,7 +56,8 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun UpcomingRoute(bottomPadding: Dp, onBack: () -> Unit, viewModel: UpcomingViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    UpcomingScreen(state, bottomPadding, onBack, viewModel::hide, viewModel::showHidden, viewModel::setReminders)
+    state.edit?.let { PlannedDialog(it, state, viewModel) }
+    UpcomingScreen(state, bottomPadding, onBack, viewModel::hide, viewModel::showHidden, viewModel::setReminders, viewModel::startNew, viewModel::startEdit, viewModel::markPaid)
 }
 
 @Composable
@@ -62,52 +68,58 @@ fun UpcomingScreen(
     onHide: (UpcomingPayment) -> Unit = {},
     onShowHidden: () -> Unit = {},
     onReminders: (Boolean) -> Unit = {},
+    onAdd: () -> Unit = {},
+    onEdit: (PlannedPayment) -> Unit = {},
+    onPaid: (UpcomingPayment) -> Unit = {},
 ) {
     var open by remember { mutableStateOf<UpcomingPayment?>(null) }
-    open?.let { p -> UpcomingDialog(p, state.nameOf(p), onHide = { onHide(p); open = null }) { open = null } }
+    open?.let { p -> UpcomingDialog(p, state.nameOf(p), onHide, onEdit, onPaid) { open = null } }
     SheetScaffold(header = { BalanzTopBar("Upcoming payments", onBack = onBack) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding)) {
-            if (state.payments.isNotEmpty()) {
-                item(key = "summary") {
-                    BalanzCard(contentPadding = PaddingValues(16.dp)) {
-                        Text("Next ${UpcomingState.DAYS_AHEAD} days", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
-                        MoneyText(state.soonCents, MaterialTheme.typography.displaySmall)
-                        Text(
-                            "${state.soonCount} ${if (state.soonCount == 1) "payment" else "payments"}, going by what you paid last time",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Balanz.colors.muted,
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding + 68.dp)) {
+                if (state.payments.isNotEmpty()) {
+                    item(key = "summary") {
+                        BalanzCard(contentPadding = PaddingValues(16.dp)) {
+                            Text("Next ${UpcomingState.DAYS_AHEAD} days", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+                            MoneyText(state.soonCents, MaterialTheme.typography.displaySmall)
+                            Text(
+                                "${state.soonCount} ${if (state.soonCount == 1) "payment" else "payments"}, going by what you added or paid last time",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Balanz.colors.muted,
+                            )
+                        }
+                    }
+                    item(key = "title") { SectionTitle("Coming up") }
+                    item(key = "list") {
+                        BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                            state.payments.forEachIndexed { i, p ->
+                                if (i > 0) RowDivider()
+                                UpcomingRow(p, state) { open = p }
+                            }
+                        }
+                    }
+                } else if (!state.loading) {
+                    item(key = "empty") {
+                        EmptyState(
+                            "Nothing coming up", "Rent, bills and subscriptions show up here once Balanz has seen them three months in a row. You can also add one yourself.",
+                            icon = Icons.Outlined.EventRepeat, modifier = Modifier.padding(top = 32.dp),
                         )
                     }
                 }
-                item(key = "title") { SectionTitle("Coming up") }
-                item(key = "list") {
-                    BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                        state.payments.forEachIndexed { i, p ->
-                            if (i > 0) RowDivider()
-                            UpcomingRow(p, state) { open = p }
-                        }
-                    }
-                }
-            } else if (!state.loading) {
-                item(key = "empty") {
-                    EmptyState(
-                        "Nothing coming up", "Rent, bills and subscriptions show up here once Balanz has seen them three months in a row.",
-                        icon = Icons.Outlined.EventRepeat, modifier = Modifier.padding(top = 32.dp),
-                    )
-                }
-            }
-            if (!state.loading) {
-                item(key = "options") {
-                    Spacer(Modifier.height(16.dp))
-                    BalanzCard(contentPadding = PaddingValues(0.dp)) {
-                        ToggleRow("Remind me the day before", state.reminders, onReminders, subtitle = "A notification at about 9 in the morning")
-                        if (state.hiddenCount > 0) {
-                            RowDivider()
-                            ListRow("Show hidden payments", subtitle = "${state.hiddenCount} you said ${if (state.hiddenCount == 1) "is" else "are"} not monthly", onClick = onShowHidden)
+                if (!state.loading) {
+                    item(key = "options") {
+                        Spacer(Modifier.height(16.dp))
+                        BalanzCard(contentPadding = PaddingValues(0.dp)) {
+                            ToggleRow("Remind me the day before", state.reminders, onReminders, subtitle = "A notification at about 9 in the morning")
+                            if (state.hiddenCount > 0) {
+                                RowDivider()
+                                ListRow("Show hidden payments", subtitle = "${state.hiddenCount} you said ${if (state.hiddenCount == 1) "is" else "are"} not monthly", onClick = onShowHidden)
+                            }
                         }
                     }
                 }
             }
+            PrimaryButton("Add payment", onAdd, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = bottomPadding), icon = Icons.Rounded.Add)
         }
     }
 }
@@ -128,9 +140,10 @@ internal fun UpcomingRow(p: UpcomingPayment, state: UpcomingState, onClick: () -
     ListRow(
         state.nameOf(p),
         subtitle = dueText(p.due, state.today),
-        leading = { IconBadge(category?.let { BalanzIcons.category(it.iconKey) } ?: Icons.Outlined.EventRepeat, tint = tint, container = tint.copy(alpha = 0.12f)) },
+        leading = { IconBadge(category?.let { BalanzIcons.category(it.iconKey) } ?: if (p.isCard) Icons.Outlined.CreditCard else Icons.Outlined.EventRepeat, tint = tint, container = tint.copy(alpha = 0.12f)) },
         trailing = {
-            Column(horizontalAlignment = Alignment.End) {
+            if (p.amountCents == 0L) Text("Check bill", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+            else Column(horizontalAlignment = Alignment.End) {
                 MoneyText(p.amountCents, MaterialTheme.typography.titleSmall, prefix = "")
                 if (p.varies) Text("last time", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
             }
@@ -143,14 +156,15 @@ private const val PAST_ROWS = 4
 private val paidDay = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 @Composable
-internal fun UpcomingDialog(p: UpcomingPayment, name: String, onHide: () -> Unit, onDismiss: () -> Unit) {
+internal fun UpcomingDialog(p: UpcomingPayment, name: String, onHide: (UpcomingPayment) -> Unit, onEdit: (PlannedPayment) -> Unit, onPaid: (UpcomingPayment) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
         title = { Text(name) },
         text = {
             Column {
-                Text("Paid before", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                if (p.past.isEmpty()) Text("No payment seen yet. It moves to the next month when the bank message arrives, or when you mark it as paid.", style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.inkSecondary)
+                else Text("Paid before", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                 p.past.take(PAST_ROWS).forEach { t ->
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         Text(Instant.ofEpochMilli(t.occurredAt).atZone(ZoneId.systemDefault()).format(paidDay), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink)
@@ -160,6 +174,13 @@ internal fun UpcomingDialog(p: UpcomingPayment, name: String, onHide: () -> Unit
             }
         },
         confirmButton = { TextButton(onDismiss) { Text("Close") } },
-        dismissButton = { TextButton(onHide) { Text("Not monthly", color = Balanz.colors.expense) } },
+        dismissButton = {
+            val plan = p.plan
+            if (plan == null) TextButton({ onHide(p); onDismiss() }) { Text("Not monthly", color = Balanz.colors.expense) }
+            else Row {
+                TextButton({ onEdit(plan); onDismiss() }) { Text("Edit") }
+                TextButton({ onPaid(p); onDismiss() }) { Text("Mark as paid") }
+            }
+        },
     )
 }

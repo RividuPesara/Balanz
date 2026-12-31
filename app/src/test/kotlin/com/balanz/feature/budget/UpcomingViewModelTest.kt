@@ -1,0 +1,81 @@
+package com.balanz.feature.budget
+
+import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.PlannedPaymentRepo
+import com.balanz.core.data.UpcomingRepo
+import com.balanz.core.model.Account
+import com.balanz.core.sms.TestGraph
+import com.balanz.feature.MainDispatcherRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+class UpcomingViewModelTest {
+
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val graph by lazy { TestGraph(tmp.root).also { it.clock.time = LocalDate.of(2026, 12, 20).atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() } }
+    private val vm by lazy {
+        val categories = CategoryRepo(graph.db, graph.clock)
+        val planned = PlannedPaymentRepo(graph.db, graph.clock)
+        graph.screen(UpcomingViewModel(UpcomingRepo(graph.transactions, categories, graph.accounts, planned, graph.settings, graph.clock), categories, graph.accounts, planned, graph.settings))
+    }
+
+    @After fun tearDown() = graph.close()
+
+    private suspend fun until(check: (UpcomingState) -> Boolean) = withTimeout(5_000) { vm.state.first { !it.loading && check(it) } }
+
+    @Test fun aPaymentIsAddedPaidChangedAndDeleted() = runBlocking<Unit> {
+        until { true }
+        vm.startNew()
+        vm.save()
+        assertTrue(until { it.edit?.showErrors == true }.payments.isEmpty())
+        vm.change { it.copy(name = "Gym", amount = "2,500", day = "25") }
+        vm.save()
+        val added = until { it.payments.isNotEmpty() }.payments.single()
+        assertEquals(LocalDate.of(2026, 12, 25) to 2500_00L, added.due to added.amountCents)
+
+        vm.markPaid(added)
+        val next = until { it.payments.single().due.monthValue == 1 }.payments.single()
+        vm.startEdit(next.plan!!)
+        vm.change { it.copy(day = "28") }
+        vm.save()
+        until { it.payments.single().due == LocalDate.of(2027, 1, 28) }
+
+        vm.startEdit(vm.state.value.payments.single().plan!!)
+        vm.askDelete()
+        assertEquals(1, until { it.edit?.confirmDelete == true }.payments.size)
+        vm.delete()
+        until { it.payments.isEmpty() }
+    }
+
+    @Test fun aCardBillNeedsNoAmountOrName() = runBlocking<Unit> {
+        graph.accounts.add(Account(name = "Visa", iconKey = null, sender = "CARD", accountSuffix = null, balanceCents = null, balanceUpdatedAt = null, isCredit = true))
+        until { it.cards.isNotEmpty() }
+        vm.startNew()
+        vm.change { it.copy(isCard = true, day = "15") }
+        vm.save()
+        val bill = until { it.payments.isNotEmpty() }.payments.single()
+        assertEquals(listOf("Visa bill", LocalDate.of(2027, 1, 15), 0L), listOf(bill.name, bill.due, bill.amountCents))
+    }
+
+    @Test fun wrongDaysAndAmountsAreNotSaved() {
+        val ok = PlannedEdit(name = "Gym", amount = "2500", day = "5")
+        assertTrue(ok.valid)
+        listOf(ok.copy(day = "32"), ok.copy(day = "0"), ok.copy(amount = ""), ok.copy(amount = "abc"), ok.copy(name = " "), ok.copy(isCard = true), ok.copy(isCard = true, cardId = 1, amount = "abc"))
+            .forEach { assertFalse("$it", it.valid) }
+    }
+}
