@@ -68,6 +68,7 @@ import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.designsystem.component.bleed
 import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
+import com.balanz.core.domain.CardBill
 import com.balanz.core.domain.RecurringGroup
 import com.balanz.core.model.Account
 import com.balanz.core.model.Category
@@ -130,6 +131,8 @@ fun InboxRoute(
             dismissRecurring = viewModel::dismissRecurring,
             keepBoth = viewModel::keepBoth,
             removeDuplicate = viewModel::removeDuplicate,
+            cardBill = viewModel::confirmCardBill,
+            notCardBill = viewModel::rejectCardBill,
             dismissAll = viewModel::dismissAllUnmatched,
         ),
         focusId = focusId,
@@ -170,6 +173,8 @@ class InboxActions(
     val dismissRecurring: (RecurringGroup) -> Unit = {},
     val keepBoth: (Long) -> Unit = {},
     val removeDuplicate: (Long) -> Unit = {},
+    val cardBill: (CardBill) -> Unit = {},
+    val notCardBill: (CardBill) -> Unit = {},
     val dismissAll: () -> Unit = {},
 )
 
@@ -331,6 +336,18 @@ private fun PendingCard(item: PendingItem, state: InboxState, actions: InboxActi
             }
         }
 
+        item.cardBill?.let { bill ->
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().background(Balanz.colors.primaryContainer, RoundedCornerShape(14.dp)).padding(12.dp)) {
+                Text(cardBillText(txn, bill, item.cardName), style = MaterialTheme.typography.bodyMedium, color = Balanz.colors.ink)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftChip("Yes, leave it out", { actions.cardBill(bill) }, icon = Icons.Rounded.Check, selected = true)
+                    SoftChip("No", { actions.notCardBill(bill) }, icon = Icons.Rounded.Close, accent = Balanz.colors.inkSecondary)
+                }
+            }
+        }
+
         // a category would answer the question above by accident
         if (txn.isUnansweredRepeat) return@BalanzCard
         Spacer(Modifier.height(12.dp))
@@ -347,6 +364,12 @@ private fun PendingCard(item: PendingItem, state: InboxState, actions: InboxActi
             items(categories.filter { it.id != item.category?.id }, key = { it.id }) { c -> CategoryChip(c, { actions.category(txn.id, c) }) }
         }
     }
+}
+
+private fun cardBillText(txn: Transaction, bill: CardBill, card: String?): String = when {
+    !txn.type.isOutflow -> "Is this your card bill being paid? Then it isn't income."
+    bill.received != null -> "Is this the bill for ${card ?: "your card"}? What you bought with the card is already counted."
+    else -> "Is this a credit card bill? What you bought with the card is already counted."
 }
 
 private fun transferHintText(txn: Transaction, hint: TransferHint): String {

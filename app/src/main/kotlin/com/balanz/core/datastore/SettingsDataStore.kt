@@ -34,6 +34,8 @@ class SettingsDataStore @Inject constructor(
         val budgetExcludedAccounts = stringSetPreferencesKey("budgetExcludedAccounts")
         val budgetAccountsChosen = booleanPreferencesKey("budgetAccountsChosen")
         val dismissedRecurring = stringSetPreferencesKey("dismissedRecurring")
+        val cardBillPayees = stringSetPreferencesKey("cardBillPayees")
+        val notCardBills = stringSetPreferencesKey("notCardBills")
         val startingBalance = longPreferencesKey("startingBalance")
         val lastUpdateCheckAt = longPreferencesKey("lastUpdateCheckAt")
         val seenVersion = stringPreferencesKey("seenVersion")
@@ -53,6 +55,8 @@ class SettingsDataStore @Inject constructor(
             budgetExcludedAccounts = p[Keys.budgetExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             budgetAccountsChosen = p[Keys.budgetAccountsChosen] ?: false,
             dismissedRecurring = p[Keys.dismissedRecurring].orEmpty(),
+            cardBillPayees = p[Keys.cardBillPayees].orEmpty(),
+            notCardBills = p[Keys.notCardBills].orEmpty(),
             startingBalanceCents = p[Keys.startingBalance],
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt],
             seenVersion = p[Keys.seenVersion],
@@ -113,6 +117,14 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun dismissRecurring(key: String) {
         store.edit { it[Keys.dismissedRecurring] = it[Keys.dismissedRecurring].orEmpty() + key }
+    }
+
+    suspend fun answerCardBill(key: String, isBill: Boolean) {
+        store.edit {
+            val (yes, no) = if (isBill) Keys.cardBillPayees to Keys.notCardBills else Keys.notCardBills to Keys.cardBillPayees
+            it[yes] = it[yes].orEmpty() + key
+            it[no] = it[no].orEmpty() - key
+        }
     }
 
     suspend fun setStartingBalance(cents: Long?) {

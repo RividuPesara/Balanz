@@ -37,6 +37,8 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
 
     suspend fun dismissRecurring(key: String) = store.dismissRecurring(key)
 
+    suspend fun answerCardBill(key: String, isBill: Boolean) = store.answerCardBill(key, isBill)
+
     suspend fun budgetAlertsSent(): Set<String> = store.budgetAlertsSent()
 
     suspend fun setBudgetAlertsSent(keys: Set<String>) = store.setBudgetAlertsSent(keys)

@@ -22,10 +22,12 @@ object TransferMatcher {
     const val CHARGED_WINDOW_MILLIS = 4 * 60 * 60 * 1000L
     const val PICK_WINDOW_MILLIS = 3 * 24 * 60 * 60 * 1000L
     const val MAX_FEE_CENTS = 100_00L
-    private const val USUAL_FEE_CENTS = 25_00L
+    const val USUAL_FEE_CENTS = 25_00L
     private const val MAX_PARTS = 6
 
     private val OUTFLOWS = setOf(TxnType.EXPENSE, TxnType.UNKNOWN_OUT)
+    // one side can be marked as a transfer before the other arrives
+    private val CHARGED = setOf(TxnType.EXPENSE, TxnType.TRANSFER_OUT)
     private val INFLOWS = setOf(TxnType.INCOME, TxnType.UNKNOWN_IN)
     private val MOVED = Regex("""\b(?:transfer(?:red)?|trf|cefts?|slips)\b""", RegexOption.IGNORE_CASE)
     private val BOUGHT = Regex("""\b(?:pos|purchase)\b""", RegexOption.IGNORE_CASE)
@@ -33,7 +35,7 @@ object TransferMatcher {
     // the sending bank takes its charge on top, so a little more leaves than arrives
     fun feeCents(outflow: Transaction, inflow: Transaction): Long {
         val extra = outflow.amountCents - inflow.amountCents
-        return if (outflow.type == TxnType.EXPENSE && extra in 1..MAX_FEE_CENTS && extra * 2 <= inflow.amountCents) extra else 0
+        return if (outflow.type in CHARGED && extra in 1..MAX_FEE_CENTS && extra * 2 <= inflow.amountCents) extra else 0
     }
 
     fun matches(outflow: Transaction, inflow: Transaction): Boolean {
