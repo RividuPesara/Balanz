@@ -17,7 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class OpenTarget { INBOX, UNMATCHED, BUDGET }
+enum class OpenTarget { INBOX, UNMATCHED, BUDGET, UPCOMING }
 
 data class OpenRequest(val target: OpenTarget, val id: Long)
 

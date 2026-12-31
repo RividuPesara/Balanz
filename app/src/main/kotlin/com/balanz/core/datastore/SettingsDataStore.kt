@@ -34,6 +34,11 @@ class SettingsDataStore @Inject constructor(
         val budgetExcludedAccounts = stringSetPreferencesKey("budgetExcludedAccounts")
         val budgetAccountsChosen = booleanPreferencesKey("budgetAccountsChosen")
         val dismissedRecurring = stringSetPreferencesKey("dismissedRecurring")
+        val cardBillPayees = stringSetPreferencesKey("cardBillPayees")
+        val notCardBills = stringSetPreferencesKey("notCardBills")
+        val paymentReminders = booleanPreferencesKey("paymentReminders")
+        val hiddenUpcoming = stringSetPreferencesKey("hiddenUpcoming")
+        val remindersSent = stringSetPreferencesKey("remindersSent")
         val startingBalance = longPreferencesKey("startingBalance")
         val lastUpdateCheckAt = longPreferencesKey("lastUpdateCheckAt")
         val seenVersion = stringPreferencesKey("seenVersion")
@@ -53,6 +58,10 @@ class SettingsDataStore @Inject constructor(
             budgetExcludedAccounts = p[Keys.budgetExcludedAccounts].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             budgetAccountsChosen = p[Keys.budgetAccountsChosen] ?: false,
             dismissedRecurring = p[Keys.dismissedRecurring].orEmpty(),
+            cardBillPayees = p[Keys.cardBillPayees].orEmpty(),
+            notCardBills = p[Keys.notCardBills].orEmpty(),
+            paymentReminders = p[Keys.paymentReminders] ?: true,
+            hiddenUpcoming = p[Keys.hiddenUpcoming].orEmpty(),
             startingBalanceCents = p[Keys.startingBalance],
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt],
             seenVersion = p[Keys.seenVersion],
@@ -115,6 +124,14 @@ class SettingsDataStore @Inject constructor(
         store.edit { it[Keys.dismissedRecurring] = it[Keys.dismissedRecurring].orEmpty() + key }
     }
 
+    suspend fun answerCardBill(key: String, isBill: Boolean) {
+        store.edit {
+            val (yes, no) = if (isBill) Keys.cardBillPayees to Keys.notCardBills else Keys.notCardBills to Keys.cardBillPayees
+            it[yes] = it[yes].orEmpty() + key
+            it[no] = it[no].orEmpty() - key
+        }
+    }
+
     suspend fun setStartingBalance(cents: Long?) {
         store.edit { if (cents == null) it.remove(Keys.startingBalance) else it[Keys.startingBalance] = cents }
     }
@@ -125,6 +142,24 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun ignoreSender(sender: String) {
         store.edit { it[Keys.ignoredSenders] = it[Keys.ignoredSenders].orEmpty() + sender.uppercase() }
+    }
+
+    suspend fun setPaymentReminders(on: Boolean) {
+        store.edit { it[Keys.paymentReminders] = on }
+    }
+
+    suspend fun hideUpcoming(key: String) {
+        store.edit { it[Keys.hiddenUpcoming] = it[Keys.hiddenUpcoming].orEmpty() + key }
+    }
+
+    suspend fun showAllUpcoming() {
+        store.edit { it.remove(Keys.hiddenUpcoming) }
+    }
+
+    suspend fun remindersSent(): Set<String> = store.data.first()[Keys.remindersSent].orEmpty()
+
+    suspend fun setRemindersSent(keys: Set<String>) {
+        store.edit { it[Keys.remindersSent] = keys }
     }
 
     suspend fun budgetAlertsSent(): Set<String> = store.data.first()[Keys.budgetAlertsSent].orEmpty()

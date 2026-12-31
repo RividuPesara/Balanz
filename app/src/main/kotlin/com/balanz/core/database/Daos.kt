@@ -454,6 +454,27 @@ interface GoalDao {
 }
 
 @Dao
+interface PlannedPaymentDao {
+    @Query("SELECT * FROM planned_payments ORDER BY id")
+    fun observeAll(): Flow<List<PlannedPaymentEntity>>
+
+    @Insert
+    suspend fun insert(payment: PlannedPaymentEntity): Long
+
+    @Update
+    suspend fun update(payment: PlannedPaymentEntity)
+
+    @Query("UPDATE planned_payments SET paidThroughDay = :day WHERE id = :id")
+    suspend fun setPaidThrough(id: Long, day: Long)
+
+    @Query("UPDATE planned_payments SET categoryId = :to WHERE categoryId = :from")
+    suspend fun moveCategory(from: Long, to: Long?)
+
+    @Query("DELETE FROM planned_payments WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
 interface TagDao {
     @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<TagEntity>>

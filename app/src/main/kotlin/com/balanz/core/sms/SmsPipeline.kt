@@ -4,6 +4,7 @@ import com.balanz.core.common.formatMoney
 import com.balanz.core.common.normalize
 import com.balanz.core.common.smsHash
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CardBillFiler
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.GapMatch
@@ -58,6 +59,7 @@ class SmsPipeline @Inject constructor(
     private val settings: SettingsRepo,
     private val tx: DbTransaction,
     private val categoryRules: CategoryRuleRepo,
+    private val cardBills: CardBillFiler,
 ) {
     suspend fun buildEngine(): RuleEngine = settings.current().let { RuleEngine(rules.enabled(), it.blockKeywords, it.ignoredSenders) }
 
@@ -211,12 +213,12 @@ class SmsPipeline @Inject constructor(
         val filed = auto?.let { draft.copy(categoryId = it.rule.categoryId, status = if (trusted) TxnStatus.CONFIRMED else TxnStatus.PENDING) }
             ?: draft.takeIf { refund && account != null && duplicateOf == null && !foreign }?.let { likePayment(it, trusted) }
             ?: draft
-        val saved = filed.copy(id = transactions.insert(filed))
+        val saved = cardBills.settle(filed.copy(id = transactions.insert(filed)))
 
         if (canReconcile && known == account) accounts.updateBalance(known.id, balance, sms.sentAt)
 
         // the inferred gap is often the transfer when the receiving bank sends no credit sms
-        return ProcessResult.Recorded(saved, inferred, saved.takeUnless { it.needsAmount }?.let { findTransfer(it) } ?: inferred?.let { findTransfer(it) })
+        return ProcessResult.Recorded(saved, inferred, saved.takeUnless { it.needsAmount || it.type.isTransfer }?.let { findTransfer(it) } ?: inferred?.let { findTransfer(it) })
     }
 
     // the bank knows when the money moved, so its sms explains the balance from here on and the hand entry stops doing so
@@ -305,12 +307,15 @@ class SmsPipeline @Inject constructor(
     private fun isNewer(account: Account, at: Long): Boolean = account.balanceUpdatedAt.let { it == null || at > it }
 
     companion object {
-        private const val MIN_TAIL = 3
+        // some banks show only the last two digits
+        private const val MIN_TAIL = 2
         const val CLOCK_SKEW = 5 * 60_000L
 
         fun resolveAccount(candidates: List<Account>, digits: String?, tail: String? = digits): Account? {
             if (digits.isNullOrEmpty()) return candidates.singleOrNull()
-            val bySuffix = candidates.filter { a -> a.accountSuffix?.let { digits.endsWith(it) } == true }
+            // digits before a mask say nothing about the ones it hides
+            val shown = tail ?: digits
+            val bySuffix = candidates.filter { a -> a.accountSuffix?.let { shown.endsWith(it) } == true }
             if (bySuffix.size == 1) return bySuffix.single()
             // the user may have saved four digits while the bank only shows three
             val byTail = candidates.filter { a -> tail != null && tail.length >= MIN_TAIL && a.accountSuffix?.endsWith(tail) == true }

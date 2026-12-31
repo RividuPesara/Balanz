@@ -68,7 +68,7 @@ object TemplateCompiler {
             if (t == "merchant" && ShopName.isName(part)) return@all true
             // a fee named as one cannot be mistaken for the amount
             if (FEE_LABEL.containsMatchIn(template.substring(0, starts[i]))) return@all true
-            !SHAPE_MONEY.containsMatchIn(part) && SHAPE_WORDS.findAll(part).all { it.value.lowercase() in fixed }
+            !SHAPE_MONEY.containsMatchIn(part) && SHAPE_WORDS.findAll(SecretCode.withoutWarning(part)).all { it.value.lowercase() in fixed }
         }
     }
 
