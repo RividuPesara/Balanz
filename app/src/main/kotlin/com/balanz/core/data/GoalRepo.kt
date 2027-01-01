@@ -10,7 +10,8 @@ import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 
 class GoalRepo @Inject constructor(
@@ -39,7 +40,8 @@ class GoalRepo @Inject constructor(
     }
 
     // the money is spent, a pot that repeats starts again for its next date
-    suspend fun use(goal: Goal, cents: Long, today: LocalDate) = db.withTransaction {
+    suspend fun use(goal: Goal, cents: Long) = db.withTransaction {
+        val today = Instant.ofEpochMilli(clock.now()).atZone(ZoneId.systemDefault()).toLocalDate()
         if (cents > 0) move(goal.id, -cents)
         val months = goal.repeatMonths
         val date = goal.targetDate
@@ -54,10 +56,20 @@ class GoalRepo @Inject constructor(
 
     suspend fun add(goal: Goal): Long {
         require(goal.targetCents > 0) { "target must be positive" }
-        return dao.insert(goal.copy(id = 0, createdAt = clock.now()).toEntity())
+        val now = clock.now()
+        return dao.insert(goal.copy(id = 0, createdAt = now, linkedAt = now.takeIf { goal.plannedPaymentId != null }).toEntity())
     }
 
-    suspend fun update(goal: Goal) = dao.update(goal.toEntity())
+    // a pot tied to another payment only gives to payments from now on
+    suspend fun update(goal: Goal) = db.withTransaction {
+        val before = dao.get(goal.id)?.toModel()
+        val linkedAt = when {
+            goal.plannedPaymentId == null -> null
+            before?.plannedPaymentId == goal.plannedPaymentId -> before.linkedAt
+            else -> clock.now()
+        }
+        dao.update(goal.copy(linkedAt = linkedAt).toEntity())
+    }
 
     suspend fun delete(id: Long) = db.withTransaction {
         dao.unlinkTransactions(id)

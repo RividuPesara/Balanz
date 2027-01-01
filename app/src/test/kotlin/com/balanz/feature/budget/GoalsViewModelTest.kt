@@ -123,6 +123,55 @@ class GoalsViewModelTest {
         assertEquals(date.plusMonths(3), next.goal.targetDate)
     }
 
+    @Test fun aPotTiedToAPaymentLaterKeepsWhatEarlierPaymentsWouldHaveTaken() = runBlocking<Unit> {
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(LocalDate.of(2026, 1, 5))
+        vm.startNew()
+        vm.change { it.copy(name = "House", target = "45,000", saved = "40000") }
+        vm.save()
+        val pot = withTimeout(5_000) { vm.state.first { it.goals.isNotEmpty() } }.goals.single()
+        val rent = graph.plannedPayments.add(PlannedPayment(name = "Rent", amountCents = 45_000_00, dayOfMonth = 1))
+        graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 45_000_00, merchant = "Rent", status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(LocalDate.of(2026, 2, 1))))
+
+        graph.clock.time = at(LocalDate.of(2026, 2, 10))
+        vm.open(pot.goal)
+        vm.change { it.copy(plannedPaymentId = rent) }
+        vm.save()
+        val linked = withTimeout(5_000) { vm.state.first { it.goals.single().paymentName == "Rent" } }.goals.single()
+        assertEquals(40_000_00L, linked.savedCents)
+        assertEquals(0L, linked.usedCents)
+    }
+
+    @Test fun whatARemovedPaymentTookStaysTaken() = runBlocking<Unit> {
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(LocalDate.of(2026, 3, 10))
+        val rent = graph.plannedPayments.add(PlannedPayment(name = "Rent", amountCents = 45_000_00, dayOfMonth = 1))
+        graph.goals.add(com.balanz.core.model.Goal(name = "Rent", targetCents = 45_000_00, manualCents = 50_000_00, plannedPaymentId = rent))
+        graph.clock.time = at(LocalDate.of(2026, 4, 2))
+        graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 45_000_00, merchant = "Rent", status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(LocalDate.of(2026, 4, 1))))
+        withTimeout(5_000) { vm.state.first { it.goals.singleOrNull()?.savedCents == 5_000_00L } }
+
+        graph.pots.keepWhatWasUsed(rent)
+        graph.plannedPayments.delete(rent)
+        val own = withTimeout(5_000) { vm.state.first { it.goals.single().goal.plannedPaymentId == null } }.goals.single()
+        assertEquals(5_000_00L, own.savedCents)
+    }
+
+    @Test fun moreThanIsInAPotCannotBeTakenOut() = runBlocking<Unit> {
+        vm.startNew()
+        vm.change { it.copy(name = "Trip", target = "60,000", saved = "10000") }
+        vm.save()
+        val pot = withTimeout(5_000) { vm.state.first { it.goals.isNotEmpty() } }.goals.single()
+        vm.open(pot.goal)
+        withTimeout(5_000) { vm.state.first { it.editing != null } }
+        vm.change { it.copy(move = "15000") }
+        vm.takeOut()
+        assertTrue(withTimeout(5_000) { vm.state.first { it.edit?.moveError == true } }.edit != null)
+        assertEquals(10_000_00L, vm.state.value.goals.single().savedCents)
+    }
+
     @Test fun goalNeedsANameAndATarget() {
         assertFalse(GoalEdit().valid)
         assertFalse(GoalEdit(name = "Trip", target = "0").valid)

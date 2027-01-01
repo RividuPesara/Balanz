@@ -31,7 +31,7 @@ class UpcomingViewModelTest {
     private val vm by lazy {
         val categories = CategoryRepo(graph.db, graph.clock)
         val planned = PlannedPaymentRepo(graph.db, graph.clock)
-        graph.screen(UpcomingViewModel(UpcomingRepo(graph.transactions, categories, graph.accounts, planned, graph.settings, graph.clock), categories, graph.accounts, planned, graph.settings))
+        graph.screen(UpcomingViewModel(UpcomingRepo(graph.transactions, categories, graph.accounts, planned, graph.settings, graph.clock), categories, graph.accounts, planned, graph.settings, graph.pots))
     }
 
     @After fun tearDown() = graph.close()

@@ -131,7 +131,7 @@ class HomeViewModel @Inject constructor(
         }
 
     private val recent = combine(transactions.observeRecent(RECENT * 10), categories.observeAll(), pots.observe()) { txns, cats, p ->
-        Recent(txns, cats.associateBy { it.id }, p.sumOf { it.savedCents.coerceAtLeast(0) })
+        Recent(txns, cats.associateBy { it.id }, p.sumOf { it.heldCents })
     }
 
     private val accountsAndExcluded = combine(

@@ -238,7 +238,8 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
         if (shown && state.hasBalances && state.setAsideCents > 0) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "${formatMoney(state.setAsideCents)} set aside in pots, ${formatMoney(state.freeCents)} free",
+                if (state.freeCents >= 0) "${formatMoney(state.setAsideCents)} set aside in pots, ${formatMoney(state.freeCents)} free"
+                else "${formatMoney(state.setAsideCents)} set aside in pots, more than the balance",
                 style = MaterialTheme.typography.bodySmall,
                 color = Balanz.colors.inkSecondary,
             )

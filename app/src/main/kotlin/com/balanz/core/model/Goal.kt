@@ -16,6 +16,8 @@ data class Goal(
     val plannedPaymentId: Long? = null,
     // a pot of its own that starts again this many months on once its money is used, null when it is for once
     val repeatMonths: Int? = null,
+    // payments before the pot was tied to the payment are not taken from it
+    val linkedAt: Long? = null,
 )
 
 // money put in or taken out of a pot by hand, taking out is negative
@@ -34,6 +36,9 @@ data class GoalProgress(
     val due: LocalDate? = null,
 ) {
     val savedCents: Long get() = goal.manualCents + sentCents + movedCents - usedCents
+
+    // what is kept inside the accounts, a payment sent to the pot has already left them
+    val heldCents: Long get() = (savedCents - sentCents).coerceIn(0, savedCents.coerceAtLeast(0))
     val targetCents: Long get() = paymentCents?.takeIf { it > 0 } ?: goal.targetCents
     val ratio: Double get() = if (targetCents <= 0) 0.0 else (savedCents.toDouble() / targetCents).coerceIn(0.0, 1.0)
     val reached: Boolean get() = savedCents >= targetCents

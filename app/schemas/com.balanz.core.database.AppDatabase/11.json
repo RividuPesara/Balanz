@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 11,
-    "identityHash": "294eb10e98c2dc8d1c7f744d8c173792",
+    "identityHash": "12f6404b0fc1958fe56ca0f670af9b36",
     "entities": [
       {
         "tableName": "accounts",
@@ -537,7 +537,7 @@
       },
       {
         "tableName": "goals",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetCents` INTEGER NOT NULL, `manualCents` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, `targetDay` INTEGER, `plannedPaymentId` INTEGER, `repeatMonths` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetCents` INTEGER NOT NULL, `manualCents` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, `targetDay` INTEGER, `plannedPaymentId` INTEGER, `repeatMonths` INTEGER, `linkedAt` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -588,6 +588,11 @@
           {
             "fieldPath": "repeatMonths",
             "columnName": "repeatMonths",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "linkedAt",
+            "columnName": "linkedAt",
             "affinity": "INTEGER"
           }
         ],
@@ -857,7 +862,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '294eb10e98c2dc8d1c7f744d8c173792')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '12f6404b0fc1958fe56ca0f670af9b36')"
     ]
   }
 }

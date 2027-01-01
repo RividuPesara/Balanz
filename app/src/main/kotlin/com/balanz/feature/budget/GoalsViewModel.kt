@@ -31,6 +31,8 @@ data class GoalEdit(
     val repeatMonths: Int? = null,
     // an amount to put in or take out of a pot that is already there
     val move: String = "",
+    // the amount is missing, or more than is in the pot
+    val moveError: Boolean = false,
     val showErrors: Boolean = false,
     val confirmDelete: Boolean = false,
 ) {
@@ -98,6 +100,9 @@ class GoalsViewModel @Inject constructor(
             val target = requireNotNull(e.targetCents)
             val saved = requireNotNull(e.savedCents)
             val old = e.original
+            // what the old payment took stays taken
+            val used = state.value.editing?.usedCents ?: 0
+            if (old?.plannedPaymentId != null && old.plannedPaymentId != e.plannedPaymentId && used > 0) goals.move(old.id, -used)
             // a pot for a payment takes its dates from the payment
             val date = e.date.takeIf { e.plannedPaymentId == null }
             val repeat = e.repeatMonths.takeIf { e.plannedPaymentId == null && date != null }
@@ -117,8 +122,9 @@ class GoalsViewModel @Inject constructor(
         val e = edit.value ?: return
         val goal = e.original ?: return
         val cents = e.moveCents
-        if (cents == null) {
-            edit.update { it?.copy(showErrors = true) }
+        val inPot = state.value.editing?.savedCents ?: 0
+        if (cents == null || (sign < 0 && cents > inPot)) {
+            edit.update { it?.copy(moveError = true) }
             return
         }
         edit.value = null
@@ -131,7 +137,7 @@ class GoalsViewModel @Inject constructor(
         val goal = e.original ?: return
         val inPot = state.value.editing?.savedCents ?: 0
         edit.value = null
-        viewModelScope.launch { goals.use(goal, inPot.coerceAtLeast(0), LocalDate.now()) }
+        viewModelScope.launch { goals.use(goal, inPot.coerceAtLeast(0)) }
     }
 
     fun askDelete() = change { it.copy(confirmDelete = true) }

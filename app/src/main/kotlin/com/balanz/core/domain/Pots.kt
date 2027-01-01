@@ -34,7 +34,8 @@ object Pots {
             0
         } else {
             val added = listOf(goal.createdAt to goal.manualCents) + pot.links + pot.moves.map { it.at to it.cents }
-            used(added, payment.past.filter { it.type.isOutflow && it.occurredAt >= goal.createdAt }.map { it.occurredAt to it.amountCents })
+            val from = maxOf(goal.createdAt, goal.linkedAt ?: goal.createdAt)
+            used(added, payment.past.filter { it.type.isOutflow && it.occurredAt >= from }.map { it.occurredAt to it.amountCents })
         }
         GoalProgress(
             goal = goal,

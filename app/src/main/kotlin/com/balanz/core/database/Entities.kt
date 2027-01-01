@@ -117,6 +117,7 @@ data class GoalEntity(
     val targetDay: Long? = null,
     val plannedPaymentId: Long? = null,
     val repeatMonths: Int? = null,
+    val linkedAt: Long? = null,
 )
 
 @Entity(tableName = "goal_moves", indices = [Index("goalId")])

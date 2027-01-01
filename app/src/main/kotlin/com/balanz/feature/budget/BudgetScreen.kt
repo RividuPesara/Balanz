@@ -567,10 +567,11 @@ private fun GoalDialog(e: GoalEdit, state: GoalsState, vm: GoalsViewModel) {
                     Text("${formatMoney(inPot.savedCents)} set aside of ${formatMoney(inPot.targetCents)}", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
                     Spacer(Modifier.height(8.dp))
                     BalanzTextField(
-                        e.move, { t -> vm.change { it.copy(move = t, showErrors = false) } }, "Amount",
+                        e.move, { t -> vm.change { it.copy(move = t, moveError = false) } }, "Amount",
                         prefix = "LKR ",
                         keyboardType = KeyboardType.Decimal,
-                        isError = e.showErrors && e.move.isNotBlank() && e.moveCents == null,
+                        isError = e.moveError,
+                        supporting = if (e.moveError) (if (e.moveCents == null) "Enter an amount" else "There is only ${formatMoney(inPot.savedCents)} in this pot") else null,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(vm::putIn) { Text("Put in") }
@@ -610,7 +611,7 @@ private fun GoalDialog(e: GoalEdit, state: GoalsState, vm: GoalsViewModel) {
                     isError = e.showErrors && e.targetCents == null,
                 )
                 Spacer(Modifier.height(10.dp))
-                BalanzTextField(
+                if (e.original == null) BalanzTextField(
                     e.saved, { t -> vm.change { it.copy(saved = t) } }, "Already put aside",
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,

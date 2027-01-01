@@ -60,9 +60,9 @@ fun CategoryRuleEntity.toModel() = CategoryRule(
 fun CategoryRule.toEntity(createdAt: Long) =
     CategoryRuleEntity(id, name, categoryId, ruleJson.encodeToString(conditions), matchAll, enabled, sortOrder, createdAt)
 
-fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived, targetDay?.let(LocalDate::ofEpochDay), plannedPaymentId, repeatMonths)
+fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived, targetDay?.let(LocalDate::ofEpochDay), plannedPaymentId, repeatMonths, linkedAt)
 
-fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived, targetDate?.toEpochDay(), plannedPaymentId, repeatMonths)
+fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived, targetDate?.toEpochDay(), plannedPaymentId, repeatMonths, linkedAt)
 
 fun GoalMoveEntity.toModel() = GoalMove(id, goalId, cents, at)
 
