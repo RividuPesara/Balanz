@@ -154,7 +154,7 @@ class GoalsViewModelTest {
         graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 45_000_00, merchant = "Rent", status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(LocalDate.of(2026, 4, 1))))
         withTimeout(5_000) { vm.state.first { it.goals.singleOrNull()?.savedCents == 5_000_00L } }
 
-        graph.pots.keepWhatWasUsed(rent)
+        graph.pots.keepWhatWasPaid(rent)
         graph.plannedPayments.delete(rent)
         val own = withTimeout(5_000) { vm.state.first { it.goals.single().goal.plannedPaymentId == null } }.goals.single()
         assertEquals(5_000_00L, own.savedCents)

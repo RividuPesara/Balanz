@@ -123,7 +123,7 @@ class UpcomingViewModel @Inject constructor(
             if (e.original == null) {
                 planned.add(payment)
             } else {
-                pots.keepWhatWasUsed(payment.id)
+                pots.keepWhatWasPaid(payment.id)
                 planned.update(payment)
             }
         }
@@ -137,14 +137,13 @@ class UpcomingViewModel @Inject constructor(
         val id = edit.value?.original?.id ?: return
         edit.value = null
         viewModelScope.launch {
-            pots.keepWhatWasUsed(id)
+            pots.keepWhatWasPaid(id)
             planned.delete(id)
         }
     }
 
     fun markPaid(p: UpcomingPayment) {
-        val plan = p.plan ?: return
-        viewModelScope.launch { planned.markPaid(plan.id, p.due) }
+        viewModelScope.launch { pots.markPaid(p) }
     }
 
     fun hide(payment: UpcomingPayment) {

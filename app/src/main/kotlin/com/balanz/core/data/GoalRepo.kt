@@ -39,11 +39,11 @@ class GoalRepo @Inject constructor(
         dao.insertMove(GoalMoveEntity(goalId = goalId, cents = cents, at = clock.now()))
     }
 
-    // dated at the last payment it covers, one that arrives late but was made after it still takes its share
-    suspend fun keepUsed(goalId: Long, cents: Long, lastPaidAt: Long) = db.withTransaction {
+    // only payments from the given moment on take from the pot after this
+    suspend fun keepUsed(goalId: Long, cents: Long, at: Long, paymentsFrom: Long) = db.withTransaction {
         val goal = dao.get(goalId) ?: return@withTransaction
-        dao.insertMove(GoalMoveEntity(goalId = goalId, cents = -cents, at = lastPaidAt))
-        dao.update(goal.copy(linkedAt = lastPaidAt + 1))
+        if (cents > 0) dao.insertMove(GoalMoveEntity(goalId = goalId, cents = -cents, at = at))
+        dao.update(goal.copy(linkedAt = paymentsFrom))
     }
 
     // the money is spent, a pot that repeats starts again for its next date

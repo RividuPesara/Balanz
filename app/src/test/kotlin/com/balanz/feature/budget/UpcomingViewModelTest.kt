@@ -86,11 +86,30 @@ class UpcomingViewModelTest {
         }
         rename("Flat")
         assertEquals(55_000_00L, saved())
+        assertEquals(LocalDate.of(2027, 2, 1), vm.state.value.payments.single().due)
         // back to the old name the same payment matches again and is not taken twice
         rename("Rent")
         assertEquals(55_000_00L, saved())
 
         pay("Rent", LocalDate.of(2027, 2, 1))
+        assertEquals(10_000_00L, saved())
+    }
+
+    @Test fun aPaymentMarkedAsPaidTakesFromItsPotOnce() = runBlocking<Unit> {
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        suspend fun saved() = graph.pots.observe().first().single().savedCents
+        suspend fun pay(date: LocalDate) = graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 45_000_00, merchant = "Rent", status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(date)))
+        val rent = graph.plannedPayments.add(PlannedPayment(name = "Rent", amountCents = 45_000_00, dayOfMonth = 1))
+        graph.goals.add(Goal(name = "Rent", targetCents = 45_000_00, manualCents = 100_000_00, plannedPaymentId = rent))
+        graph.clock.time = at(LocalDate.of(2027, 1, 2))
+        vm.markPaid(until { it.payments.isNotEmpty() }.payments.single())
+        until { it.payments.single().due == LocalDate.of(2027, 2, 1) }
+        assertEquals(55_000_00L, saved())
+
+        // the bank message for the same rent arrives later
+        pay(LocalDate.of(2027, 1, 3))
+        assertEquals(55_000_00L, saved())
+        pay(LocalDate.of(2027, 2, 1))
         assertEquals(10_000_00L, saved())
     }
 

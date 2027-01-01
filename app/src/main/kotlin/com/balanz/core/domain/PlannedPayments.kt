@@ -52,6 +52,7 @@ object PlannedPayments {
             // the month counts and not the day, which can be moved after it was paid
             val open = dues.getValue(p).filter { p.paidThrough == null || YearMonth.from(it) > YearMonth.from(p.paidThrough) }
             val past = fitting.getValue(p).filter { (t, rank) -> rank < GUESS || t.id in guessed[p.id].orEmpty() }.map { it.first }.sortedByDescending { it.occurredAt }
+            val due = open.firstOrNull { (p.id to it) !in paid } ?: open.lastOrNull() ?: p.paidThrough!!.plusMonths(1)
             UpcomingPayment(
                 key = "plan:${p.id}",
                 name = p.name,
@@ -59,13 +60,17 @@ object PlannedPayments {
                 accountId = p.cardAccountId,
                 amountCents = p.amountCents ?: past.firstOrNull()?.amountCents ?: 0,
                 varies = p.amountCents == null,
-                due = open.firstOrNull { (p.id to it) !in paid } ?: open.lastOrNull() ?: p.paidThrough!!.plusMonths(1),
+                due = due,
                 past = past,
                 plan = p,
                 isCard = p.cardAccountId != null,
+                paidThrough = dues.getValue(p).filter { it < due && (p.id to it) in paid }.maxOrNull(),
             )
         }
     }
+
+    // a payment after this day is for the next due day
+    fun lastDay(p: PlannedPayment, due: LocalDate): LocalDate = due.plusDays(reach(p).late)
 
     // the same bill found from the messages is listed once, as the user wrote it
     fun covers(planned: UpcomingPayment, found: UpcomingPayment): Boolean {
