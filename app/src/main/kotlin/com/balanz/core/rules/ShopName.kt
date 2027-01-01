@@ -26,6 +26,11 @@ object ShopName {
     private val STATUS = """declined?|unsuccessful|failed|rejected|cancell?ed|pending|on hold|revers(?:ed|al)|refund(?:ed)?|debited|credited|withdrawn|withdrawal|deposit(?:ed)?"""
     private val SENTENCE = Regex("""\b(?:is|was|has|have|are|will|were|been|be|due|$STATUS)\b""")
     private val ENDS_WITH_STATUS = Regex("""\b(?:$STATUS)\W*$""", RegexOption.IGNORE_CASE)
+    // a payment that did not go through is said in capitals too, no shop is called that
+    private val NOT_THROUGH = Regex(
+        """\b(?:declined?|unsuccessful|rejected|failed|insufficient\s+(?:funds|balance)|(?:pending|awaiting)\s+(?:authori[sz]ation|approval)|pre-?authori[sz]ation|not\s+(?:successful|completed|approved))\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val HOLDS_CODE = Regex("""\b(?:otp|pin|code|password)\W*\d{4,8}\b""", RegexOption.IGNORE_CASE)
     private val MONEY = Regex("""\d[\d,]*\.\d{2}\b""")
     private val COUNTRY = Regex("""\s*,?\s+LKA?$""")
@@ -34,7 +39,7 @@ object ShopName {
     fun isName(text: String): Boolean {
         val name = text.trim()
         if (name.none(Char::isLetter) || NOT_A_NAME.containsMatchIn(name)) return false
-        if (SENTENCE.containsMatchIn(name) || ENDS_WITH_STATUS.containsMatchIn(name) || HOLDS_CODE.containsMatchIn(name)) return false
+        if (SENTENCE.containsMatchIn(name) || ENDS_WITH_STATUS.containsMatchIn(name) || NOT_THROUGH.containsMatchIn(name) || HOLDS_CODE.containsMatchIn(name)) return false
         return MONEY.findAll(name).all { it.range.first == 0 && name.getOrNull(it.range.last + 1) == ' ' }
     }
 

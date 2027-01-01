@@ -4,6 +4,7 @@ import com.balanz.core.model.Account
 import com.balanz.core.model.Category
 import com.balanz.core.model.Tag
 import com.balanz.core.model.Goal
+import com.balanz.core.model.GoalMove
 import com.balanz.core.model.CategoryRule
 import com.balanz.core.model.PlannedPayment
 import com.balanz.core.model.RuleCondition
@@ -59,9 +60,11 @@ fun CategoryRuleEntity.toModel() = CategoryRule(
 fun CategoryRule.toEntity(createdAt: Long) =
     CategoryRuleEntity(id, name, categoryId, ruleJson.encodeToString(conditions), matchAll, enabled, sortOrder, createdAt)
 
-fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived, targetDay?.let(LocalDate::ofEpochDay))
+fun GoalEntity.toModel() = Goal(id, name, targetCents, manualCents, createdAt, isArchived, targetDay?.let(LocalDate::ofEpochDay), plannedPaymentId, repeatMonths, linkedAt)
 
-fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived, targetDate?.toEpochDay())
+fun Goal.toEntity() = GoalEntity(id, name, targetCents, manualCents, createdAt, isArchived, targetDate?.toEpochDay(), plannedPaymentId, repeatMonths, linkedAt)
+
+fun GoalMoveEntity.toModel() = GoalMove(id, goalId, cents, at)
 
 fun PlannedPaymentEntity.toModel() = PlannedPayment(id, name, amountCents, dayOfMonth, categoryId, cardAccountId, paidThroughDay?.let(LocalDate::ofEpochDay), createdAt)
 

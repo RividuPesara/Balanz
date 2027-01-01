@@ -57,6 +57,8 @@ data class CycleSpend(
     val whole: Boolean = true,
     // only the first month has one, what the accounts held before the first message
     val startingCents: Long = 0,
+    // spending with no category yet, it is in spentCents but no category's budget sees it
+    val unfiledCents: Long = 0,
 ) {
     val start: LocalDate get() = cycle.start
     val savedCents: Long get() = inCents + startingCents + unexplainedInCents - spentCents - unexplainedOutCents
@@ -81,6 +83,10 @@ data class BudgetState(
     val suggestions: List<Category> = emptyList(),
     val incomeCents: Long? = null,
     val unexplainedInCents: Long = 0,
+    // a usual month's spending that no draft covers, not filed yet or gone from an account without a message
+    val unfiledCents: Long = 0,
+    // nothing was spent in the months the drafts come from, so they are typical shares of income
+    val draftsGuessed: Boolean = false,
     val incomeUnclear: Boolean = false,
     val noHistory: Boolean = false,
     val insights: SpendingInsights = SpendingInsights(),
@@ -164,9 +170,12 @@ class BudgetViewModel @Inject constructor(
             val from = t.startMillis(zone)
             val to = t.endMillis(zone)
             val inCycle = w.txns.filter { it.occurredAt >= from && it.occurredAt < to }
-            MoneyTotals.of(inCycle).let { CycleSpend(t, it.outCents, it.inCents, it.unexplainedInCents, it.unexplainedOutCents, t.isWhole(earliest, zone), first?.takeIf { f -> f.start == t.start }?.startingCents ?: 0) }
+            val unfiled = inCycle.filter { it.isSpending && it.categoryId == null }.sumOf { it.spentCents }
+            MoneyTotals.of(inCycle).let { CycleSpend(t, it.outCents, it.inCents, it.unexplainedInCents, it.unexplainedOutCents, t.isWhole(earliest, zone), first?.takeIf { f -> f.start == t.start }?.startingCents ?: 0, unfiled) }
         }
         val planned = trend.dropLast(if (w.current) 1 else 0).takeLast(PLAN_CYCLES)
+        // the same months the drafts are worked out from, a half imported one would make it look smaller
+        val usual = planned.filter { it.whole && it.spentCents + it.unexplainedOutCents > 0 }.ifEmpty { planned.filter { it.spentCents + it.unexplainedOutCents > 0 } }
         val unclear = BudgetPlanner.incomeUnclear(planned.sumOf { it.inCents }, planned.sumOf { it.unexplainedInCents })
         BudgetState(
             loading = false,
@@ -182,6 +191,8 @@ class BudgetViewModel @Inject constructor(
             suggestions = cats.filter { it.suggestedBudgetCents != null && !it.isArchived && it.kind == CategoryKind.EXPENSE }.sortedBy { it.sortOrder },
             incomeCents = if (unclear) null else BudgetPlanner.income(planned.map { it.inCents }),
             unexplainedInCents = planned.sumOf { it.unexplainedInCents },
+            unfiledCents = BudgetPlanner.usual(usual.map { (it.unfiledCents + it.unexplainedOutCents).coerceAtLeast(0) }),
+            draftsGuessed = planned.none { it.spentCents > 0 },
             incomeUnclear = unclear,
             noHistory = empty,
             insights = SpendingInsights.of(txns, accountNames, zone),
@@ -260,7 +271,7 @@ class BudgetViewModel @Inject constructor(
             txns.filter { it.isSpending && it.categoryId != null && it.id !in fixed.txnIds }
                 .groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.spentCents }.coerceAtLeast(0) }
         }
-        val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends, fixed.perCategory)
+        val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends, fixed.perCategory, spentAnything = spent.isNotEmpty())
         // a suggestion equal to the budget already set needs no decision
         val changed = result.lines.filter { it.suggestedCents != it.category.monthlyBudgetCents }
         categories.setSuggestions(changed.associate { it.category.id to it.suggestedCents })

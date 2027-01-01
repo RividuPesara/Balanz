@@ -15,14 +15,21 @@ object SecretCode {
             """|\b(?:use|enter)\s+(?:the\s+)?(?:code\s+)?$CODE\s+(?:to|as|for)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // a bare transaction number is left out, the code for a transaction can be written the same way
+    private val REFERENCE = Regex("""\b(?:ref(?:erence)?(?:\s*(?:no|number|id))?|(?:txn|transaction|trace)\s*(?:no|number|id))\b\W{0,3}(?:is\s+)?\d+""", RegexOption.IGNORE_CASE)
     private val SHORT_LIVED = Regex("""\bcode\W+$CODE.*\bvalid\b.*\b(?:min|sec)""", RegexOption.IGNORE_CASE)
     private val WARNING = Regex("""\b(?:do not|don'?t|never|not to|please avoid)\s+(?:share|disclose|reveal|give|tell)\b[^.]{0,30}?\b$KEY\b(?:[^.]{0,20}\b(?:anyone|others|anybody)\b)?""", RegexOption.IGNORE_CASE)
+    // the code can come first with only the warning saying what it is
+    private val BEFORE_WARNING = Regex("""^\W*$CODE\W+(?:please\s+)?(?:${WARNING.pattern})|\b(?:your|the)\s+code\W{1,3}(?:is\s+)?$CODE.*(?:${WARNING.pattern})""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val WORD = Regex("""\b$KEY\b""", RegexOption.IGNORE_CASE)
 
     fun isAboutCodes(keyword: String): Boolean = WORD.matches(keyword.trim())
 
     fun isIn(text: String): Boolean {
-        val rest = KNOWN_NUMBERS.replace(text, " ~ ")
+        val numbers = KNOWN_NUMBERS.replace(text, " ~ ")
+        if (BEFORE_WARNING.containsMatchIn(numbers)) return true
+        // a warning at the end of a payment can be followed by its reference number, which is no code
+        val rest = WARNING.find(numbers)?.range?.last?.let { end -> numbers.take(end + 1) + REFERENCE.replace(numbers.drop(end + 1), " ~ ") } ?: numbers
         return CARRIES.containsMatchIn(rest) || SHORT_LIVED.containsMatchIn(rest)
     }
 

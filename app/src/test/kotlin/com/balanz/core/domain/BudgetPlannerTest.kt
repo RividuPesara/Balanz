@@ -20,20 +20,43 @@ class BudgetPlannerTest {
     private val fun_ = cat(3, "personal")
     private val misc = cat(4, "misc")
 
-    @Test fun historyWinsOverBenchmarks() {
-        val plan = BudgetPlanner.plan(listOf(rent, food), listOf(200_000_00), listOf(mapOf(1L to 45_000_00L), mapOf(1L to 45_000_00L)))
-        assertEquals(45_000_00L, plan.lines.first { it.category == rent }.suggestedCents)
-        assertTrue(plan.lines.first { it.category == rent }.fromHistory)
-        assertEquals(24_000_00L, plan.lines.first { it.category == food }.suggestedCents)
+    @Test fun historyWinsAndNothingIsGuessedOnceThereIsSpending() {
+        val plan = BudgetPlanner.plan(listOf(rent, food, fun_), listOf(200_000_00), listOf(mapOf(2L to 24_000_00L), mapOf(2L to 26_000_00L)))
+        assertEquals(listOf(food), plan.lines.map { it.category })
+        assertEquals(25_000_00L, plan.lines.single().suggestedCents)
+        assertTrue(plan.lines.single().fromHistory)
     }
 
-    @Test fun wantsShrinkSoAFifthIsSaved() {
+    @Test fun typicalSharesOnlyBeforeAnythingIsSpent() {
+        val plan = BudgetPlanner.plan(listOf(rent, food), listOf(200_000_00), emptyList())
+        assertEquals(listOf(56_000_00L, 24_000_00L), plan.lines.map { it.suggestedCents })
+        assertTrue(plan.lines.none { it.fromHistory })
+    }
+
+    @Test fun nothingIsGuessedWhileWhatWasSpentHasNoCategory() {
+        val plan = BudgetPlanner.plan(listOf(rent, food), listOf(200_000_00), listOf(emptyMap(), emptyMap()), spentAnything = true)
+        assertTrue(plan.lines.isEmpty())
+    }
+
+    @Test fun wantsAreSuggestedAtWhatIsSpentEvenWhenLittleIsLeft() {
         val spends = listOf(mapOf(1L to 50_000_00L, 3L to 40_000_00L, 4L to 20_000_00L))
         val plan = BudgetPlanner.plan(listOf(rent, fun_, misc), listOf(100_000_00), spends)
-        assertEquals(50_000_00L, plan.lines.first { it.category == rent }.suggestedCents)
-        val wants = plan.lines.filter { it.category != rent }.sumOf { it.suggestedCents }
-        assertTrue("wants were $wants", wants <= 30_000_00L + 2 * 500_00L)
-        assertTrue(plan.savingsCents!! >= 19_000_00L)
+        assertEquals(listOf(50_000_00L, 40_000_00L, 20_000_00L), plan.lines.map { it.suggestedCents })
+        assertEquals(-10_000_00L, plan.savingsCents)
+    }
+
+    @Test fun oneBigBillDoesNotSetTheBudgetForEveryMonth() {
+        val health = cat(5, "health")
+        val spends = listOf(mapOf(2L to 30_000_00L), mapOf(2L to 31_000_00L, 5L to 45_000_00L), mapOf(2L to 29_000_00L))
+        val plan = BudgetPlanner.plan(listOf(food, health), listOf(150_000_00), spends)
+        assertEquals(listOf(food), plan.lines.map { it.category })
+        assertEquals(30_000_00L, plan.lines.single().suggestedCents)
+    }
+
+    @Test fun aUsualMonthIsTheMiddleOneFromThreeAndTheAverageBefore() {
+        assertEquals(0L, BudgetPlanner.usual(emptyList()))
+        assertEquals(15_000_00L, BudgetPlanner.usual(listOf(10_000_00, 20_000_00)))
+        assertEquals(12_000_00L, BudgetPlanner.usual(listOf(90_000_00, 10_000_00, 12_000_00)))
     }
 
     @Test fun withoutIncomeOnlyHistoryIsUsedAndRoundedUp() {
@@ -64,9 +87,9 @@ class BudgetPlannerTest {
         assertEquals(42_000_00L, plan.lines.single().suggestedCents)
     }
 
-    @Test fun fixedCostsAreNeverShrunkToSave() {
+    @Test fun fixedCostsAreAddedToWhatElseIsSpent() {
         val plan = BudgetPlanner.plan(listOf(fun_), listOf(100_000_00), listOf(mapOf(3L to 10_000_00L)), mapOf(3L to 60_000_00L))
-        assertTrue(plan.lines.single().suggestedCents >= 60_000_00L)
+        assertEquals(70_000_00L, plan.lines.single().suggestedCents)
     }
 
     @Test fun ofTwoMonthsTheLowerIncomeIsPlannedWith() {

@@ -266,7 +266,7 @@ fun ResetDialog(onReset: () -> Unit, onDismiss: () -> Unit) {
         containerColor = Color.White,
         title = { Text("Delete everything?") },
         text = {
-            Text("All accounts, payments, budgets, goals and rules are deleted for good. Your SMS messages stay on your phone. Balanz closes, and the next time you open it you set it up again.")
+            Text("All accounts, payments, budgets, pots and rules are deleted for good. Your SMS messages stay on your phone. Balanz closes, and the next time you open it you set it up again.")
         },
         confirmButton = { TextButton(onReset) { Text("Delete everything", color = Balanz.colors.expense) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },

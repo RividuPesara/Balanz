@@ -23,6 +23,8 @@ data class UpcomingPayment(
     // set when the user added it by hand
     val plan: PlannedPayment? = null,
     val isCard: Boolean = false,
+    // the last due day a payment was found for
+    val paidThrough: LocalDate? = null,
 )
 
 object UpcomingPayments {

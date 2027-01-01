@@ -3,7 +3,14 @@ package com.balanz.feature.settings.accounts
 import androidx.lifecycle.SavedStateHandle
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.sms.InboxSms
+import com.balanz.core.model.Account
+import com.balanz.core.model.Goal
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.model.SenderCount
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
 import com.balanz.core.sms.SmsInbox
 import com.balanz.core.sms.TestGraph
 import com.balanz.core.ui.AccountDraft
@@ -22,6 +29,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 class AccountEditViewModelTest {
@@ -48,13 +57,13 @@ class AccountEditViewModelTest {
         graph.accounts,
         PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline),
         inbox,
-        graph.reader(inbox),
+        graph.reader(inbox), graph.pots,
     ))
 
     @Test fun newAccountFromTheInboxStartsWithSenderAndDigits() {
         val vm = graph.screen(AccountEditViewModel(
             SavedStateHandle(mapOf(AccountEditViewModel.SENDER_ARG to "HNB", AccountEditViewModel.SUFFIX_ARG to "4521")),
-            graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox),
+            graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox), graph.pots,
         ))
         val d = vm.state.value.draft
         assertEquals(Triple("HNB", "HNB", "4521"), Triple(d.name, d.sender, d.suffix))
@@ -186,5 +195,32 @@ class AccountEditViewModelTest {
         withTimeout(5_000) { vm.state.first { it.done } }
         val a = graph.accounts.get(id)!!
         assertEquals(Triple("New name", 9_000_00L, 50_000L), Triple(a.name, a.balanceCents, a.balanceUpdatedAt))
+    }
+
+    @Test fun archivingAnAccountLeavesItsPaidBillsPaidAndTheirPotsAlone() = runBlocking<Unit> {
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        graph.clock.time = at(LocalDate.of(2026, 3, 10))
+        val card = graph.accounts.add(Account(name = "Visa", iconKey = null, sender = null, accountSuffix = null, balanceCents = null, balanceUpdatedAt = null, isCredit = true))
+        val bank = graph.addAccount("Bank", null)
+        val bill = graph.plannedPayments.add(PlannedPayment(name = "Visa bill", amountCents = null, dayOfMonth = 1, cardAccountId = card))
+        val rent = graph.plannedPayments.add(PlannedPayment(name = "Rent", amountCents = 45_000_00, dayOfMonth = 1))
+        listOf(bill, rent).forEach { graph.goals.add(Goal(name = "Pot $it", targetCents = 45_000_00, manualCents = 50_000_00, plannedPaymentId = it)) }
+        graph.clock.time = at(LocalDate.of(2026, 4, 2))
+        listOf(Triple(card, TxnType.TRANSFER_IN, null), Triple(bank, TxnType.EXPENSE, "Rent")).forEach { (account, type, name) ->
+            graph.transactions.insert(Transaction(accountId = account, type = type, amountCents = 45_000_00, merchant = name, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(LocalDate.of(2026, 4, 1))))
+        }
+        suspend fun saved() = graph.pots.observe().first().map { it.savedCents }
+        assertEquals(listOf(5_000_00L, 5_000_00L), saved())
+
+        listOf(card, bank).forEach { id ->
+            val vm = vm(id)
+            vm.setArchived(true)
+            withTimeout(5_000) { vm.state.first { it.done } }
+            assertEquals(listOf(5_000_00L, 5_000_00L), saved())
+        }
+        assertEquals(LocalDate.of(2026, 5, 1), graph.pots.observe().first().last().due)
+
+        listOf(card, bank).forEach { graph.accounts.setArchived(it, false) }
+        assertEquals(listOf(5_000_00L, 5_000_00L), saved())
     }
 }

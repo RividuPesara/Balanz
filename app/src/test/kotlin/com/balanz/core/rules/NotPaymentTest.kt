@@ -19,6 +19,37 @@ class NotPaymentTest {
         assertEquals(Reason.OTP, NotPayment.reason("Use OTP 482913 to confirm Rs 2,000.00"))
     }
 
+    @Test fun aStatusInCapitalsAfterTheShopIsNotPartOfItsName() {
+        assertEquals(Reason.DECLINED, NotPayment.reason("Purchase at KEELLS SUPER DECLINED - INSUFFICIENT FUNDS Rs 500.00 card ending 1234"))
+        assertEquals(Reason.DECLINED, NotPayment.reason("Txn at PICKME FOOD UNSUCCESSFUL Rs 1,200.00 card ending 1234"))
+        assertEquals(Reason.PENDING, NotPayment.reason("Payment Rs 1,000.00 at ABC STORE PENDING AUTHORISATION card 1234"))
+    }
+
+    @Test fun aReferenceAfterACodeWarningIsNoCode() {
+        assertNull(NotPayment.reason("Rs 2,500.00 debited from A/C XXXX1234 at KEELLS SUPER on 01/01/27. Never share your OTP. Ref: 458712"))
+        assertNull(NotPayment.reason("LKR 900.00 debited from A/C XXXX1234. Do not share your PIN with anyone. Ref-458712"))
+        assertEquals(Reason.OTP, NotPayment.reason("Never share this OTP: 458712 for LKR 900.00 from A/C XXXX1234"))
+    }
+
+    @Test fun aReferenceBeforeACodeWarningIsNoCode() {
+        assertNull(NotPayment.reason("LKR 900.00 debited from A/C XXXX1234 at DARAZ. Ref 458712. Do not share your OTP with anyone"))
+        assertNull(NotPayment.reason("LKR 900.00 debited from A/C XXXX1234 at BRANCH CODE 4587. Never share your OTP"))
+    }
+
+    @Test fun aCodeNextToAWarningIsStillACode() {
+        listOf(
+            "458712 is your code for LKR 900.00 at DARAZ. Do not share this OTP with anyone",
+            "Never share your OTP with anyone: 458712 for LKR 900.00 at DARAZ",
+            "Do not share this OTP with anyone. It is: 458712 for LKR 900.00 at DARAZ",
+            "Do not share the OTP sent to you - 458712. Purchase LKR 900.00 at DARAZ",
+            "Do not share the OTP for this transaction: 458712. LKR 900.00 at DARAZ",
+            "458712. Do not share your OTP with anyone. LKR 900.00 at DARAZ",
+            "458712 - please do not share this OTP. LKR 900.00 at DARAZ",
+            "Your code: 458712. Never share this OTP. LKR 900.00 at DARAZ",
+            "Do not share this OTP. Ref: 112233. Your OTP is 458712 for LKR 900.00",
+        ).forEach { assertEquals(it, Reason.OTP, NotPayment.reason(it)) }
+    }
+
     @Test fun realPaymentsPassEvenWhenTheyMentionADueDate() {
         assertNull(NotPayment.reason("POS/ATM Transaction Rs 1,250.00 From A/C No XXXXXXXXXX345. Balance available Rs 48,300.50 - Thank you for banking with BOC"))
         assertNull(NotPayment.reason("LKR 368.77 Savings Interest was credited to your savings account no 009XXXXXX678"))

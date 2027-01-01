@@ -265,12 +265,12 @@ fun TransactionEditScreen(state: TxnEditState, actions: TxnActions) {
                 }
 
                 if (state.goals.isNotEmpty() && d.flow != MoneyFlow.IN) {
-                    SectionTitle("Send to a goal")
+                    SectionTitle("Send to a pot")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.goals.forEach { g -> SoftChip(g.name, { actions.goal(g.id) }, icon = Icons.Outlined.Savings, selected = g.id == d.goalId) }
                     }
                     Text(
-                        "The amount counts towards the goal.",
+                        "The amount counts towards the pot.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Balanz.colors.muted,
                         modifier = Modifier.padding(start = 4.dp, top = 6.dp),
