@@ -1,9 +1,8 @@
-1.0.1
-Home, History and Budget now show the same totals for every month
-Payments are counted once even when a bank message repeats or arrives late
-Search your payments across all months in History
-Messages that arrived while SMS access was off are read once it is back on
-More bank messages are understood and shop names are kept whole
-Foreign payments no longer count as rupees and ask for the rupee amount when needed
-Transfers around midnight at the end of a month no longer count as spending or income
-Deleting a budget, goal or rule asks you first
+1.1.0
+See upcoming payments in one place and get a reminder the day before
+Add upcoming payments by hand
+Get a reminder when a credit card bill is due
+Credit card bills can be left out of spending so nothing counts twice
+Messages from Nations Trust, HNB and People's Bank are now read
+Goals can have a date
+Each category has its own page
