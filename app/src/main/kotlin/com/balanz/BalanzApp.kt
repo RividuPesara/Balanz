@@ -4,6 +4,7 @@ import android.app.Application
 import com.balanz.core.database.DatabaseOpener
 import com.balanz.core.notifications.BudgetAlertWatcher
 import com.balanz.core.notifications.HandledPaymentWatcher
+import com.balanz.core.notifications.PaymentReminderWorker
 import com.balanz.core.notifications.TxnNotifier
 import com.balanz.feature.widget.WidgetUpdater
 import dagger.hilt.android.HiltAndroidApp
@@ -24,5 +25,6 @@ class BalanzApp : Application() {
         budgetAlerts.start()
         handledPayments.start()
         widgets.start()
+        PaymentReminderWorker.schedule(this)
     }
 }

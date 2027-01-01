@@ -2,6 +2,7 @@ package com.balanz.core.sms
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CardBillFiler
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
@@ -65,7 +66,7 @@ class SmsPipelineTest {
     }
     private val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
     private val ledger = ManualLedger(txns, accounts, DbTransaction(db), clock)
-    private val pipeline by lazy { SmsPipeline(accounts, txns, unmatched, rules, settings, DbTransaction(db), categoryRules) }
+    private val pipeline by lazy { SmsPipeline(accounts, txns, unmatched, rules, settings, DbTransaction(db), categoryRules, CardBillFiler(txns, accounts, settings, DbTransaction(db))) }
 
     @After fun tearDown() {
         db.close()
@@ -337,6 +338,33 @@ class SmsPipelineTest {
         assertNull(SmsPipeline.resolveAccount(listOf(a(1, "999")), "009678"))
         assertEquals(2L, SmsPipeline.resolveAccount(listOf(a(1, "111"), a(2, "678")), "009678")!!.id)
         assertNull(SmsPipeline.resolveAccount(listOf(a(1, "111"), a(2, "678")), null))
+    }
+
+    @Test fun twoVisibleDigitsPickAnAccountOnlyWhenOneFits() {
+        fun a(id: Long, suffix: String?) = Account(id = id, name = "$id", iconKey = null, sender = "B", accountSuffix = suffix, balanceCents = null, balanceUpdatedAt = null)
+        fun pick(vararg accounts: Account, tail: String = "33") = SmsPipeline.resolveAccount(accounts.toList(), "111222$tail", tail)?.id
+        assertEquals(1L, pick(a(1, "4433")))
+        assertEquals(2L, pick(a(1, "4455"), a(2, "4433")))
+        assertNull(pick(a(1, "4433"), a(2, "5533")))
+        assertNull(pick(a(1, "4433"), tail = "3"))
+        assertNull(pick(a(1, "4455")))
+        assertNull(SmsPipeline.resolveAccount(listOf(a(1, "133"), a(2, "433")), "0111133", "33"))
+    }
+
+    @Test fun nationsTrustTransferWithItsConfirmationCountsOnce() = runBlocking<Unit> {
+        val ntb = addAccount("NTB", "NationsSMS", "4321")
+        rules.addPack(RulePacks.forSender("NationsSMS"))
+        sms("NationsSMS", "Other Bank Transfer (CEFTS) was performed on your Account No. 2001xxxx4321 for LKR 500.00 DR. Current Bal LKR 54897.21 Call 0110000000 for any inquiry.", 10_000)
+        assertEquals(ProcessResult.Ignored, sms("NationsSMS", "Dear Customer, Funds successfully transferred! 2001XXXXX321 to Bank of Ceylon for LKR 500.00 on 28 December 2026 02:45 PM.", 11_000))
+        assertEquals(listOf(ntb to 50_000L), allTxns().map { it.accountId to it.amountCents })
+    }
+
+    @Test fun peoplesBankPaymentsReachTheAccountByTwoDigits() = runBlocking<Unit> {
+        val main = addAccount("Peoples", "PeoplesBank", "4433")
+        rules.addPack(RulePacks.forSender("PeoplesBank"))
+        val r = sms("PeoplesBank", "Dear Sir/Madam, Your A/C 111-2222****33 has been debited by Rs. 190.00 (POS @20:30 13/04/2026 at Lakmal Stores).[Av_Bal: Rs. 5,852.68 as of SMS]", 10_000) as ProcessResult.Recorded
+        assertEquals(main, r.transaction.accountId)
+        assertEquals(585_268L, accounts.get(main)!!.balanceCents)
     }
 
     @Test fun amountRuleFilesAndConfirmsTheExpense() = runBlocking<Unit> {

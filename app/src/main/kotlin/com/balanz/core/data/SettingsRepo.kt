@@ -37,6 +37,18 @@ class SettingsRepo @Inject constructor(private val store: SettingsDataStore) {
 
     suspend fun dismissRecurring(key: String) = store.dismissRecurring(key)
 
+    suspend fun answerCardBill(key: String, isBill: Boolean) = store.answerCardBill(key, isBill)
+
+    suspend fun setPaymentReminders(on: Boolean) = store.setPaymentReminders(on)
+
+    suspend fun hideUpcoming(key: String) = store.hideUpcoming(key)
+
+    suspend fun showAllUpcoming() = store.showAllUpcoming()
+
+    suspend fun remindersSent(): Set<String> = store.remindersSent()
+
+    suspend fun setRemindersSent(keys: Set<String>) = store.setRemindersSent(keys)
+
     suspend fun budgetAlertsSent(): Set<String> = store.budgetAlertsSent()
 
     suspend fun setBudgetAlertsSent(keys: Set<String>) = store.setBudgetAlertsSent(keys)

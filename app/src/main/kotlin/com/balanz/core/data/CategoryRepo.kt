@@ -111,6 +111,7 @@ class CategoryRepo @Inject constructor(
             db.categoryRuleDao().deleteForCategory(id)
             db.ruleDao().clearCategory(id, clock.now())
         }
+        db.plannedPaymentDao().moveCategory(from = id, to = moveTransactionsTo)
         dao.deleteBudgetChanges(id)
         dao.delete(id)
     }

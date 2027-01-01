@@ -53,6 +53,8 @@ import com.balanz.core.ui.RuleNamesViewModel
 import com.balanz.core.ui.back
 import com.balanz.feature.account.AccountDetailRoute
 import com.balanz.feature.budget.BudgetRoute
+import com.balanz.feature.budget.CategoryRoute
+import com.balanz.feature.budget.UpcomingRoute
 import com.balanz.feature.history.HistoryRoute
 import com.balanz.feature.home.HomeRoute
 import com.balanz.feature.inbox.InboxRoute
@@ -74,6 +76,8 @@ private const val BUDGET = "budget"
 private const val HISTORY = "history"
 private const val TXN = "transaction"
 private const val ACCOUNT = "account"
+private const val CATEGORY = "category"
+private const val UPCOMING = "upcoming"
 
 private val tabs = listOf(
     NavItem(HOME, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -90,9 +94,13 @@ fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
     LaunchedEffect(openRequest) {
         val target = openRequest?.target ?: return@LaunchedEffect
         inboxId = openRequest.id.takeIf { target == OpenTarget.INBOX }
-        val route = if (target == OpenTarget.BUDGET) BUDGET else INBOX
+        val route = when (target) {
+            OpenTarget.BUDGET -> BUDGET
+            OpenTarget.UPCOMING -> UPCOMING
+            else -> INBOX
+        }
         if (route == INBOX) inboxTab = if (target == OpenTarget.UNMATCHED) InboxTab.UNMATCHED else InboxTab.PENDING
-        if (route == BUDGET) navController.navigateToTab(BUDGET) else navController.navigate(INBOX) { launchSingleTop = true }
+        if (route == BUDGET) navController.navigateToTab(BUDGET) else navController.navigate(route) { launchSingleTop = true }
         onOpened()
     }
     val entry by navController.currentBackStackEntryAsState()
@@ -146,7 +154,19 @@ fun BalanzMain(openRequest: OpenRequest? = null, onOpened: () -> Unit = {}) {
                         bottomPadding,
                         onInbox = { navController.navigate(INBOX) { launchSingleTop = true } },
                         onOpen = { navController.navigate("$TXN?txnId=$it") },
+                        onCategory = { id, day -> navController.navigate("$CATEGORY/$id?day=${day?.toEpochDay() ?: -1}") },
+                        onUpcoming = { navController.navigate(UPCOMING) },
                     )
+                }
+                composable(UPCOMING) { screen -> UpcomingRoute(pagePadding, onBack = { navController.back(screen) }) }
+                composable(
+                    "$CATEGORY/{categoryId}?day={day}",
+                    arguments = listOf(
+                        navArgument("categoryId") { type = NavType.LongType },
+                        navArgument("day") { type = NavType.LongType; defaultValue = -1L },
+                    ),
+                ) { screen ->
+                    CategoryRoute(pagePadding, onBack = { navController.back(screen) }, onOpen = { navController.navigate("$TXN?txnId=$it") })
                 }
                 composable(HISTORY) {
                     HistoryRoute(bottomPadding, onOpen = { navController.navigate("$TXN?txnId=$it") }, onAdd = { navController.navigate(TXN) })

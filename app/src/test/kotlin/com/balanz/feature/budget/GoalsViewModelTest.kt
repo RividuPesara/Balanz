@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 class GoalsViewModelTest {
@@ -51,6 +52,21 @@ class GoalsViewModelTest {
         vm.delete()
         withTimeout(5_000) { vm.state.first { it.goals.isEmpty() } }
         assertNull(graph.transactions.get(id)!!.goalId)
+    }
+
+    @Test fun theDateOfAGoalIsKeptAndCanBeCleared() = runBlocking<Unit> {
+        val date = LocalDate.of(2027, 6, 1)
+        vm.startNew()
+        vm.change { it.copy(name = "Trip", target = "60,000", date = date) }
+        vm.save()
+        val goal = withTimeout(5_000) { vm.state.first { it.goals.isNotEmpty() } }.goals.single().goal
+        assertEquals(date, goal.targetDate)
+
+        vm.open(goal)
+        assertEquals(date, withTimeout(5_000) { vm.state.first { it.edit != null } }.edit!!.date)
+        vm.change { it.copy(date = null) }
+        vm.save()
+        withTimeout(5_000) { vm.state.first { it.goals.single().goal.targetDate == null } }
     }
 
     @Test fun goalNeedsANameAndATarget() {

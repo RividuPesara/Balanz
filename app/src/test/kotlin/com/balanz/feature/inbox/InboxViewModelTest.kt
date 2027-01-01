@@ -40,7 +40,7 @@ class InboxViewModelTest {
     private val categories by lazy { CategoryRepo(graph.db, graph.clock) }
     private val autoFiler by lazy { AutoFiler(graph.categoryRules, graph.transactions, categories, DbTransaction(graph.db), graph.rules) }
     private val ledger by lazy { ManualLedger(graph.transactions, graph.accounts, DbTransaction(graph.db), graph.clock) }
-    private val vm by lazy { graph.screen(InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, ledger, graph.rules, graph.clock)) }
+    private val vm by lazy { graph.screen(InboxViewModel(graph.transactions, graph.unmatched, graph.pipeline, autoFiler, graph.accounts, categories, graph.settings, ledger, graph.rules, graph.cardBills, graph.clock)) }
 
     @After fun tearDown() = graph.close()
 
@@ -64,6 +64,34 @@ class InboxViewModelTest {
         withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
         assertEquals(TxnType.TRANSFER_OUT, graph.transactions.get(out)!!.type)
         assertEquals(TxnType.TRANSFER_IN, graph.transactions.get(inn)!!.type)
+    }
+
+    @Test fun aCardBillIsAskedAboutOnBothSidesAndLeavesTogether() = runBlocking<Unit> {
+        val savings = graph.addAccount("Savings", "BANKA")
+        val card = graph.addAccount("Visa", "BANKB")
+        graph.accounts.updateDetails(card, "Visa", null, "BANKB", null, isCredit = true)
+        val day = 24 * 60 * 60 * 1000L
+        val out = add(savings, TxnType.EXPENSE, day)
+        val inn = add(card, TxnType.INCOME, 3 * day)
+
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 && it.pending.all { p -> p.cardBill != null } } }
+        assertEquals(listOf("Visa", "Visa"), s.pending.map { it.cardName })
+        vm.confirmCardBill(s.pending.first().cardBill!!)
+        withTimeout(5_000) { vm.state.first { it.pending.isEmpty() } }
+        assertEquals(inn, graph.transactions.linkedWith(graph.transactions.get(out)!!)!!.id)
+    }
+
+    @Test fun aPaymentThatIsNoCardBillStaysInTheInbox() = runBlocking<Unit> {
+        val savings = graph.addAccount("Savings", "BANKA")
+        val card = graph.addAccount("Visa", "BANKB")
+        graph.accounts.updateDetails(card, "Visa", null, "BANKB", null, isCredit = true)
+        val day = 24 * 60 * 60 * 1000L
+        add(savings, TxnType.EXPENSE, day)
+        add(card, TxnType.INCOME, 3 * day)
+        val s = withTimeout(5_000) { vm.state.first { it.pending.size == 2 && it.pending.all { p -> p.cardBill != null } } }
+        vm.rejectCardBill(s.pending.first().cardBill!!)
+        val after = withTimeout(5_000) { vm.state.first { it.pending.all { p -> p.cardBill == null } } }
+        assertEquals(2, after.pending.size)
     }
 
     @Test fun aMonthlyPaymentIsFiledInOneTapPastAndFuture() = runBlocking<Unit> {

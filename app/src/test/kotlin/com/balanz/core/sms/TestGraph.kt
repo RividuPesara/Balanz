@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CardBillFiler
 import com.balanz.core.data.CategoryRuleRepo
 import com.balanz.core.data.DbTransaction
 import com.balanz.core.data.RuleRepo
@@ -41,7 +42,8 @@ class TestGraph(dir: File) {
     val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
     val goals = com.balanz.core.data.GoalRepo(db, clock)
     val tags = com.balanz.core.data.TagRepo(db, clock)
-    val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db), categoryRules)
+    val cardBills = CardBillFiler(transactions, accounts, settings, DbTransaction(db))
+    val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db), categoryRules, cardBills)
 
     fun reader(inbox: SmsInbox) = NewBankReader(SmsImporter(inbox, accounts, pipeline, settings, clock), scope)
 

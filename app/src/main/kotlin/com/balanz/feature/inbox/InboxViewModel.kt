@@ -7,12 +7,15 @@ import com.balanz.core.data.RuleRepo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.CardBillFiler
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.ManualLedger
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
 import com.balanz.core.data.UnmatchedSmsRepo
+import com.balanz.core.domain.CardBill
+import com.balanz.core.domain.CardBills
 import com.balanz.core.domain.CycleCalculator
 import com.balanz.core.domain.MoneyTotals
 import com.balanz.core.domain.RecurringFinder
@@ -56,6 +59,8 @@ data class PendingItem(
     val category: Category?,
     val transfer: TransferHint?,
     val duplicateOf: Transaction? = null,
+    val cardBill: CardBill? = null,
+    val cardName: String? = null,
 )
 
 data class RuleSuggestion(val rule: CategoryRule, val categoryName: String, val accountName: String, val amountCents: Long)
@@ -81,7 +86,7 @@ data class InboxState(
     val olderCount: Int get() = pending.count { it.txn.occurredAt < cycleStartMillis && !it.txn.needsAmount && it.txn.possibleDuplicateOf == null }
 }
 
-private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate, val moneySenders: Set<String>)
+private data class Lists(val expense: List<Category>, val income: List<Category>, val accounts: List<Account>, val cycleStart: LocalDate, val moneySenders: Set<String>, val notBills: Set<String> = emptySet())
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -95,6 +100,7 @@ class InboxViewModel @Inject constructor(
     private val settings: SettingsRepo,
     private val ledger: ManualLedger,
     rules: RuleRepo,
+    private val cardBills: CardBillFiler,
     clock: Clock,
 ) : ViewModel() {
 
@@ -116,6 +122,7 @@ class InboxViewModel @Inject constructor(
         settings.settings.map { it.cycleStartDay }.distinctUntilChanged().flatMapLatest { day -> CycleCalculator(day, zone).cycles(clock::now).map { it.start } },
         rules.observeAll().map { list -> list.filter { it.isEnabled && it.direction != Direction.IGNORE }.map { it.sender.uppercase() }.toSet() },
     ) { expense, income, accountList, start, moneySenders -> Lists(expense, income, accountList, start, moneySenders) }
+        .combine(settings.settings.map { it.notCardBills }.distinctUntilChanged()) { l, notBills -> l.copy(notBills = notBills) }
 
     private val recurring = combine(
         transactions.observeUncategorised(),
@@ -129,7 +136,7 @@ class InboxViewModel @Inject constructor(
         transactions.observeRecent(RECENT_FOR_TRANSFERS),
         unmatchedRepo.observeAll(),
         lists,
-    ) { (t, regular), (pending, repeated), recent, unmatched, (expense, income, accountList, start, moneySenders) ->
+    ) { (t, regular), (pending, repeated), recent, unmatched, (expense, income, accountList, start, moneySenders, notBills) ->
         val senders = accountList.mapNotNull { it.sender?.uppercase() }.toSet()
         val (fromKnown, fromNew) = unmatched.sortedByDescending { it.receivedAt }.partition { it.sender.uppercase() in senders }
         val byId = accountList.associateBy { it.id }
@@ -138,6 +145,8 @@ class InboxViewModel @Inject constructor(
         val known = (pending + recent).distinctBy { it.id }
         // a possible repeat is asked about first, linking it would count the payment behind it twice
         val pairs = TransferMatcher.suggestAll(MoneyTotals.settled(known)).flatMap { listOf(it.outflow.id to it, it.inflow.id to it) }.toMap()
+        val bills = CardBills.find(pending.filter { it.id !in pairs }, accountList.filter { it.isCredit }.map { it.id }.toSet(), notBills)
+            .flatMap { b -> listOfNotNull(b.payment, b.received).map { it.id to b } }.toMap()
         val byTxnId = repeated.associateBy { it.id }
         InboxState(
             loading = false,
@@ -147,7 +156,11 @@ class InboxViewModel @Inject constructor(
                     val other = if (p.outflow.id == txn.id) p.inflow else p.outflow
                     byId[other.accountId]?.let { TransferHint(other, it.name, p.outflow.id, p.inflow.id, p.splits, p.feeCents) }
                 }
-                PendingItem(txn, txn.accountId?.let(byId::get), txn.categoryId?.let(categoryById::get), hint, txn.possibleDuplicateOf?.let(byTxnId::get))
+                val bill = bills[txn.id]
+                PendingItem(
+                    txn, txn.accountId?.let(byId::get), txn.categoryId?.let(categoryById::get), hint, txn.possibleDuplicateOf?.let(byTxnId::get),
+                    bill, bill?.received?.accountId?.let(byId::get)?.name,
+                )
             },
             unmatched = fromKnown,
             newSenders = fromNew.groupBy { it.sender.uppercase() }.values.map { rows ->
@@ -251,6 +264,14 @@ class InboxViewModel @Inject constructor(
 
     fun linkTransfer(hint: TransferHint) {
         viewModelScope.launch { transactions.linkTransfer(hint.outflowId, hint.inflowId) }
+    }
+
+    fun confirmCardBill(bill: CardBill) {
+        viewModelScope.launch { cardBills.confirm(bill) }
+    }
+
+    fun rejectCardBill(bill: CardBill) {
+        viewModelScope.launch { cardBills.reject(bill) }
     }
 
     fun assignAccount(txnId: Long, accountId: Long) {
