@@ -119,7 +119,8 @@ class GoalsViewModelTest {
         vm.open(pot.goal)
         withTimeout(5_000) { vm.state.first { it.editing != null } }
         vm.used()
-        val next = withTimeout(5_000) { vm.state.first { it.goals.single().savedCents == 0L } }.goals.single()
+        // the pot and its date are two tables, so either can show first
+        val next = withTimeout(5_000) { vm.state.first { it.goals.single().let { g -> g.savedCents == 0L && g.goal.targetDate != date } } }.goals.single()
         assertEquals(date.plusMonths(3), next.goal.targetDate)
     }
 
