@@ -33,6 +33,11 @@ class BudgetPlannerTest {
         assertTrue(plan.lines.none { it.fromHistory })
     }
 
+    @Test fun nothingIsGuessedWhileWhatWasSpentHasNoCategory() {
+        val plan = BudgetPlanner.plan(listOf(rent, food), listOf(200_000_00), listOf(emptyMap(), emptyMap()), spentAnything = true)
+        assertTrue(plan.lines.isEmpty())
+    }
+
     @Test fun wantsAreSuggestedAtWhatIsSpentEvenWhenLittleIsLeft() {
         val spends = listOf(mapOf(1L to 50_000_00L, 3L to 40_000_00L, 4L to 20_000_00L))
         val plan = BudgetPlanner.plan(listOf(rent, fun_, misc), listOf(100_000_00), spends)

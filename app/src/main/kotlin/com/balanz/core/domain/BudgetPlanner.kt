@@ -58,9 +58,16 @@ object BudgetPlanner {
     }
 
     // drafts are what is usually spent, nothing is cut to make savings look bigger, the user decides what to trim
-    fun plan(categories: List<Category>, incomes: List<Long>, spends: List<Map<Long, Long>>, fixed: Map<Long, Long> = emptyMap()): BudgetPlan {
+    // spentAnything is also true when what was spent has no category yet, shares of income would then count it twice
+    fun plan(
+        categories: List<Category>,
+        incomes: List<Long>,
+        spends: List<Map<Long, Long>>,
+        fixed: Map<Long, Long> = emptyMap(),
+        spentAnything: Boolean = false,
+    ): BudgetPlan {
         val income = income(incomes)
-        val spentBefore = fixed.isNotEmpty() || spends.any { month -> month.values.any { it > 0 } }
+        val spentBefore = spentAnything || fixed.isNotEmpty() || spends.any { month -> month.values.any { it > 0 } }
         val lines = categories.filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }.sortedBy { it.sortOrder }.mapNotNull { c ->
             val variable = usual(spends.map { it[c.id] ?: 0L })
             val set = fixed[c.id] ?: 0L

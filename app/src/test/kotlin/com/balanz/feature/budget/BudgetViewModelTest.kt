@@ -334,6 +334,21 @@ class BudgetViewModelTest {
         assertEquals(30_000_00L, s.suggestions.single().suggestedBudgetCents)
     }
 
+    @Test fun spendingWithNoCategoryYetAsksToFileItInsteadOfGuessing() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(150_000_00, month.plusDays(1))
+            spend(60_000_00, month.plusDays(4), null)
+        }
+        graph.settings.setBudgetAccounts(emptySet())
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
+        vm.suggest()
+        val s = withTimeout(5_000) { vm.state.first { it.noHistory } }
+        assertTrue(s.suggestions.isEmpty())
+        assertFalse(s.draftsGuessed)
+    }
+
     @Test fun spendingWithoutACategoryIsCountedAgainstWhatIsLeftToSave() = runBlocking<Unit> {
         graph.settings.setCycleStartDay(1)
         val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }

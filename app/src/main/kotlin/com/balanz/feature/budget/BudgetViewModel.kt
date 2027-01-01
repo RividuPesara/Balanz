@@ -271,7 +271,7 @@ class BudgetViewModel @Inject constructor(
             txns.filter { it.isSpending && it.categoryId != null && it.id !in fixed.txnIds }
                 .groupBy { it.categoryId!! }.mapValues { (_, l) -> l.sumOf { it.spentCents }.coerceAtLeast(0) }
         }
-        val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends, fixed.perCategory)
+        val result = BudgetPlanner.plan(categories.observeAll().first(), incomes, spends, fixed.perCategory, spentAnything = spent.isNotEmpty())
         // a suggestion equal to the budget already set needs no decision
         val changed = result.lines.filter { it.suggestedCents != it.category.monthlyBudgetCents }
         categories.setSuggestions(changed.associate { it.category.id to it.suggestedCents })
