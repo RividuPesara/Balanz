@@ -169,6 +169,23 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate10To11_keepsGoalsAsPotsOfTheirOwn() {
+        helper.createDatabase(TEST_DB, 10).use { db ->
+            db.execSQL("INSERT INTO goals (id, name, targetCents, manualCents, createdAt, isArchived) VALUES (1, 'Trip', 6000000, 500, 9, 0)")
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 11, true).use { db ->
+            db.query("SELECT name, manualCents, plannedPaymentId, repeatMonths FROM goals WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(listOf("Trip", "500", null, null), (0..3).map { c.getString(it) })
+            }
+            db.query("SELECT COUNT(*) FROM goal_moves").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(0, c.getInt(0))
+            }
+        }
+    }
+
     companion object {
         const val TEST_DB = "migration-test"
     }

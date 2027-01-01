@@ -115,6 +115,16 @@ data class GoalEntity(
     val createdAt: Long,
     val isArchived: Boolean = false,
     val targetDay: Long? = null,
+    val plannedPaymentId: Long? = null,
+    val repeatMonths: Int? = null,
+)
+
+@Entity(tableName = "goal_moves", indices = [Index("goalId")])
+data class GoalMoveEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val cents: Long,
+    val at: Long,
 )
 
 @Entity(tableName = "planned_payments")

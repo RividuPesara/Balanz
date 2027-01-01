@@ -1,5 +1,6 @@
 package com.balanz.feature.budget
 
+import com.balanz.core.model.PlannedPayment
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnSource
 import com.balanz.core.model.TxnStatus
@@ -28,7 +29,7 @@ class GoalsViewModelTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val graph by lazy { TestGraph(tmp.root) }
-    private val vm by lazy { graph.screen(GoalsViewModel(graph.goals)) }
+    private val vm by lazy { graph.screen(GoalsViewModel(graph.goals, graph.pots, graph.plannedPayments)) }
 
     @After fun tearDown() = graph.close()
 
@@ -67,6 +68,59 @@ class GoalsViewModelTest {
         vm.change { it.copy(date = null) }
         vm.save()
         withTimeout(5_000) { vm.state.first { it.goals.single().goal.targetDate == null } }
+    }
+
+    @Test fun aPotForRentFillsUpAndTheRentTakesItsShare() = runBlocking<Unit> {
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(LocalDate.of(2026, 3, 10))
+        val rent = graph.plannedPayments.add(PlannedPayment(name = "Rent", amountCents = 45_000_00, dayOfMonth = 1))
+        val payment = withTimeout(5_000) { vm.state.first { it.payments.isNotEmpty() } }.payments.single()
+        assertEquals(rent, payment.id)
+
+        vm.startNew()
+        vm.link(payment)
+        val draft = withTimeout(5_000) { vm.state.first { it.edit?.plannedPaymentId == rent } }.edit!!
+        assertEquals("Rent", draft.name)
+        assertEquals(45_000_00L, draft.targetCents)
+        vm.save()
+        val pot = withTimeout(5_000) { vm.state.first { it.goals.isNotEmpty() } }.goals.single()
+        assertEquals(LocalDate.of(2026, 4, 1), pot.due)
+
+        listOf("30000", "20000").forEach { amount ->
+            vm.open(pot.goal)
+            vm.change { it.copy(move = amount) }
+            vm.putIn()
+        }
+        assertTrue(withTimeout(5_000) { vm.state.first { it.goals.single().savedCents == 50_000_00L } }.goals.single().reached)
+
+        // the rent goes out and takes what it costs from the pot, the rest stays for next month
+        graph.clock.time = at(LocalDate.of(2026, 4, 2))
+        graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 45_000_00, merchant = "Rent for April", status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(LocalDate.of(2026, 4, 1))))
+        val after = withTimeout(5_000) { vm.state.first { it.goals.single().usedCents > 0 } }.goals.single()
+        assertEquals(5_000_00L, after.savedCents)
+        assertEquals(LocalDate.of(2026, 5, 1), after.due)
+
+        vm.open(after.goal)
+        vm.change { it.copy(move = "2000") }
+        vm.takeOut()
+        withTimeout(5_000) { vm.state.first { it.goals.single().savedCents == 3_000_00L } }
+    }
+
+    @Test fun aPotOfYourOwnThatRepeatsStartsAgainWhenItIsSpent() = runBlocking<Unit> {
+        graph.clock.time = LocalDate.of(2026, 3, 10).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val date = LocalDate.now().plusDays(20)
+        vm.startNew()
+        vm.change { it.copy(name = "Insurance", target = "12,000", saved = "12000", date = date, repeatMonths = 3) }
+        vm.save()
+        val pot = withTimeout(5_000) { vm.state.first { it.goals.isNotEmpty() } }.goals.single()
+        assertEquals(3, pot.goal.repeatMonths)
+
+        vm.open(pot.goal)
+        withTimeout(5_000) { vm.state.first { it.editing != null } }
+        vm.used()
+        val next = withTimeout(5_000) { vm.state.first { it.goals.single().savedCents == 0L } }.goals.single()
+        assertEquals(date.plusMonths(3), next.goal.targetDate)
     }
 
     @Test fun goalNeedsANameAndATarget() {

@@ -235,6 +235,14 @@ private fun BalanceCard(state: HomeState, shown: Boolean, onToggle: () -> Unit, 
             Spacer(Modifier.height(4.dp))
             Text("${state.counted.size} of ${state.accounts.size} accounts", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
         }
+        if (shown && state.hasBalances && state.setAsideCents > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${formatMoney(state.setAsideCents)} set aside in pots, ${formatMoney(state.freeCents)} free",
+                style = MaterialTheme.typography.bodySmall,
+                color = Balanz.colors.inkSecondary,
+            )
+        }
     }
 }
 

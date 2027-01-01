@@ -2,12 +2,15 @@ package com.balanz.core.data
 
 import androidx.room.withTransaction
 import com.balanz.core.database.AppDatabase
+import com.balanz.core.database.GoalMoveEntity
 import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
+import com.balanz.core.domain.PotMoney
 import com.balanz.core.model.Goal
 import com.balanz.core.model.GoalProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import java.time.LocalDate
 import javax.inject.Inject
 
 class GoalRepo @Inject constructor(
@@ -16,9 +19,35 @@ class GoalRepo @Inject constructor(
 ) {
     private val dao = db.goalDao()
 
-    fun observeProgress(): Flow<List<GoalProgress>> = combine(dao.observeActive(), dao.observeSums()) { goals, sums ->
+    // what is in each pot without the payments it is for, those are worked out with the upcoming payments
+    fun observeProgress(): Flow<List<GoalProgress>> = combine(dao.observeActive(), dao.observeSums(), dao.observeMoves()) { goals, sums, moves ->
         val byGoal = sums.associate { it.goalId to it.total }
-        goals.map { GoalProgress(it.toModel(), byGoal[it.id] ?: 0) }
+        val moved = moves.groupBy { it.goalId }.mapValues { (_, list) -> list.sumOf { it.cents } }
+        goals.map { GoalProgress(it.toModel(), byGoal[it.id] ?: 0, moved[it.id] ?: 0) }
+    }
+
+    fun observePots(): Flow<List<PotMoney>> = combine(dao.observeActive(), dao.observeLinks(), dao.observeMoves()) { goals, links, moves ->
+        val linked = links.groupBy { it.goalId }
+        val moved = moves.groupBy { it.goalId }
+        goals.map { g -> PotMoney(g.toModel(), linked[g.id].orEmpty().map { it.occurredAt to it.amountCents }, moved[g.id].orEmpty().map { it.toModel() }) }
+    }
+
+    // taking out is a negative amount
+    suspend fun move(goalId: Long, cents: Long) {
+        require(cents != 0L) { "nothing to move" }
+        dao.insertMove(GoalMoveEntity(goalId = goalId, cents = cents, at = clock.now()))
+    }
+
+    // the money is spent, a pot that repeats starts again for its next date
+    suspend fun use(goal: Goal, cents: Long, today: LocalDate) = db.withTransaction {
+        if (cents > 0) move(goal.id, -cents)
+        val months = goal.repeatMonths
+        val date = goal.targetDate
+        if (months != null && months > 0 && date != null) {
+            var next = date.plusMonths(months.toLong())
+            while (next <= today) next = next.plusMonths(months.toLong())
+            dao.update(goal.copy(targetDate = next).toEntity())
+        }
     }
 
     suspend fun get(id: Long): Goal? = dao.get(id)?.toModel()
@@ -32,6 +61,7 @@ class GoalRepo @Inject constructor(
 
     suspend fun delete(id: Long) = db.withTransaction {
         dao.unlinkTransactions(id)
+        dao.deleteMoves(id)
         dao.delete(id)
     }
 }

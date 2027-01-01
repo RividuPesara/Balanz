@@ -42,6 +42,10 @@ class TestGraph(dir: File) {
     val categoryRules = CategoryRuleRepo(db.categoryRuleDao(), clock)
     val goals = com.balanz.core.data.GoalRepo(db, clock)
     val tags = com.balanz.core.data.TagRepo(db, clock)
+    val plannedPayments = com.balanz.core.data.PlannedPaymentRepo(db, clock)
+    val pots by lazy {
+        com.balanz.core.data.PotRepo(goals, com.balanz.core.data.UpcomingRepo(transactions, com.balanz.core.data.CategoryRepo(db, clock), accounts, plannedPayments, settings, clock))
+    }
     val cardBills = CardBillFiler(transactions, accounts, settings, DbTransaction(db))
     val pipeline = SmsPipeline(accounts, transactions, unmatched, rules, settings, DbTransaction(db), categoryRules, cardBills)
 
