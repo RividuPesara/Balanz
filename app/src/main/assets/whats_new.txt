@@ -1,8 +1,9 @@
-1.1.0
-See upcoming payments in one place and get a reminder the day before
-Add upcoming payments by hand
-Get a reminder when a credit card bill is due
-Credit card bills can be left out of spending so nothing counts twice
-Messages from Nations Trust, HNB and People's Bank are now read
-Goals can have a date
-Each category has its own page
+1.2.0
+Set money aside in pots for rent, a bill or anything you are saving for
+A pot for an upcoming payment is emptied when that payment comes in or you mark it as paid
+Home shows how much is set aside and how much is free
+Your savings goals are now pots and keep what you saved
+Budget suggestions follow what you really spend and no longer guess bills you do not have
+Payments that end with a code warning and a reference number are no longer missed
+Declined and pending messages in capitals are no longer counted as payments
+More messages with one time codes are blocked
