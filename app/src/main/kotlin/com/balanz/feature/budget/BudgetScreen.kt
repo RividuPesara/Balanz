@@ -14,8 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -73,6 +77,7 @@ import com.balanz.core.designsystem.component.RowDivider
 import com.balanz.core.designsystem.component.SectionTitle
 import com.balanz.core.designsystem.component.SegmentedToggle
 import com.balanz.core.designsystem.component.SheetScaffold
+import com.balanz.core.designsystem.component.SoftChip
 import com.balanz.core.designsystem.component.StatusPill
 import com.balanz.core.designsystem.component.cardSliceShape
 import com.balanz.core.designsystem.icon.BalanzIcons
@@ -112,7 +117,7 @@ fun BudgetRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val goals by goalsViewModel.state.collectAsStateWithLifecycle()
     val upcoming by upcomingViewModel.state.collectAsStateWithLifecycle()
-    goals.edit?.let { GoalDialog(it, goalsViewModel) }
+    goals.edit?.let { GoalDialog(it, goals, goalsViewModel) }
     BudgetScreen(
         state, bottomPadding,
         BudgetActions(
@@ -336,7 +341,7 @@ fun BudgetScreen(state: BudgetState, bottomPadding: Dp, actions: BudgetActions, 
 
             if (tab == 0) {
                 item(key = "goals-title") {
-                    SectionTitle("Savings goals", trailing = { TextButton(actions.newGoal) { Text("New goal", style = MaterialTheme.typography.labelLarge) } })
+                    SectionTitle("Pots", trailing = { TextButton(actions.newGoal) { Text("New pot", style = MaterialTheme.typography.labelLarge) } })
                 }
                 item(key = "goals") { GoalsCard(goals, actions) }
             }
@@ -460,10 +465,11 @@ private fun UpcomingCard(upcoming: UpcomingState, onOpen: () -> Unit) {
 private val goalDay = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 internal fun goalPlan(g: GoalProgress, today: LocalDate): String? {
-    val date = g.goal.targetDate?.takeIf { !g.reached } ?: return null
+    val date = g.date?.takeIf { !g.reached } ?: return null
     val left = formatMoney(g.leftCents)
     val month = g.perMonthCents(today)
     return when {
+        g.due != null -> "$left more before it is due on ${date.format(goalDay)}"
         date < today -> "$left short on ${date.format(goalDay)}"
         month != null -> "Save ${formatMoney(month)} a month to get there by ${date.format(goalDay)}"
         else -> "Save $left by ${date.format(goalDay)}"
@@ -475,8 +481,8 @@ private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         if (goals.isEmpty()) {
             ListRow(
-                "Start a goal",
-                subtitle = "Save towards something and send payments to it from History",
+                "Start a pot",
+                subtitle = "Set money aside for rent, a bill or anything you are saving for",
                 leading = { IconBadge(Icons.Outlined.Savings, tint = Balanz.colors.income, container = Balanz.colors.income.copy(alpha = 0.12f)) },
                 onClick = actions.newGoal,
             )
@@ -487,7 +493,7 @@ private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
             Column(Modifier.fillMaxWidth()) {
                 ListRow(
                     g.goal.name,
-                    subtitle = if (g.reached) "Reached ${formatMoney(g.goal.targetCents)}" else "${formatMoney(g.savedCents)} of ${formatMoney(g.goal.targetCents)}",
+                    subtitle = potLine(g),
                     leading = { IconBadge(Icons.Outlined.Savings, tint = Balanz.colors.income, container = Balanz.colors.income.copy(alpha = 0.12f)) },
                     trailing = { Text("${(g.ratio * 100).toInt()}%", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink) },
                     onClick = { actions.openGoal(g.goal) },
@@ -500,6 +506,15 @@ private fun GoalsCard(goals: List<GoalProgress>, actions: BudgetActions) {
         }
     }
 }
+
+// a pot for a payment says what it is for, as its name can be anything
+internal fun potLine(g: GoalProgress): String {
+    val money = if (g.reached) "${formatMoney(g.savedCents)} set aside, enough" else "${formatMoney(g.savedCents)} of ${formatMoney(g.targetCents)} set aside"
+    val forWhat = g.paymentName?.takeIf { it.isNotBlank() && !it.equals(g.goal.name, ignoreCase = true) }
+    return if (forWhat == null) money else "For $forWhat, $money"
+}
+
+private val repeats = listOf(null to "Once", 1 to "Every month", 3 to "Every 3 months", 12 to "Every year")
 
 // the material picker works in utc midnight
 @OptIn(ExperimentalMaterial3Api::class)
@@ -525,7 +540,7 @@ private fun GoalDateDialog(current: LocalDate?, onPick: (LocalDate) -> Unit, onD
 private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 
 @Composable
-private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
+private fun GoalDialog(e: GoalEdit, state: GoalsState, vm: GoalsViewModel) {
     var pickingDate by remember { mutableStateOf(false) }
     if (pickingDate) GoalDateDialog(e.date, { d -> vm.change { it.copy(date = d) }; pickingDate = false }) { pickingDate = false }
     if (e.original != null && e.confirmDelete) {
@@ -534,8 +549,8 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
             containerColor = Color.White,
             title = { Text("Delete ${e.original.name}?") },
             text = {
-                val aside = e.original.manualCents.takeIf { it > 0 }?.let { "The LKR ${formatMoney(it)} you put aside is no longer tracked. " }.orEmpty()
-                Text(aside + "Payments you sent to this goal stay in your history.")
+                val aside = state.editing?.savedCents?.takeIf { it > 0 }?.let { "The LKR ${formatMoney(it)} set aside is no longer tracked. " }.orEmpty()
+                Text(aside + "Payments you sent to this pot stay in your history.")
             },
             confirmButton = { TextButton(vm::delete) { Text("Delete", color = Balanz.colors.expense) } },
             dismissButton = { TextButton(vm::cancelDelete) { Text("Cancel") } },
@@ -545,37 +560,81 @@ private fun GoalDialog(e: GoalEdit, vm: GoalsViewModel) {
     AlertDialog(
         onDismissRequest = vm::cancel,
         containerColor = Color.White,
-        title = { Text(if (e.original == null) "New goal" else "Edit goal") },
+        title = { Text(if (e.original == null) "New pot" else e.original.name) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val inPot = state.editing
+                if (inPot != null) {
+                    Text("${formatMoney(inPot.savedCents)} set aside of ${formatMoney(inPot.targetCents)}", style = MaterialTheme.typography.titleSmall, color = Balanz.colors.ink)
+                    Spacer(Modifier.height(8.dp))
+                    BalanzTextField(
+                        e.move, { t -> vm.change { it.copy(move = t, moveError = false) } }, "Amount",
+                        prefix = "LKR ",
+                        keyboardType = KeyboardType.Decimal,
+                        isError = e.moveError,
+                        supporting = if (e.moveError) (if (e.moveCents == null) "Enter an amount" else "There is only ${formatMoney(inPot.savedCents)} in this pot") else null,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(vm::putIn) { Text("Put in") }
+                        TextButton(vm::takeOut, enabled = inPot.savedCents > 0) { Text("Take out") }
+                        Spacer(Modifier.weight(1f))
+                        if (inPot.goal.plannedPaymentId == null && inPot.savedCents > 0) TextButton(vm::used) { Text("Spent it") }
+                    }
+                    Text(
+                        if (inPot.goal.plannedPaymentId != null) "The money stays in your account. When the payment comes in, it is taken from here." else "The money stays in your account, it is just not counted as free to spend.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Balanz.colors.muted,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    RowDivider()
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (state.payments.isNotEmpty()) {
+                    Text("For an upcoming payment", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted, modifier = Modifier.padding(start = 4.dp))
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(state.payments, key = { it.id }) { p ->
+                            SoftChip(p.name.ifBlank { "Card bill" }, selected = e.plannedPaymentId == p.id, onClick = { vm.link(p) })
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 BalanzTextField(
                     e.name, { t -> vm.change { it.copy(name = t) } }, "Name",
-                    placeholder = "Emergency fund",
+                    placeholder = "Rent, new phone",
                     isError = e.showErrors && e.nameError,
                 )
                 Spacer(Modifier.height(10.dp))
                 BalanzTextField(
-                    e.target, { t -> vm.change { it.copy(target = t) } }, "Target",
+                    e.target, { t -> vm.change { it.copy(target = t) } }, if (e.plannedPaymentId != null) "Amount to save up" else "Target",
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,
                     isError = e.showErrors && e.targetCents == null,
                 )
                 Spacer(Modifier.height(10.dp))
-                BalanzTextField(
+                if (e.original == null) BalanzTextField(
                     e.saved, { t -> vm.change { it.copy(saved = t) } }, "Already put aside",
                     prefix = "LKR ",
                     keyboardType = KeyboardType.Decimal,
                     isError = e.showErrors && e.savedCents == null,
-                    supporting = "Payments you send to this goal are added on top",
+                    supporting = "Payments you send to this pot are added on top",
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (e.plannedPaymentId == null) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Reach it by", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
                         Text(e.date?.format(goalDay) ?: "No date", style = MaterialTheme.typography.bodyLarge, color = Balanz.colors.ink)
                     }
                     if (e.date != null) TextButton({ vm.change { it.copy(date = null) } }) { Text("Clear") }
                     TextButton({ pickingDate = true }) { Text(if (e.date == null) "Pick a date" else "Change") }
+                }
+                if (e.plannedPaymentId == null && e.date != null) {
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(repeats, key = { it.second }) { (months, label) ->
+                            SoftChip(label, selected = e.repeatMonths == months, onClick = { vm.change { it.copy(repeatMonths = months) } })
+                        }
+                    }
                 }
             }
         },

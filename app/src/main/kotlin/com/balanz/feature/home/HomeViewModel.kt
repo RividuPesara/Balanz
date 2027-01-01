@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
+import com.balanz.core.data.PotRepo
 import com.balanz.core.data.Clock
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.TransactionRepo
@@ -57,11 +58,14 @@ data class HomeState(
     val pendingCount: Int = 0,
     val recent: List<Transaction> = emptyList(),
     val categories: Map<Long, Category> = emptyMap(),
+    // money kept in pots is still in the accounts but is not free to spend
+    val setAsideCents: Long = 0,
 ) {
     // credit left on a card is the bank's money
     val counted: List<Account> get() = accounts.filter { it.id !in excluded && !it.isCredit }
     val totalBalanceCents: Long get() = counted.sumOf { it.balanceCents ?: 0 }
     val hasBalances: Boolean get() = counted.any { it.balanceCents != null }
+    val freeCents: Long get() = totalBalanceCents - setAsideCents
     val moneyInCents: Long get() = inCents + startingCents
 
     // follows the balances, some banks never send a message when money arrives
@@ -101,6 +105,8 @@ private data class HomeSettings(
 // what is left to spend follows the accounts picked for the budget instead, so it says the same as the budget page
 private fun Transaction.counts(excluded: Set<Long>) = accountId == null || accountId !in excluded
 
+private data class Recent(val txns: List<Transaction>, val categories: Map<Long, Category>, val setAsideCents: Long)
+
 private data class Window(val cycle: Cycle, val previous: Cycle, val txns: List<Transaction>, val transfers: List<TransferSuggestion>, val moved: Map<Long, Long>)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -111,6 +117,7 @@ class HomeViewModel @Inject constructor(
     transactions: TransactionRepo,
     private val settings: SettingsRepo,
     private val clock: Clock,
+    pots: PotRepo,
 ) : ViewModel() {
 
     private val zone: ZoneId = ZoneId.systemDefault()
@@ -123,8 +130,8 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-    private val recent = combine(transactions.observeRecent(RECENT * 10), categories.observeAll()) { txns, cats ->
-        txns to cats.associateBy { it.id }
+    private val recent = combine(transactions.observeRecent(RECENT * 10), categories.observeAll(), pots.observe()) { txns, cats, p ->
+        Recent(txns, cats.associateBy { it.id }, p.sumOf { it.heldCents })
     }
 
     private val accountsAndExcluded = combine(
@@ -139,7 +146,7 @@ class HomeViewModel @Inject constructor(
         window,
         transactions.observePendingCount(),
         recent,
-    ) { home, expenseCategories, w, pending, (latest, categoryById) ->
+    ) { home, expenseCategories, w, pending, (latest, categoryById, setAside) ->
         val (accountList, excluded, rollover, budgetExcluded) = home
         val c = w.cycle
         val countable = MoneyTotals.countable(w.txns, w.transfers)
@@ -187,6 +194,7 @@ class HomeViewModel @Inject constructor(
             pendingCount = pending,
             recent = latest.filter { it.counts(excluded) }.take(RECENT),
             categories = categoryById,
+            setAsideCents = setAside,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 

@@ -8,6 +8,7 @@ import com.balanz.core.common.toCentsOrNull
 import com.balanz.core.data.AccountRepo
 import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.PlannedPaymentRepo
+import com.balanz.core.data.PotRepo
 import com.balanz.core.data.SettingsRepo
 import com.balanz.core.data.UpcomingRepo
 import com.balanz.core.domain.UpcomingPayment
@@ -77,6 +78,7 @@ class UpcomingViewModel @Inject constructor(
     accounts: AccountRepo,
     private val planned: PlannedPaymentRepo,
     private val settings: SettingsRepo,
+    private val pots: PotRepo,
 ) : ViewModel() {
 
     private val edit = MutableStateFlow<PlannedEdit?>(null)
@@ -117,7 +119,14 @@ class UpcomingViewModel @Inject constructor(
             categoryId = e.categoryId.takeIf { !e.isCard },
             cardAccountId = card?.id,
         )
-        viewModelScope.launch { if (e.original == null) planned.add(payment) else planned.update(payment) }
+        viewModelScope.launch {
+            if (e.original == null) {
+                planned.add(payment)
+            } else {
+                pots.keepWhatWasUsed(payment.id)
+                planned.update(payment)
+            }
+        }
     }
 
     fun askDelete() = change { it.copy(confirmDelete = true) }
@@ -127,7 +136,10 @@ class UpcomingViewModel @Inject constructor(
     fun delete() {
         val id = edit.value?.original?.id ?: return
         edit.value = null
-        viewModelScope.launch { planned.delete(id) }
+        viewModelScope.launch {
+            pots.keepWhatWasUsed(id)
+            planned.delete(id)
+        }
     }
 
     fun markPaid(p: UpcomingPayment) {

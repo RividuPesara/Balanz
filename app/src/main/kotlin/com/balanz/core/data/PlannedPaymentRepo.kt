@@ -1,5 +1,6 @@
 package com.balanz.core.data
 
+import androidx.room.withTransaction
 import com.balanz.core.database.AppDatabase
 import com.balanz.core.database.toEntity
 import com.balanz.core.database.toModel
@@ -9,7 +10,7 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import javax.inject.Inject
 
-class PlannedPaymentRepo @Inject constructor(db: AppDatabase, private val clock: Clock) {
+class PlannedPaymentRepo @Inject constructor(private val db: AppDatabase, private val clock: Clock) {
     private val dao = db.plannedPaymentDao()
 
     fun observeAll(): Flow<List<PlannedPayment>> = dao.observeAll().map { list -> list.map { it.toModel() } }
@@ -23,5 +24,9 @@ class PlannedPaymentRepo @Inject constructor(db: AppDatabase, private val clock:
 
     suspend fun markPaid(id: Long, due: LocalDate) = dao.setPaidThrough(id, due.toEpochDay())
 
-    suspend fun delete(id: Long) = dao.delete(id)
+    // a pot for it stays with what is in it and becomes a pot of its own
+    suspend fun delete(id: Long) = db.withTransaction {
+        db.goalDao().unlinkPlannedPayment(id)
+        dao.delete(id)
+    }
 }

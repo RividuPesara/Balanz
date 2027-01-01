@@ -4,6 +4,12 @@ import com.balanz.core.data.CategoryRepo
 import com.balanz.core.data.PlannedPaymentRepo
 import com.balanz.core.data.UpcomingRepo
 import com.balanz.core.model.Account
+import com.balanz.core.model.Goal
+import com.balanz.core.model.PlannedPayment
+import com.balanz.core.model.Transaction
+import com.balanz.core.model.TxnSource
+import com.balanz.core.model.TxnStatus
+import com.balanz.core.model.TxnType
 import com.balanz.core.sms.TestGraph
 import com.balanz.feature.MainDispatcherRule
 import kotlinx.coroutines.flow.first
@@ -31,7 +37,7 @@ class UpcomingViewModelTest {
     private val vm by lazy {
         val categories = CategoryRepo(graph.db, graph.clock)
         val planned = PlannedPaymentRepo(graph.db, graph.clock)
-        graph.screen(UpcomingViewModel(UpcomingRepo(graph.transactions, categories, graph.accounts, planned, graph.settings, graph.clock), categories, graph.accounts, planned, graph.settings))
+        graph.screen(UpcomingViewModel(UpcomingRepo(graph.transactions, categories, graph.accounts, planned, graph.settings, graph.clock), categories, graph.accounts, planned, graph.settings, graph.pots))
     }
 
     @After fun tearDown() = graph.close()
@@ -60,6 +66,32 @@ class UpcomingViewModelTest {
         assertEquals(1, until { it.edit?.confirmDelete == true }.payments.size)
         vm.delete()
         until { it.payments.isEmpty() }
+    }
+
+    @Test fun aRenamedPaymentKeepsWhatItTookFromItsPot() = runBlocking<Unit> {
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        suspend fun saved() = graph.pots.observe().first().single().savedCents
+        suspend fun pay(name: String, date: LocalDate) = graph.transactions.insert(Transaction(accountId = null, type = TxnType.EXPENSE, amountCents = 45_000_00, merchant = name, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(date)))
+        val rent = graph.plannedPayments.add(PlannedPayment(name = "Rent", amountCents = 45_000_00, dayOfMonth = 1))
+        graph.goals.add(Goal(name = "Rent", targetCents = 45_000_00, manualCents = 100_000_00, plannedPaymentId = rent))
+        graph.clock.time = at(LocalDate.of(2027, 1, 10))
+        pay("Rent", LocalDate.of(2027, 1, 1))
+        assertEquals(55_000_00L, saved())
+
+        suspend fun rename(name: String) {
+            vm.startEdit(until { it.payments.isNotEmpty() }.payments.single().plan!!)
+            vm.change { it.copy(name = name) }
+            vm.save()
+            until { it.payments.single().name == name }
+        }
+        rename("Flat")
+        assertEquals(55_000_00L, saved())
+        // back to the old name the same payment matches again and is not taken twice
+        rename("Rent")
+        assertEquals(55_000_00L, saved())
+
+        pay("Rent", LocalDate.of(2027, 2, 1))
+        assertEquals(10_000_00L, saved())
     }
 
     @Test fun aCardBillNeedsNoAmountOrName() = runBlocking<Unit> {

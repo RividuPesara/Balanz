@@ -425,6 +425,8 @@ interface CategoryRuleDao {
 
 data class GoalSum(val goalId: Long, val total: Long)
 
+data class GoalLink(val goalId: Long, val amountCents: Long, val occurredAt: Long)
+
 @Dao
 interface GoalDao {
     @Query("SELECT * FROM goals WHERE isArchived = 0 ORDER BY createdAt, id")
@@ -436,6 +438,25 @@ interface GoalDao {
             "AND EXISTS (SELECT 1 FROM transactions o WHERE o.transferGroupId = t.transferGroupId AND o.type = 'TRANSFER_OUT' AND o.goalId = t.goalId)) GROUP BY goalId",
     )
     fun observeSums(): Flow<List<GoalSum>>
+
+    // the same payments as the sums, with the day each was sent
+    @Query(
+        "SELECT goalId, amountCents, occurredAt FROM transactions t WHERE goalId IS NOT NULL AND (status != 'PENDING' OR possibleDuplicateOf IS NULL) AND NOT (type = 'TRANSFER_IN' " +
+            "AND EXISTS (SELECT 1 FROM transactions o WHERE o.transferGroupId = t.transferGroupId AND o.type = 'TRANSFER_OUT' AND o.goalId = t.goalId))",
+    )
+    fun observeLinks(): Flow<List<GoalLink>>
+
+    @Query("SELECT * FROM goal_moves ORDER BY at, id")
+    fun observeMoves(): Flow<List<GoalMoveEntity>>
+
+    @Insert
+    suspend fun insertMove(move: GoalMoveEntity): Long
+
+    @Query("DELETE FROM goal_moves WHERE goalId = :id")
+    suspend fun deleteMoves(id: Long)
+
+    @Query("UPDATE goals SET plannedPaymentId = NULL WHERE plannedPaymentId = :plannedPaymentId")
+    suspend fun unlinkPlannedPayment(plannedPaymentId: Long)
 
     @Query("SELECT * FROM goals WHERE id = :id")
     suspend fun get(id: Long): GoalEntity?
