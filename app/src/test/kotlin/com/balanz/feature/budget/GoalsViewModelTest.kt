@@ -160,6 +160,22 @@ class GoalsViewModelTest {
         assertEquals(5_000_00L, own.savedCents)
     }
 
+    @Test fun aCardBillSeenOnlyOnTheCardEmptiesItsPot() = runBlocking<Unit> {
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(date: LocalDate) = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        graph.clock.time = at(LocalDate.of(2026, 3, 10))
+        val card = graph.accounts.add(com.balanz.core.model.Account(name = "Visa", iconKey = null, sender = "CARD", accountSuffix = null, balanceCents = null, balanceUpdatedAt = null, isCredit = true))
+        val bill = graph.plannedPayments.add(PlannedPayment(name = "Visa bill", amountCents = null, dayOfMonth = 1, cardAccountId = card))
+        graph.goals.add(com.balanz.core.model.Goal(name = "Visa", targetCents = 45_000_00, manualCents = 50_000_00, plannedPaymentId = bill))
+        graph.clock.time = at(LocalDate.of(2026, 4, 2))
+        listOf(TxnType.TRANSFER_IN to 45_000_00L, TxnType.REFUND to 2_000_00L).forEach { (type, cents) ->
+            graph.transactions.insert(Transaction(accountId = card, type = type, amountCents = cents, status = TxnStatus.CONFIRMED, source = TxnSource.MANUAL, occurredAt = at(LocalDate.of(2026, 4, 1))))
+        }
+        val pot = withTimeout(5_000) { vm.state.first { (it.goals.singleOrNull()?.usedCents ?: 0) > 0 } }.goals.single()
+        assertEquals(5_000_00L, pot.savedCents)
+        assertEquals(LocalDate.of(2026, 5, 1), pot.due)
+    }
+
     @Test fun moreThanIsInAPotCannotBeTakenOut() = runBlocking<Unit> {
         vm.startNew()
         vm.change { it.copy(name = "Trip", target = "60,000", saved = "10000") }

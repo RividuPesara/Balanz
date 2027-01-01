@@ -30,18 +30,16 @@ object Pots {
     fun progress(pots: List<PotMoney>, upcoming: List<UpcomingPayment>): List<GoalProgress> = pots.map { pot ->
         val goal = pot.goal
         val payment = goal.plannedPaymentId?.let { id -> upcoming.firstOrNull { it.plan?.id == id } }
-        val used = if (payment == null) {
-            0
-        } else {
-            val added = listOf(goal.createdAt to goal.manualCents) + pot.links + pot.moves.map { it.at to it.cents }
-            val from = maxOf(goal.createdAt, goal.linkedAt ?: goal.createdAt)
-            used(added, payment.past.filter { it.type.isOutflow && it.occurredAt >= from }.map { it.occurredAt to it.amountCents })
-        }
+        val from = maxOf(goal.createdAt, goal.linkedAt ?: goal.createdAt)
+        // a card bill is often only seen arriving on the card
+        val paid = payment?.past.orEmpty().filter { (payment?.isCard == true || it.type.isOutflow) && it.occurredAt >= from }
+        val added = listOf(goal.createdAt to goal.manualCents) + pot.links + pot.moves.map { it.at to it.cents }
         GoalProgress(
             goal = goal,
             sentCents = pot.links.sumOf { it.second },
             movedCents = pot.moves.sumOf { it.cents },
-            usedCents = used,
+            usedCents = used(added, paid.map { it.occurredAt to it.amountCents }),
+            lastPaidAt = paid.maxOfOrNull { it.occurredAt },
             paymentName = payment?.name,
             paymentCents = payment?.amountCents,
             due = payment?.due,

@@ -119,7 +119,14 @@ class UpcomingViewModel @Inject constructor(
             categoryId = e.categoryId.takeIf { !e.isCard },
             cardAccountId = card?.id,
         )
-        viewModelScope.launch { if (e.original == null) planned.add(payment) else planned.update(payment) }
+        viewModelScope.launch {
+            if (e.original == null) {
+                planned.add(payment)
+            } else {
+                pots.keepWhatWasUsed(payment.id)
+                planned.update(payment)
+            }
+        }
     }
 
     fun askDelete() = change { it.copy(confirmDelete = true) }

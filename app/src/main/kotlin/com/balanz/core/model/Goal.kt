@@ -30,6 +30,7 @@ data class GoalProgress(
     val movedCents: Long = 0,
     // what the payment it is for has taken from it
     val usedCents: Long = 0,
+    val lastPaidAt: Long? = null,
     // for a pot tied to an upcoming payment, what that payment is and when it is next due
     val paymentName: String? = null,
     val paymentCents: Long? = null,

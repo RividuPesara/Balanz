@@ -17,8 +17,9 @@ class PotRepo @Inject constructor(
     fun observe(): Flow<List<GoalProgress>> = combine(goals.observePots(), upcoming.observe()) { pots, up -> Pots.progress(pots, up.payments) }
         .flowOn(Dispatchers.Default)
 
-    // what the payment already took stays taken once a pot is no longer for it, or the money would seem to come back
+    // what the payment already took stays taken once a pot is no longer for it or the payment is changed, or the money would seem to come back
     suspend fun keepWhatWasUsed(plannedPaymentId: Long) {
-        observe().first().filter { it.goal.plannedPaymentId == plannedPaymentId && it.usedCents > 0 }.forEach { goals.move(it.goal.id, -it.usedCents) }
+        observe().first().filter { it.goal.plannedPaymentId == plannedPaymentId && it.usedCents > 0 }
+            .forEach { pot -> pot.lastPaidAt?.let { goals.keepUsed(pot.goal.id, pot.usedCents, it) } }
     }
 }
