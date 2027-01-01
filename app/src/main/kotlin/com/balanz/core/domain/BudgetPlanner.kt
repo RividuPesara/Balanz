@@ -4,6 +4,7 @@ import com.balanz.core.model.Category
 import com.balanz.core.model.CategoryKind
 import com.balanz.core.model.Transaction
 import com.balanz.core.model.TxnType
+import kotlin.math.roundToLong
 
 data class FixedCosts(val perCategory: Map<Long, Long>, val txnIds: Set<Long>)
 
@@ -16,7 +17,7 @@ data class BudgetPlan(val incomeCents: Long?, val lines: List<PlanLine>) {
 
 object BudgetPlanner {
 
-    // typical shares of take home pay from the 50 30 20 guides, used only where there is no history yet
+    // typical shares of take home pay, only used before anything has been spent, once there is history a category with none needs no budget
     private val benchmarks = mapOf(
         "rent" to 0.28,
         "food" to 0.12,
@@ -27,12 +28,11 @@ object BudgetPlanner {
         "personal" to 0.10,
         "misc" to 0.05,
     )
-    private val needs = setOf("rent", "food", "transport", "internet", "phone_bills", "health")
 
-    const val NEEDS_SHARE = 0.5
-    const val WANTS_SHARE = 0.3
     const val SAVINGS_SHARE = 0.2
     private const val STEP = 500_00L
+    // from this many months the middle one is used, so one big bill does not set the budget for every month after it
+    private const val MIDDLE_FROM = 3
 
     fun incomeUnclear(knownCents: Long, unexplainedCents: Long): Boolean = unexplainedCents > knownCents / 2
 
@@ -50,36 +50,37 @@ object BudgetPlanner {
         )
     }
 
-    fun plan(categories: List<Category>, incomes: List<Long>, spends: List<Map<Long, Long>>, fixed: Map<Long, Long> = emptyMap()): BudgetPlan {
+    // a usual month for the category, a month with nothing in it counts as nothing spent
+    fun usual(months: List<Long>): Long = when {
+        months.isEmpty() -> 0
+        months.size >= MIDDLE_FROM -> months.sorted()[months.size / 2]
+        else -> months.sum() / months.size
+    }
+
+    // drafts are what is usually spent, nothing is cut to make savings look bigger, the user decides what to trim
+    // spentAnything is also true when what was spent has no category yet, shares of income would then count it twice
+    fun plan(
+        categories: List<Category>,
+        incomes: List<Long>,
+        spends: List<Map<Long, Long>>,
+        fixed: Map<Long, Long> = emptyMap(),
+        spentAnything: Boolean = false,
+    ): BudgetPlan {
         val income = income(incomes)
-        val raw = categories.filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }.sortedBy { it.sortOrder }.mapNotNull { c ->
-            val average = if (spends.isEmpty()) 0L else spends.sumOf { it[c.id] ?: 0L } / spends.size
+        val spentBefore = spentAnything || fixed.isNotEmpty() || spends.any { month -> month.values.any { it > 0 } }
+        val lines = categories.filter { it.kind == CategoryKind.EXPENSE && !it.isArchived }.sortedBy { it.sortOrder }.mapNotNull { c ->
+            val variable = usual(spends.map { it[c.id] ?: 0L })
             val set = fixed[c.id] ?: 0L
             val benchmark = benchmarks[c.iconKey]
             when {
-                average > 0 || set > 0 -> Raw(c, average.toDouble(), set, true)
-                income != null && benchmark != null -> Raw(c, income * benchmark, 0, false)
+                variable > 0 || set > 0 -> PlanLine(c, roundUp(set + variable), true)
+                !spentBefore && income != null && benchmark != null -> PlanLine(c, roundUp((income * benchmark).roundToLong()), false)
                 else -> null
             }
-        }
-        // needs and fixed costs are kept as they are and wants shrink so at least a fifth of income is left to save
-        val scale = income?.let { i ->
-            val needTotal = raw.sumOf { it.fixed.toDouble() + if (it.category.iconKey in needs) it.variable else 0.0 }
-            val wantTotal = raw.filter { it.category.iconKey !in needs }.sumOf { it.variable }
-            val cap = minOf(i * WANTS_SHARE, (i * (1 - SAVINGS_SHARE) - needTotal).coerceAtLeast(0.0))
-            if (wantTotal > cap && wantTotal > 0) cap / wantTotal else 1.0
-        } ?: 1.0
-        val lines = raw.map { r ->
-            val variable = if (r.category.iconKey in needs) r.variable else r.variable * scale
-            PlanLine(r.category, roundUp(r.fixed + variable), r.history)
         }.filter { it.suggestedCents > 0 }
         return BudgetPlan(income, lines)
     }
 
-    private data class Raw(val category: Category, val variable: Double, val fixed: Long, val history: Boolean)
-
-    private fun roundUp(cents: Double): Long {
-        val c = kotlin.math.ceil(cents).toLong()
-        return if (c <= 0) 0 else ((c + STEP - 1) / STEP) * STEP
-    }
+    // a share of income is rounded to the cent first, 28% of 200,000 is not a cent over 56,000
+    private fun roundUp(cents: Long): Long = if (cents <= 0) 0 else ((cents + STEP - 1) / STEP) * STEP
 }

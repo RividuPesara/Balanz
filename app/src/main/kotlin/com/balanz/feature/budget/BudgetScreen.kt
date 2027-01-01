@@ -79,6 +79,7 @@ import com.balanz.core.designsystem.icon.BalanzIcons
 import com.balanz.core.designsystem.theme.Balanz
 import com.balanz.core.designsystem.theme.parseHex
 import com.balanz.core.domain.BudgetLevel
+import com.balanz.core.domain.BudgetPlanner
 import com.balanz.core.domain.CategorySpend
 import com.balanz.core.domain.RecurringFinder
 import com.balanz.core.domain.SpendGroup
@@ -593,14 +594,16 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
     val income = state.incomeCents
     // drafts replace budgets already set, so the total counts each category once
     val others = state.summary.budgeted.filter { b -> state.suggestions.none { it.id == b.category.id } }.sumOf { it.category.monthlyBudgetCents ?: 0 }
-    val left = (income ?: 0) - state.suggestedCents - others
+    // spending with no category is still spent, so it comes off what is left to save
+    val left = (income ?: 0) - state.suggestedCents - others - state.unfiledCents
     BalanzCard(contentPadding = PaddingValues(0.dp)) {
         Text(
             if (state.incomeUnclear) {
-                "Drafts from what you usually spend. ${formatMoney(state.unexplainedInCents)} came in lately without an explanation, so your income isn't clear yet. File it in the inbox and suggest again to have savings worked in."
+                "Drafts from what you usually spend. ${formatMoney(state.unexplainedInCents)} came in lately without an explanation, so your income isn't clear yet. File it in the inbox and suggest again to see what is left to save."
+            } else if (income != null && state.draftsGuessed) {
+                "Nothing spent yet, so these are typical shares of about ${formatMoney(income)} coming in each month. Nothing counts until you accept it."
             } else if (income != null) {
-                "Drafts from about ${formatMoney(income)} coming in each month and what you usually spend. Needs come first" +
-                    (if (left * 100 >= income * 20) ", wants stay under 30% and at least 20% is left to save." else " and wants stay under 30%.") + " Nothing counts until you accept it."
+                "Drafts from what you usually spend, with about ${formatMoney(income)} coming in each month. Nothing counts until you accept it."
             } else {
                 "Drafts from what you usually spend. Nothing counts until you accept it."
             },
@@ -630,12 +633,24 @@ private fun DraftsCard(state: BudgetState, actions: BudgetActions) {
         }
         RowDivider()
         Column(Modifier.padding(16.dp)) {
+            if (state.unfiledCents > 0) {
+                Text(
+                    "About ${formatMoney(state.unfiledCents)} a month has no category, so no draft covers it." + (if (income != null) " It is still taken off what is left." else ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Balanz.colors.muted,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             if (income != null) {
                 Text(
                     if (left >= 0) "Leaves ${formatMoney(left)} to save, ${left * 100 / income}% of income" else "This is ${formatMoney(-left)} more than comes in",
                     style = MaterialTheme.typography.titleSmall,
                     color = if (left >= 0) Balanz.colors.income else Balanz.colors.expense,
                 )
+                if (left >= 0 && left < income * BudgetPlanner.SAVINGS_SHARE) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Less than the ${(BudgetPlanner.SAVINGS_SHARE * 100).toInt()}% often saved. Tap a draft to lower it.", style = MaterialTheme.typography.bodySmall, color = Balanz.colors.muted)
+                }
                 Spacer(Modifier.height(12.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

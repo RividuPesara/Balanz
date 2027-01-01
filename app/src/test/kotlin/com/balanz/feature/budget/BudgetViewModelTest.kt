@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -114,16 +115,21 @@ class BudgetViewModelTest {
         val expense = categories.observeActive(CategoryKind.EXPENSE).first()
         val rent = expense.first { it.iconKey == "rent" }
         val food = expense.first { it.iconKey == "food" }
+        val transport = expense.first { it.iconKey == "transport" }
         listOf(1L, 2L, 3L).forEach { back ->
             val month = LocalDate.of(2026, 3, 1).minusMonths(back)
             income(150_000_00, month.plusDays(1))
             spend(40_000_00, month.plusDays(2), rent.id)
+            spend(12_000_00, month.plusDays(9), food.id)
+            spend(5_000_00, month.plusDays(15), transport.id)
         }
         graph.settings.setBudgetAccounts(emptySet())
         withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
         vm.suggest()
-        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.size == 3 } }
         assertEquals(150_000_00L, s.incomeCents)
+        assertEquals(12_000_00L, s.suggestions.first { it.id == food.id }.suggestedBudgetCents)
+        assertFalse(s.draftsGuessed)
         assertEquals(40_000_00L, s.suggestions.first { it.id == rent.id }.suggestedBudgetCents)
         assertTrue(s.summary.budgeted.isEmpty())
 
@@ -308,6 +314,53 @@ class BudgetViewModelTest {
         assertEquals(450_000_00L, s.unexplainedInCents)
         // only what was really spent, nothing worked out from an income that is mostly missing
         assertEquals(listOf(food.id), s.suggestions.map { it.id })
+    }
+
+    @Test fun noBillIsGuessedOnceThereIsSpending() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val expense = categories.observeActive(CategoryKind.EXPENSE).first()
+        val food = expense.first { it.iconKey == "food" }
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(150_000_00, month.plusDays(1))
+            spend(30_000_00, month.plusDays(4), food.id)
+        }
+        graph.settings.setBudgetAccounts(emptySet())
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
+        vm.suggest()
+        val s = withTimeout(5_000) { vm.state.first { it.suggestions.isNotEmpty() } }
+        // living at home there is no rent, internet or health bill to set aside for
+        assertEquals(listOf(food.id), s.suggestions.map { it.id })
+        assertEquals(30_000_00L, s.suggestions.single().suggestedBudgetCents)
+    }
+
+    @Test fun spendingWithNoCategoryYetAsksToFileItInsteadOfGuessing() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(150_000_00, month.plusDays(1))
+            spend(60_000_00, month.plusDays(4), null)
+        }
+        graph.settings.setBudgetAccounts(emptySet())
+        withTimeout(5_000) { vm.state.first { !it.loading && it.accountsChosen } }
+        vm.suggest()
+        val s = withTimeout(5_000) { vm.state.first { it.noHistory } }
+        assertTrue(s.suggestions.isEmpty())
+        assertFalse(s.draftsGuessed)
+    }
+
+    @Test fun spendingWithoutACategoryIsCountedAgainstWhatIsLeftToSave() = runBlocking<Unit> {
+        graph.settings.setCycleStartDay(1)
+        val food = categories.observeActive(CategoryKind.EXPENSE).first().first { it.iconKey == "food" }
+        listOf(1L, 2L, 3L).forEach { back ->
+            val month = LocalDate.of(2026, 3, 1).minusMonths(back)
+            income(150_000_00, month.plusDays(1))
+            spend(30_000_00, month.plusDays(4), food.id)
+            spend(20_000_00 * back, month.plusDays(6), null)
+        }
+        spend(99_000_00, LocalDate.of(2026, 3, 6), null)
+        val s = withTimeout(5_000) { vm.state.first { !it.loading && it.unfiledCents > 0 } }
+        assertEquals(40_000_00L, s.unfiledCents)
     }
 
     @Test fun spendingWithoutACategoryStillShowsAsSpent() = runBlocking<Unit> {
