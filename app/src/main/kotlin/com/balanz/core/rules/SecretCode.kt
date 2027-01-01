@@ -15,6 +15,8 @@ object SecretCode {
             """|\b(?:use|enter)\s+(?:the\s+)?(?:code\s+)?$CODE\s+(?:to|as|for)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // a code printed right after the word is one even inside a warning
+    private val NEXT_TO = Regex("""\b$KEY\s*[:=-]?\s*$CODE""", RegexOption.IGNORE_CASE)
     private val SHORT_LIVED = Regex("""\bcode\W+$CODE.*\bvalid\b.*\b(?:min|sec)""", RegexOption.IGNORE_CASE)
     private val WARNING = Regex("""\b(?:do not|don'?t|never|not to|please avoid)\s+(?:share|disclose|reveal|give|tell)\b[^.]{0,30}?\b$KEY\b(?:[^.]{0,20}\b(?:anyone|others|anybody)\b)?""", RegexOption.IGNORE_CASE)
     private val WORD = Regex("""\b$KEY\b""", RegexOption.IGNORE_CASE)
@@ -22,7 +24,10 @@ object SecretCode {
     fun isAboutCodes(keyword: String): Boolean = WORD.matches(keyword.trim())
 
     fun isIn(text: String): Boolean {
-        val rest = KNOWN_NUMBERS.replace(text, " ~ ")
+        val numbers = KNOWN_NUMBERS.replace(text, " ~ ")
+        if (NEXT_TO.containsMatchIn(numbers)) return true
+        // a warning at the end of a payment can be followed by its reference number, which is no code
+        val rest = withoutWarning(numbers)
         return CARRIES.containsMatchIn(rest) || SHORT_LIVED.containsMatchIn(rest)
     }
 
