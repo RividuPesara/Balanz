@@ -150,6 +150,15 @@ class BankWordingTest {
         assertTrue(g.unmatched.forSenderOldestFirst("BANK").isEmpty())
     }
 
+    @Test fun aPaymentWithAReferenceAfterTheCodeWarningIsKept() = runBlocking<Unit> {
+        g.addAccount("Bank", "BANK", null, null)
+        g.rules.save(SmsRule(sender = "BANK", name = "Debit", template = "LKR {amount} debited from A/C {account} at {merchant} on {*}. Never share your OTP. Ref: {*}", direction = Direction.OUT))
+        val t = paid(send("LKR 2,500.00 debited from A/C XXXX1234 at KEELLS SUPER on 01/01/27. Never share your OTP. Ref: 458712"))
+        assertEquals(2_500_00L, t.amountCents)
+        assertEquals("KEELLS SUPER", t.merchant)
+        assertEquals(ProcessResult.Blocked, send("Never share this OTP: 458712 for LKR 2,500.00 from A/C XXXX1234"))
+    }
+
     @Test fun aNewBankThatWarnsAboutCodesIsStillNoticed() = runBlocking<Unit> {
         assertTrue(send("LKR 4,025.00 debited from AC **8758 via POS at KEELLS - Get protected -Do not Share OTP") is ProcessResult.NewSender)
         assertTrue(send("Cr Crd no..**0282 Auth Pmt LKR 2,100.00 at PROMO CITY Avl Bal LKR 250,000.00") is ProcessResult.NewSender)
@@ -171,7 +180,7 @@ class BankWordingTest {
     @Test fun aStatusAfterTheShopStillStopsThePayment() = runBlocking<Unit> {
         g.addAccount("Bank", "BANK", null, null)
         g.rules.save(SmsRule(sender = "BANK", name = "Card", template = "Purchase of LKR {amount} on card {account} at {merchant}", direction = Direction.OUT))
-        listOf("KEELLS was declined", "KEELLS DECLINED", "KEELLS is pending", "KEELLS reversed", "KEELLS REVERSAL", "KEELLS pending approval").forEach {
+        listOf("KEELLS was declined", "KEELLS DECLINED", "KEELLS is pending", "KEELLS reversed", "KEELLS REVERSAL", "KEELLS pending approval", "KEELLS SUPER DECLINED - INSUFFICIENT FUNDS", "ABC STORE PENDING AUTHORISATION").forEach {
             assertTrue(it, send("Purchase of LKR 100.00 on card XXXX4821 at $it") is ProcessResult.Unmatched)
         }
     }
