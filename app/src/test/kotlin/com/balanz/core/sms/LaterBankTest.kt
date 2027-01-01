@@ -43,7 +43,7 @@ class LaterBankTest {
         importer.import()
         graph.settings.setOnboardingDone(true)
 
-        val vm = AccountEditViewModel(SavedStateHandle(), graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox))
+        val vm = AccountEditViewModel(SavedStateHandle(), graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox), graph.pots)
         vm.onChange(AccountDraft(name = "DF-Alert", sender = "DF-Alert"))
         vm.save()
         withTimeout(5_000) { vm.state.first { it.packOffer != null } }
@@ -65,7 +65,7 @@ class LaterBankTest {
         graph.settings.setOnboardingDone(true)
         graph.rules.addPack(RulePacks.dialogFinance())
         val id = graph.addAccount("DF-Alert", "DF-Alert")
-        val vm = AccountEditViewModel(SavedStateHandle(mapOf(AccountEditViewModel.ACCOUNT_ID_ARG to id)), graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox))
+        val vm = AccountEditViewModel(SavedStateHandle(mapOf(AccountEditViewModel.ACCOUNT_ID_ARG to id)), graph.accounts, PackOffers(graph.rules, CategoryRepo(graph.db, graph.clock), graph.pipeline), inbox, graph.reader(inbox), graph.pots)
         withTimeout(5_000) { vm.state.first { it.original != null } }
         vm.save()
         assertBothBalances()

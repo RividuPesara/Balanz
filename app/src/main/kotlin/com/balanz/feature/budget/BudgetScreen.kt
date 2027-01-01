@@ -581,7 +581,7 @@ private fun GoalDialog(e: GoalEdit, state: GoalsState, vm: GoalsViewModel) {
                         if (inPot.goal.plannedPaymentId == null && inPot.savedCents > 0) TextButton(vm::used) { Text("Spent it") }
                     }
                     Text(
-                        if (inPot.goal.plannedPaymentId != null) "The money stays in your account. When the payment comes in, it is taken from here." else "The money stays in your account, it is just not counted as free to spend.",
+                        if (inPot.goal.plannedPaymentId != null) "The money stays in your account. When the payment comes in or you mark it as paid, it is taken from here." else "The money stays in your account, it is just not counted as free to spend.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Balanz.colors.muted,
                     )

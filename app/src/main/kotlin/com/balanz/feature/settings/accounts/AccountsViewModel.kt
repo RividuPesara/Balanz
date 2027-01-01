@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.balanz.core.common.formatMoney
 import com.balanz.core.data.AccountRepo
+import com.balanz.core.data.PotRepo
 import com.balanz.core.model.Account
 import com.balanz.core.sms.NewBankReader
 import com.balanz.core.sms.PackOffer
@@ -49,6 +50,7 @@ class AccountEditViewModel @Inject constructor(
     private val packs: PackOffers,
     private val inbox: SmsInbox,
     private val reader: NewBankReader,
+    private val pots: PotRepo,
 ) : ViewModel() {
 
     private val accountId: Long? = savedState.get<Long>(ACCOUNT_ID_ARG)?.takeIf { it > 0 }
@@ -124,6 +126,7 @@ class AccountEditViewModel @Inject constructor(
             } else {
                 // a typed balance replaces the known one and counts as current from now
                 val balanceChanged = d.balanceCents != original.balanceCents
+                if (original.isCredit != d.isCredit) pots.keepWhatWasPaid()
                 accounts.updateDetails(original.id, d.name.trim(), d.iconKey, d.sender.trim().ifEmpty { null }, d.suffix.ifEmpty { null }, d.isCredit)
                 if (balanceChanged) d.balanceCents?.let { accounts.countBalance(original.id, it) } ?: accounts.updateBalance(original.id, null, null)
             }
@@ -154,6 +157,7 @@ class AccountEditViewModel @Inject constructor(
     fun setArchived(archived: Boolean) {
         val id = accountId ?: return
         viewModelScope.launch {
+            if (archived) pots.keepWhatWasPaid()
             accounts.setArchived(id, archived)
             // the bank kept sending while it was away
             _state.value.original?.takeIf { !archived }?.let { a -> a.sender?.let { reader.read(it, a.balanceUpdatedAt) } }
